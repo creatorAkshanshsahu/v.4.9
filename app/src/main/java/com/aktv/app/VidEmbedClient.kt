@@ -17,17 +17,36 @@ import java.util.concurrent.TimeUnit
  * Native client for VidEmbed (`vidembed.sumanonline.com/api/stream/...`), used as the #1 priority
  * source for Movies and Series.
  *
- * Extracts direct multi-audio HLS streams from:
- * - `Citadel` (`server-direct-castle` / `server-direct-castle-tv`) — separate HLS URLs per language
- *   in `audioStreams` (`Hindi`, `English`, `Tamil`, `Telugu`, etc.) + `qualityVariants` + VTT subtitles.
- * - `Toulouse` (`server-vidrift` / `server-vidrift-tv`) — resolves `embed.vidrift.net/api/boot/...`
- *   to `meta.orionStreams` (`Orion · Hindi`, `Orion · Original`, `Orion · Tamil`, etc.) with 1080p/720p/480p.
- * - `Velvet` / `MovieBox` (`server-direct-moviebox`) and `Knight` (`server-direct-moviebox-edge`).
+ * Supports:
+ * - Direct HLS/MP4 servers: `Citadel` (separate HLS URLs per language in `audioStreams` + `qualityVariants`
+ *   + VTT subtitles), `MovieBox` / `Velvet`, `Knight`, `Prime`.
+ * - `Toulouse` (`embed.vidrift.net/api/boot/...`) -> `Orion · Hindi`, `Orion · Original`, `Tamil`, `Telugu`, etc.
+ * - `Lyon` (`vidlink.pro`) via `VidLinkClient`.
+ * - All advertised VidEmbed servers (`Nantes`, `Montpellier`, `Bordeaux`, `Nice`, `Rennes`, `Paris`, `Lille`)
+ *   with live server health & latency testing via `/api/stream/health/...`.
  */
 internal object VidEmbedClient {
     const val SITE = "https://vidembed.sumanonline.com"
     const val VIDRIFT_ORIGIN = "https://embed.vidrift.net"
     private const val MAX_BYTES = 2 * 1024 * 1024
+
+    internal data class ServerEntry(
+        val id: String,
+        val name: String,
+        val protocol: String,
+        val url: String,
+        val resolvePath: String = "",
+        val latencyMs: Int? = null,
+        val reachable: Boolean? = null
+    )
+
+    internal data class HealthResult(
+        val id: String,
+        val reachable: Boolean,
+        val latencyMs: Int?,
+        val status: Int?,
+        val playable: Boolean?
+    )
 
     @Volatile private var defaultClientRef: OkHttpClient? = null
     private val defaultClient: OkHttpClient
@@ -64,10 +83,29 @@ internal object VidEmbedClient {
         }
         if (body.isBlank()) return emptyList()
 
-        // Resolve Toulouse (embed.vidrift.net) in parallel while parsing VidEmbed direct HLS/MP4 sources.
-        val pool = Executors.newSingleThreadExecutor { r -> Thread(r, "aktv-vidrift").apply { isDaemon = true } }
+        // Resolve Toulouse (embed.vidrift.net) and Lyon (VidLink) in parallel with direct VidEmbed servers.
+        val pool = Executors.newFixedThreadPool(2) { r -> Thread(r, "aktv-vidembed-sub").apply { isDaemon = true } }
         val toulouseFuture: Future<List<FrostSource>> = pool.submit(Callable {
             resolveToulouse(title, origin, client)
+        })
+        val lyonFuture: Future<List<FrostSource>> = pool.submit(Callable {
+            runCatching {
+                VidLinkClient.resolveDefault(title).map { s ->
+                    FrostSource(
+                        provider = FrostProvider.OG,
+                        identity = s.identity,
+                        url = s.url,
+                        format = s.format,
+                        quality = s.quality,
+                        language = s.language,
+                        hevc = s.hevc,
+                        headers = s.headers,
+                        subtitles = s.subtitles,
+                        credentialOrigin = s.credentialOrigin,
+                        scraperName = "VidEmbed · Lyon"
+                    )
+                }
+            }.getOrDefault(emptyList())
         })
         val directSources = parseResponse(body, baseUrl, client)
         val toulouseSources = try {
@@ -75,10 +113,147 @@ internal object VidEmbedClient {
         } catch (_: Exception) {
             toulouseFuture.cancel(true)
             emptyList()
+        }
+        val lyonSources = try {
+            lyonFuture.get(6_000L, TimeUnit.MILLISECONDS)
+        } catch (_: Exception) {
+            lyonFuture.cancel(true)
+            emptyList()
         } finally {
             pool.shutdownNow()
         }
-        return sortWithHindiFirst(directSources + toulouseSources).distinctBy { it.url }
+        return sortWithHindiFirst(directSources + toulouseSources + lyonSources).distinctBy { it.url }
+    }
+
+    /** Returns the full server directory advertised by VidEmbed for this title (Citadel, MovieBox, Knight, Toulouse, Nantes, etc.). */
+    fun fetchServerDirectory(
+        title: FrostTitle,
+        baseUrl: HttpUrl = SITE.toHttpUrl(),
+        client: OkHttpClient = defaultClient
+    ): List<ServerEntry> {
+        val origin = ElfuraClient.originString(baseUrl)
+        val path = if (title.isSeries) "/api/stream/tv/${title.id}/${title.season}/${title.episode}"
+        else "/api/stream/movie/${title.id}"
+        val req = Request.Builder()
+            .url(baseUrl.newBuilder().encodedPath(path).query(null).build())
+            .header("User-Agent", TgHttp.USER_AGENT)
+            .header("Accept", "application/json")
+            .header("Referer", "$origin/auto")
+            .build()
+        val body = try {
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return emptyList()
+                resp.body?.byteStream()?.let { FrostProtocol.readBounded(it, MAX_BYTES).toString(Charsets.UTF_8) }.orEmpty()
+            }
+        } catch (_: Exception) {
+            return emptyList()
+        }
+        val root = try { JSONObject(body) } catch (_: Exception) { return emptyList() }
+        val arr = root.optJSONArray("sources") ?: return emptyList()
+        val out = ArrayList<ServerEntry>(arr.length())
+        for (i in 0 until minOf(arr.length(), 24)) {
+            val item = arr.optJSONObject(i) ?: continue
+            val id = item.optString("id").trim()
+            val name = item.optString("label").ifBlank { item.optString("name") }.ifBlank { id }
+            val type = item.optString("type").trim().uppercase(Locale.US).ifBlank { "HLS" }
+            val url = item.optString("url").trim()
+            val resolvePath = item.optString("resolvePath").trim()
+            if (url.isNotBlank() || resolvePath.isNotBlank()) {
+                out += ServerEntry(id = id, name = name, protocol = type, url = url, resolvePath = resolvePath)
+            }
+        }
+        return out
+    }
+
+    /** Tests VidEmbed server health and latency via `/api/stream/health/...`. */
+    fun fetchHealth(
+        title: FrostTitle,
+        baseUrl: HttpUrl = SITE.toHttpUrl(),
+        client: OkHttpClient = defaultClient
+    ): Map<String, HealthResult> {
+        val origin = ElfuraClient.originString(baseUrl)
+        val path = if (title.isSeries) "/api/stream/health/tv/${title.id}/${title.season}/${title.episode}"
+        else "/api/stream/health/movie/${title.id}"
+        val req = Request.Builder()
+            .url(baseUrl.newBuilder().encodedPath(path).query(null).build())
+            .header("User-Agent", TgHttp.USER_AGENT)
+            .header("Accept", "application/json")
+            .header("Referer", "$origin/auto")
+            .build()
+        val body = try {
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return emptyMap()
+                resp.body?.byteStream()?.let { FrostProtocol.readBounded(it, MAX_BYTES).toString(Charsets.UTF_8) }.orEmpty()
+            }
+        } catch (_: Exception) {
+            return emptyMap()
+        }
+        val root = try { JSONObject(body) } catch (_: Exception) { return emptyMap() }
+        val arr = root.optJSONArray("results") ?: return emptyMap()
+        val out = LinkedHashMap<String, HealthResult>()
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val id = item.optString("id").trim()
+            if (id.isEmpty()) continue
+            out[id] = HealthResult(
+                id = id,
+                reachable = item.optBoolean("reachable", false),
+                latencyMs = if (item.has("latencyMs") && !item.isNull("latencyMs")) item.optInt("latencyMs") else null,
+                status = if (item.has("status") && !item.isNull("status")) item.optInt("status") else null,
+                playable = if (item.has("playable") && !item.isNull("playable")) item.optBoolean("playable") else null
+            )
+        }
+        return out
+    }
+
+    /** Crawls an on-demand embed server (Nantes, Montpellier, Bordeaux, Nice, Rennes, Paris, Lille) to native stream URLs. */
+    fun resolveEmbedServer(entry: ServerEntry, title: FrostTitle): List<FrostSource> {
+        if (entry.id.contains("castle", true) || entry.id.contains("moviebox", true) || entry.id.contains("x7q2", true)) {
+            return resolve(title).filter { it.scraperName.contains(entry.name, true) }
+        }
+        if (entry.id.contains("vidrift", true)) return resolveToulouse(title)
+        if (entry.id.contains("vidlink", true)) {
+            return runCatching {
+                VidLinkClient.resolveDefault(title).map { s ->
+                    FrostSource(
+                        provider = FrostProvider.OG,
+                        identity = s.identity,
+                        url = s.url,
+                        format = s.format,
+                        quality = s.quality,
+                        language = s.language,
+                        hevc = s.hevc,
+                        headers = s.headers,
+                        subtitles = s.subtitles,
+                        credentialOrigin = s.credentialOrigin,
+                        scraperName = "VidEmbed · ${entry.name}"
+                    )
+                }
+            }.getOrDefault(emptyList())
+        }
+        if (entry.url.startsWith("https://", true)) {
+            val hits = runCatching { PageCrawl.crawl(entry.url, "$SITE/", 7_000) }.getOrDefault(emptyList())
+            return hits.mapIndexed { idx, hit ->
+                FrostSource(
+                    provider = FrostProvider.OG,
+                    identity = digest("vidembed|crawl|${entry.id}|$idx|${hit.url}"),
+                    url = hit.url,
+                    format = hit.format,
+                    quality = "",
+                    language = "",
+                    hevc = null,
+                    headers = mapOf(
+                        "User-Agent" to TgHttp.USER_AGENT,
+                        "Referer" to hit.page,
+                        "Origin" to (PageCrawl.origin(hit.page) ?: SITE)
+                    ),
+                    subtitles = emptyList(),
+                    credentialOrigin = hit.url,
+                    scraperName = "VidEmbed · ${entry.name}"
+                )
+            }
+        }
+        return emptyList()
     }
 
     internal fun resolveToulouse(
@@ -222,8 +397,6 @@ internal object VidEmbedClient {
             val subs = parseSubtitles(item.optJSONArray("subtitles"))
             val audioStreams = item.optJSONArray("audioStreams")
 
-            // Citadel (and any server with per-language stream URLs in audioStreams) exposes separate
-            // HLS URLs for Hindi, English, Tamil, Telugu, etc. Emit each language as its own source.
             if (audioStreams != null && audioStreams.length() > 0) {
                 for (aIdx in 0 until minOf(audioStreams.length(), 12)) {
                     val aObj = audioStreams.optJSONObject(aIdx) ?: continue
@@ -282,8 +455,9 @@ internal object VidEmbedClient {
                 isHindi -> 2
                 isCitadel -> 3
                 isToulouse -> 4
-                s.scraperName.contains("Velvet", true) || s.scraperName.contains("MovieBox", true) -> 5
-                else -> 6
+                s.scraperName.contains("Lyon", true) -> 5
+                s.scraperName.contains("Velvet", true) || s.scraperName.contains("MovieBox", true) -> 6
+                else -> 7
             }
         }
         return sources.sortedBy(::score)
