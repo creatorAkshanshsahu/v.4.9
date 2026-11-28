@@ -289,13 +289,102 @@ internal object VidEmbedClient {
         } catch (_: Exception) {
             return emptyList()
         }
-        return parseToulouseBoot(body, vidriftBase, cookieHeader)
+        val orionSources = parseToulouseBoot(body, vidriftBase, cookieHeader, client)
+        val root = try { JSONObject(body) } catch (_: Exception) { null }
+        val token = root?.optJSONObject("meta")?.optString("playbackToken").orEmpty()
+        if (token.isBlank()) return orionSources
+
+        val subProviders = listOf("vela" to "Vela", "titan" to "Titan", "atlas" to "Atlas", "lyra" to "Lyra")
+        val subPool = Executors.newFixedThreadPool(4) { r -> Thread(r, "aktv-vidrift-sub").apply { isDaemon = true } }
+        val subFutures = subProviders.map { (provId, provLabel) ->
+            provLabel to subPool.submit(Callable {
+                fetchToulouseSubProvider(title, token, provId, provLabel, vidriftBase, cookieHeader, client)
+            })
+        }
+        val extra = ArrayList<FrostSource>()
+        val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(4_000L)
+        for ((_, fut) in subFutures) {
+            val rem = (deadlineNs - System.nanoTime()).coerceAtLeast(50_000_000L)
+            try { extra += fut.get(rem, TimeUnit.NANOSECONDS) } catch (_: Exception) { fut.cancel(true) }
+        }
+        subPool.shutdownNow()
+        return sortWithHindiFirst(orionSources + extra).distinctBy { it.url }
+    }
+
+    private fun fetchToulouseSubProvider(
+        title: FrostTitle,
+        token: String,
+        providerId: String,
+        providerLabel: String,
+        vidriftBase: HttpUrl,
+        cookieHeader: String,
+        client: OkHttpClient
+    ): List<FrostSource> {
+        val origin = ElfuraClient.originString(vidriftBase)
+        val sourcePath = if (title.isSeries) "/api/source/tv/${title.id}/${title.season}/${title.episode}"
+        else "/api/source/movie/${title.id}"
+        val url = vidriftBase.newBuilder()
+            .encodedPath(sourcePath)
+            .addQueryParameter("token", token)
+            .addQueryParameter("provider", providerId)
+            .build()
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", TgHttp.USER_AGENT)
+            .header("Accept", "application/json")
+            .header("Referer", "$origin/")
+            .apply { if (cookieHeader.isNotBlank()) header("Cookie", cookieHeader) }
+            .build()
+        val body = try {
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return emptyList()
+                resp.body?.byteStream()?.let { FrostProtocol.readBounded(it, MAX_BYTES).toString(Charsets.UTF_8) }.orEmpty()
+            }
+        } catch (_: Exception) { return emptyList() }
+        val root = try { JSONObject(body) } catch (_: Exception) { return emptyList() }
+        val streams = root.optJSONArray("streams") ?: return emptyList()
+        val subs = parseSubtitles(root.optJSONArray("subtitles"), origin)
+        val headers = buildMap {
+            put("User-Agent", TgHttp.USER_AGENT)
+            put("Referer", "$origin/")
+            put("Origin", origin)
+            if (cookieHeader.isNotBlank()) put("Cookie", cookieHeader)
+        }
+        val out = ArrayList<FrostSource>(streams.length())
+        for (i in 0 until minOf(streams.length(), 8)) {
+            val item = streams.optJSONObject(i) ?: continue
+            val rawUrl = item.optString("url").trim().ifBlank { item.optString("proxyUrl").trim() }
+            if (rawUrl.isBlank()) continue
+            val fullUrl = when {
+                rawUrl.startsWith("https://", true) || rawUrl.startsWith("http://", true) -> rawUrl
+                rawUrl.startsWith("/") -> "$origin$rawUrl"
+                else -> "$origin/$rawUrl"
+            }
+            val name = item.optString("name").ifBlank { item.optString("label") }.trim()
+            val lang = if (name.contains("Hindi", true)) "Hindi" else ""
+            val format = if (item.optString("type").equals("mp4", true)) VodFormat.MP4 else VodFormat.HLS
+            out += FrostSource(
+                provider = FrostProvider.OG,
+                identity = digest("vidrift|$providerId|$i|$fullUrl"),
+                url = fullUrl,
+                format = format,
+                quality = "",
+                language = lang,
+                hevc = null,
+                headers = headers,
+                subtitles = subs,
+                credentialOrigin = origin,
+                scraperName = "VidEmbed · Toulouse ($providerLabel)"
+            )
+        }
+        return out
     }
 
     internal fun parseToulouseBoot(
         body: String,
         vidriftBase: HttpUrl = VIDRIFT_ORIGIN.toHttpUrl(),
-        cookieHeader: String = ""
+        cookieHeader: String = "",
+        client: OkHttpClient? = null
     ): List<FrostSource> {
         if (body.isBlank()) return emptyList()
         val root = try { JSONObject(body) } catch (_: Exception) { return emptyList() }
@@ -307,6 +396,26 @@ internal object VidEmbedClient {
             put("Referer", "$origin/")
             put("Origin", origin)
             if (cookieHeader.isNotBlank()) put("Cookie", cookieHeader)
+        }
+        var sharedSubs: List<FrostSubtitle> = emptyList()
+        val firstSubListUrl = (0 until streams.length()).firstNotNullOfOrNull { idx ->
+            streams.optJSONObject(idx)?.optString("subtitleListUrl")?.trim()?.takeIf { it.isNotBlank() }
+        }
+        if (firstSubListUrl != null && client != null) {
+            val fullSubUrl = if (firstSubListUrl.startsWith("http")) firstSubListUrl else "$origin$firstSubListUrl"
+            val subReq = Request.Builder().url(fullSubUrl).header("User-Agent", TgHttp.USER_AGENT)
+                .header("Referer", "$origin/")
+                .apply { if (cookieHeader.isNotBlank()) header("Cookie", cookieHeader) }.build()
+            val subJson = runCatching {
+                client.newCall(subReq).execute().use { r ->
+                    if (r.isSuccessful) r.body?.byteStream()?.let { FrostProtocol.readBounded(it, MAX_BYTES).toString(Charsets.UTF_8) } else null
+                }
+            }.getOrNull()
+            if (!subJson.isNullOrBlank()) {
+                runCatching { JSONObject(subJson).optJSONArray("tracks") }.getOrNull()?.let {
+                    sharedSubs = parseSubtitles(it, origin)
+                }
+            }
         }
         val out = ArrayList<FrostSource>(streams.length())
         for (i in 0 until minOf(streams.length(), 16)) {
@@ -343,9 +452,9 @@ internal object VidEmbedClient {
                 language = lang,
                 hevc = null,
                 headers = headers,
-                subtitles = emptyList(),
+                subtitles = sharedSubs,
                 credentialOrigin = origin,
-                scraperName = "VidEmbed · Toulouse"
+                scraperName = "VidEmbed · Toulouse (Orion)"
             )
         }
         return sortWithHindiFirst(out)
@@ -498,13 +607,18 @@ internal object VidEmbedClient {
         }
     }
 
-    private fun parseSubtitles(arr: JSONArray?): List<FrostSubtitle> {
+    private fun parseSubtitles(arr: JSONArray?, baseOrigin: String = SITE): List<FrostSubtitle> {
         if (arr == null || arr.length() == 0) return emptyList()
-        val out = ArrayList<FrostSubtitle>(minOf(arr.length(), 8))
-        for (i in 0 until minOf(arr.length(), 8)) {
+        val out = ArrayList<FrostSubtitle>(minOf(arr.length(), 16))
+        for (i in 0 until minOf(arr.length(), 16)) {
             val obj = arr.optJSONObject(i) ?: continue
-            val url = obj.optString("url").trim()
-            if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) continue
+            val rawUrl = obj.optString("url").trim()
+            val url = when {
+                rawUrl.startsWith("https://", true) || rawUrl.startsWith("http://", true) -> rawUrl
+                rawUrl.startsWith("/") -> "$baseOrigin$rawUrl"
+                else -> ""
+            }
+            if (url.isEmpty()) continue
             val lang = obj.optString("lang").trim().takeIf { it.isNotBlank() }
             val label = obj.optString("label").trim().ifBlank { lang ?: "Subtitle" }
             val mime = if (url.substringBefore('?').endsWith(".srt", true)) "application/x-subrip" else "text/vtt"

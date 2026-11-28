@@ -76,7 +76,7 @@ class VidEmbedClientTest {
 
         val sources = VidEmbedClient.parseToulouseBoot(boot, cookieHeader = "sid=abc")
         assertEquals(2, sources.size)
-        assertEquals("VidEmbed · Toulouse", sources[0].scraperName)
+        assertEquals("VidEmbed · Toulouse (Orion)", sources[0].scraperName)
         assertEquals("Hindi", sources[0].language)
         assertEquals("1080p", sources[0].quality)
         assertEquals("https://embed.vidrift.net/api/orion/hindi/master.m3u8", sources[0].url)
