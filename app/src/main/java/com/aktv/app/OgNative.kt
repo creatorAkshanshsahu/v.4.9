@@ -96,27 +96,21 @@ internal object OgNative {
         cached(title).takeIf { !fresh && it.isNotEmpty() }?.let { return it }
         val found = LinkedHashSet<FrostSource>()
         val notes = mutableListOf<String>()
-        // Run VidEmbed (#1 priority, Hindi/Multi-Audio Citadel + Velvet + Knight), VidLink, Elfura, and TG native
-        // resolvers in parallel so VidEmbed starts instantly and dead hosts never stall playback.
-        val pool = Executors.newFixedThreadPool(5) { r -> Thread(r, "aktv-og-resolve").apply { isDaemon = true } }
+        // Run VidEmbed (#1 priority: Citadel + Toulouse Hindi/Multi-Audio, Velvet, Knight), VidLink, and Elfura
+        // in parallel so VidEmbed starts fast and dead Elfura hosts never stall playback.
+        val pool = Executors.newFixedThreadPool(3) { r -> Thread(r, "aktv-og-resolve").apply { isDaemon = true } }
         val vidembedTask = pool.submit(Callable {
             runCatching { VidEmbedClient.resolve(title) }.getOrDefault(emptyList())
-        })
-        val elfuraTask = pool.submit(Callable {
-            val raw = runCatching { ElfuraClient.resolve(title) }.getOrDefault(emptyList())
-            FrostPreflight.keep(raw)
         })
         val vidlinkTask = pool.submit(Callable {
             val raw = runCatching { VidLinkClient.resolveDefault(title) }.getOrDefault(emptyList())
             FrostPreflight.keep(raw)
         })
-        val frostTask = pool.submit(Callable {
-            runCatching { TgNative.resolve(title, FrostProvider.FROST) }.getOrDefault(emptyList())
+        val elfuraTask = pool.submit(Callable {
+            val raw = runCatching { ElfuraClient.resolve(title) }.getOrDefault(emptyList())
+            FrostPreflight.keep(raw)
         })
-        val outTask = pool.submit(Callable {
-            runCatching { TgNative.resolve(title, FrostProvider.OUT) }.getOrDefault(emptyList())
-        })
-        val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(8_500L)
+        val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(9_000L)
         fun <T> awaitBounded(f: Future<T>, fallback: T): T {
             val rem = (deadlineNs - System.nanoTime()).coerceAtLeast(100_000_000L)
             return try { f.get(rem, TimeUnit.NANOSECONDS) } catch (_: Exception) { f.cancel(true); fallback }
@@ -124,20 +118,22 @@ internal object OgNative {
         val vidembed = awaitBounded(vidembedTask, emptyList())
         val vidlink = awaitBounded(vidlinkTask, emptyList())
         val elfura = awaitBounded(elfuraTask, emptyList())
-        val viaFrost = awaitBounded(frostTask, emptyList())
-        val viaOut = awaitBounded(outTask, emptyList())
         pool.shutdownNow()
         notes += "VidEmbed (${VidEmbedClient.SITE}): " + if (vidembed.isEmpty()) "no source" else "${vidembed.size} source(s)"
         notes += "Vidlink (${VidLinkClient.SITE}): " + if (vidlink.isEmpty()) "no source" else "${vidlink.size} source(s)"
         notes += "Elfura ($ELFURA): " + if (elfura.isEmpty()) "no source" else "${elfura.size} source(s)"
-        notes += "${FrostProvider.FROST.label}: " + if (viaFrost.isEmpty()) "no source" else "${viaFrost.size} source(s)"
-        notes += "${FrostProvider.OUT.label}: " + if (viaOut.isEmpty()) "no source" else "${viaOut.size} source(s)"
-        val ogDirect = (vidembed + vidlink + elfura + viaFrost + viaOut).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
+        val ogDirect = (vidembed + vidlink + elfura).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
         if (ogDirect.isNotEmpty()) {
             report = notes.joinToString("\n")
             outcome = notes.joinToString(" · ").take(320)
             synchronized(memo) { memo[memoKey(title)] = Memo(System.currentTimeMillis() + 10 * 60_000L, ogDirect) }
             return ogDirect
+        }
+        // Fallback when VidEmbed, VidLink, and Elfura have no stream: TG endpoints (unbounded) and server pages.
+        for (provider in listOf(FrostProvider.FROST, FrostProvider.OUT)) {
+            val viaTg = runCatching { TgNative.resolve(title, provider) }.getOrDefault(emptyList())
+            notes += "${provider.label} (the site's own player): " + if (viaTg.isEmpty()) "no source" else "${viaTg.size} source(s)"
+            viaTg.forEach { found += it }
         }
         for (server in SERVERS) {
             try {

@@ -596,10 +596,27 @@ class MoviePlayerActivity : Activity() {
                     val favored = preferred ?: remembered?.takeUnless { it == avoidIdentity }
                     val ordered = VodSourceOrder.prioritize(list, favored, avoidIdentity)
                     val first = ordered.firstOrNull()
-                    sources = ordered
-                    startupAt = SystemClock.elapsedRealtime()
-                    message("Starting ${first?.label.orEmpty()}…", true)
-                    nextSource()
+                    val rememberedFirst = preferred == null && first != null && first.identity == favored
+                    val isVidEmbedFirst = first?.scraperName?.startsWith("VidEmbed", true) == true
+                    if (rememberedFirst || isVidEmbedFirst || !probed.add(nextProvider)) {
+                        sources = ordered
+                        startupAt = SystemClock.elapsedRealtime()
+                        message("Starting ${first?.label.orEmpty()}…", true)
+                        nextSource()
+                        return@fold
+                    }
+                    // Verify TG / OG candidates so dead or decoy streams are skipped before playback starts.
+                    message("Checking native sources · ${minOf(ordered.size, VodPreflight.MAX_CANDIDATES)} of ${ordered.size}…", true)
+                    val minProbeSec = VodDurationGuard.minProbeSeconds(request.isSeries, expectedRuntimeMinutes)
+                    io.submit {
+                        val reachable = try { VodPreflight.verify(ordered, minDurationSeconds = minProbeSec) } catch (_: Exception) { emptySet() }
+                        ui.post {
+                            if (!foreground || token != generation || request != title) return@post
+                            sources = VodPreflight.rank(ordered, reachable)
+                            startupAt = SystemClock.elapsedRealtime()
+                            nextSource()
+                        }
+                    }
                 }, onFailure = { error ->
                     diagnostics.metadataFailed(PlaybackProblems.from(error))
                     val problem = error as? FrostResolveException
@@ -1098,15 +1115,8 @@ class MoviePlayerActivity : Activity() {
     }
 
     private fun showQuickAudioMenu() {
-        val owner = player ?: run {
-            Toast.makeText(this, "Audio tracks are still loading. Wait a moment for video to start.", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val audioGroups = owner.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
-        if (audioGroups.isEmpty()) {
-            Toast.makeText(this, "No selectable audio tracks yet.", Toast.LENGTH_SHORT).show()
-            return
-        }
+        val owner = player
+        val audioGroups = owner?.currentTracks?.groups?.filter { it.type == C.TRACK_TYPE_AUDIO }.orEmpty()
         val items = ArrayList<Pair<String, () -> Unit>>()
         var counter = 0
         for (group in audioGroups) {
@@ -1118,7 +1128,7 @@ class MoviePlayerActivity : Activity() {
                 val mediaGroup = group.mediaTrackGroup
                 val trackIdx = i
                 items += label to {
-                    if (player === owner) {
+                    if (owner != null && player === owner) {
                         val langCode = fmt.language?.trim()?.lowercase(Locale.ROOT).orEmpty()
                         if (langCode.startsWith("hi")) prefs.edit().putString("preferred_audio_lang", "hi").apply()
                         else if (langCode.startsWith("en")) prefs.edit().putString("preferred_audio_lang", "en").apply()
@@ -1132,7 +1142,23 @@ class MoviePlayerActivity : Activity() {
                 counter++
             }
         }
-        showDialog(AlertDialog.Builder(this).setTitle("Audio track")
+        // Separate-URL language streams (e.g. VidEmbed Citadel/Toulouse Hindi, English, Tamil, Telugu).
+        val langStreams = sources.filter { it.language.isNotBlank() }.distinctBy { "${it.language}|${it.scraperName}" }
+        for (src in langStreams) {
+            val active = currentSource?.identity == src.identity
+            val prefix = if (active) "✓  " else ""
+            items += "$prefix${src.language}  ·  ${src.scraperName}" to {
+                if (!active) {
+                    desiredPlay = true
+                    begin(src.provider, src)
+                }
+            }
+        }
+        if (items.isEmpty()) {
+            Toast.makeText(this, "No selectable audio tracks yet.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        showDialog(AlertDialog.Builder(this).setTitle("Audio track / language")
             .setItems(items.map { it.first }.toTypedArray()) { _, idx -> items[idx].second() }
             .setNegativeButton("Close", null).create())
     }
