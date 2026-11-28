@@ -340,13 +340,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rowsView: RecyclerView; private lateinit var status: TextView
     private lateinit var layer: View; private lateinit var pv: PlayerView; private lateinit var spinner: ProgressBar
     private lateinit var segLive: TextView; private lateinit var segJio: TextView; private lateinit var segPortal: TextView
-    private lateinit var segSites: TextView; private lateinit var segSeries: TextView; private lateinit var segOg: TextView
+    private lateinit var segSites: TextView; private lateinit var segSeries: TextView
     private lateinit var segStar: TextView; private lateinit var segFusion: TextView
-    // TV top bar: Live TV, JioTV, maxTV, Fusion, Movies, Series, OG, StarShare
+    // TV top bar: Live TV, JioTV, maxTV, Fusion, Movies (with OG), Series, StarShare
     /** Visible sections in top-bar order. Internal tab ids are unchanged, so the screen code below is untouched. */
-    private val tabIds = intArrayOf(0, 2, 6, 10, 3, 4, 8, 9)
-    private fun posOf(tabId: Int) = tabIds.indexOf(tabId).takeIf { it >= 0 } ?: 0
-    private val segs by lazy { listOf(segLive, segJio, segPortal, segFusion, segSites, segSeries, segOg, segStar) }
+    private val tabIds = intArrayOf(0, 2, 6, 10, 3, 4, 9)
+    private fun posOf(tabId: Int) = tabIds.indexOf(if (tabId == 8) 3 else tabId).takeIf { it >= 0 } ?: 0
+    private val segs by lazy { listOf(segLive, segJio, segPortal, segFusion, segSites, segSeries, segStar) }
     private lateinit var phoneSegs: List<TextView>; private lateinit var phoneSearchBtn: TextView
     /** Tiles bound before this instant play the staggered entrance (set when the shelves are rebuilt). */
     private var entranceUntil = 0L
@@ -452,7 +452,7 @@ class MainActivity : AppCompatActivity() {
         layer = findViewById(R.id.playerLayer); pv = findViewById(R.id.playerView); spinner = findViewById(R.id.spinner)
         segLive = findViewById(R.id.segLive); segJio = findViewById(R.id.segJio); segPortal = findViewById(R.id.segPortal)
         segFusion = findViewById(R.id.segFusion)
-        segSites = findViewById(R.id.segSites); segSeries = findViewById(R.id.segSeries); segOg = findViewById(R.id.segOg)
+        segSites = findViewById(R.id.segSites); segSeries = findViewById(R.id.segSeries)
         segStar = findViewById(R.id.segStar)
         searchBtn = findViewById(R.id.searchBtn)
         xtreamFilterMode = xtreamPrefs.getInt("filter_mode", XtreamClient.FILTER_INDIAN_HINDI)
@@ -463,7 +463,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { showAboutSheet() }
             setOnFocusChangeListener { v, f -> focusAnim(v, f) }
         }
-        phoneSegs = listOf(R.id.phoneLive, R.id.phoneJio, R.id.phonePortal, R.id.phoneFusion, R.id.phoneMovies, R.id.phoneSeries, R.id.phoneOg, R.id.phoneStar).map { findViewById(it) }
+        phoneSegs = listOf(R.id.phoneLive, R.id.phoneJio, R.id.phonePortal, R.id.phoneFusion, R.id.phoneMovies, R.id.phoneSeries, R.id.phoneStar).map { findViewById(it) }
         phoneSearchBtn = findViewById(R.id.phoneSearch)
         heroText = findViewById(R.id.heroText); heroDot = findViewById(R.id.heroDot); heroBadge = findViewById(R.id.heroBadge)
         heroTitle = findViewById(R.id.heroTitle); heroSubheading = findViewById(R.id.heroSubheading)
@@ -502,7 +502,17 @@ class MainActivity : AppCompatActivity() {
             action.background = getDrawable(R.drawable.player_action)
             action.setTextColor(Accent.TEXT)
             action.outlineSpotShadowColor = Accent.BRAND_LIGHT; action.outlineAmbientShadowColor = Ui.alpha(Accent.BRAND, 0.5f)
-            action.setOnFocusChangeListener { v, focused -> Motion.focus(v, focused, scale = 1.07f, liftDp = 8f, glow = Accent.BRAND_LIGHT) }
+            action.setOnFocusChangeListener { v, focused ->
+                Motion.focus(v, focused, scale = 1.07f, liftDp = 8f, glow = Accent.BRAND_LIGHT)
+                if (focused && infoActions.visibility == View.VISIBLE && !healthScanActive) {
+                    ui.removeCallbacks(hideInfo)
+                    ui.postDelayed(hideInfo, 8000)
+                }
+            }
+        }
+        pv.setOnClickListener {
+            if (guideShown || programmeGuideShown || healthScanActive) return@setOnClickListener
+            if (infoCard.alpha > 0.5f) hideInfo.run() else showInfo()
         }
         programmeGuidePanel = findViewById(R.id.programmeGuidePanel)
         programmeGuideScrim = findViewById(R.id.programmeGuideScrim)
@@ -687,7 +697,7 @@ class MainActivity : AppCompatActivity() {
         // One guarded setup: a failure here leaves a usable app with a message, not a closed one.
         runCatching {
             layoutHero(); styleSegs(); fillHero(null); loadChannels()
-            if (!safeMode) {
+            run {
                 // Warm disk-cached StarShare & maxTV playlists completely off the UI thread so cold boot is instant
                 // and clicking StarShare or maxTV never runs regex filtering on the UI thread.
                 submit(io) {
@@ -1038,7 +1048,8 @@ class MainActivity : AppCompatActivity() {
     private val channelsTab get() = tab <= 2 || tab == 5 || tab == 6 || tab == 7 || tab == 10 || (tab == 9 && xtreamMode == 0)
     private val vodTab get() = tab == 3 || tab == 4 || tab == 8 || (tab == 9 && xtreamMode != 0)
     private fun vodRowsFor(t: Int) = when (t) {
-        3, 4 -> vodRows[t - 3]
+        3 -> vodRows[0] + ogRows
+        4 -> vodRows[1]
         8 -> ogRows
         9 -> if (xtreamMode == 1) xtreamVodRows else if (xtreamMode == 2) xtreamSeriesRows else emptyList()
         else -> emptyList<Row>()
@@ -3044,8 +3055,9 @@ class MainActivity : AppCompatActivity() {
                     } else if (snapshot.isNotEmpty()) {
                         ogError = null
                     }
-                    if (tab == 8 && (snapshot.isNotEmpty() || finished)) {
-                        refreshRows()
+                    if ((tab == 3 || tab == 8) && (snapshot.isNotEmpty() || finished)) {
+                        if (tab == 3 && vodRows[0].isNotEmpty()) refreshRowsKeepFocus(requestFocus = false)
+                        else refreshRows()
                         if (!hadRows && snapshot.isNotEmpty() && segs.none { it.isFocused } &&
                             phoneSegs.none { it.isFocused } && !searchBtn.isFocused && !searchShown
                         ) {
@@ -3093,6 +3105,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadVod(t: Int) {
         if (t == 8) { loadOgCatalog(); return }
+        if (t == 3 && ogRows.isEmpty() && !ogLoading) loadOgCatalog()
         val idx = t - 3
         if (idx !in 0..1 || vodLoading[idx] || vodRows[idx].isNotEmpty()) return
         vodLoading[idx] = true; vodError[idx] = null; updateStatus()
@@ -5153,6 +5166,7 @@ class MainActivity : AppCompatActivity() {
             selectNativeProvider(requestedNativeProvider?.takeIf { it.first == ch.key }?.second)
         })
         if (player != null) {
+            choices.add("Screen ratio · ${channelAspectLabel()}" to { cycleChannelAspect() })
             choices.add("Audio track · ${currentAudioLabel()}" to { showAudioMenu() })
             choices.add("Picture quality · ${picture?.modeLabel() ?: "Auto"}" to { showPictureMenu() })
         }
@@ -5308,13 +5322,34 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    /** Channels fill the screen by default (zoom crops, never stretches); the viewer can pin fit per channel. */
-    private fun channelAspectZoom(): Boolean =
-        prefs.getBoolean("aspect_zoom_${shown.getOrNull(current)?.key}", true)
+    /** Channels fit cleanly to the screen ratio by default (never over-cropping 576p/4:3 feeds); viewer can cycle Fit / Zoom / Fill. */
+    private fun channelAspectMode(): Int {
+        val key = "aspect_mode_${shown.getOrNull(current)?.key}"
+        if (prefs.contains(key)) return prefs.getInt(key, 0).coerceIn(0, 2)
+        val legacyKey = "aspect_zoom_${shown.getOrNull(current)?.key}"
+        return if (prefs.contains(legacyKey) && prefs.getBoolean(legacyKey, false)) 1 else 0
+    }
+
+    private fun channelAspectLabel(): String = when (channelAspectMode()) {
+        1 -> "Zoom (crop)"
+        2 -> "Fill (stretch)"
+        else -> "Fit (exact ratio)"
+    }
+
+    private fun cycleChannelAspect() {
+        val ch = shown.getOrNull(current) ?: return
+        val next = (channelAspectMode() + 1) % 3
+        prefs.edit().putInt("aspect_mode_${ch.key}", next).apply()
+        applyChannelAspect()
+        Toast.makeText(this, "Screen: ${channelAspectLabel()}", Toast.LENGTH_SHORT).show()
+    }
 
     private fun applyChannelAspect() {
-        pv.resizeMode = if (channelAspectZoom()) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-            else AspectRatioFrameLayout.RESIZE_MODE_FIT
+        pv.resizeMode = when (channelAspectMode()) {
+            1 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            2 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+            else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+        }
     }
 
     private fun showPictureMenu() {
@@ -5336,12 +5371,9 @@ class MainActivity : AppCompatActivity() {
                     if (index == 1) controller.stable() else offered.getOrNull(index - 2)?.let(controller::select)
                 }
             }.setNegativeButton("Close", null)
-            .setNeutralButton(if (channelAspectZoom()) "Aspect: fit inside screen" else "Aspect: fill screen") { _, _ ->
+            .setNeutralButton("Screen: ${channelAspectLabel()}") { _, _ ->
                 if (shown.getOrNull(current)?.key != ch.key) return@setNeutralButton
-                prefs.edit().putBoolean("aspect_zoom_${ch.key}", !channelAspectZoom()).apply()
-                applyChannelAspect()
-                Toast.makeText(this, if (channelAspectZoom()) "Aspect · fill screen (remembered for this channel)"
-                    else "Aspect · fit inside screen (remembered for this channel)", Toast.LENGTH_SHORT).show()
+                cycleChannelAspect()
             }.create()
         sourceMenu = dialog
         dialog.setOnDismissListener { if (sourceMenu === dialog) sourceMenu = null }
@@ -6183,6 +6215,9 @@ class MainActivity : AppCompatActivity() {
         exitNote = note.take(6_000)
         if (television || safeMode) {
             Toast.makeText(this, "The previous run stopped by itself. Playback details → Copy report has it.", Toast.LENGTH_LONG).show()
+            // Keep the note in exitNote for Playback details, but acknowledge on disk so the next launch
+            // is not trapped in safeMode forever.
+            CrashLog.acknowledge(this, note)
             return
         }
         val body = TextView(this).apply {

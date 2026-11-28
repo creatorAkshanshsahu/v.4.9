@@ -127,7 +127,7 @@ internal object ElfuraClient {
 
     private val defaultClient: OkHttpClient
         get() = defaultClientRef ?: synchronized(this) {
-            defaultClientRef ?: buildSafeHttpClient(10, 20, 25, followSslRedirects = false).also { defaultClientRef = it }
+            defaultClientRef ?: buildSafeHttpClient(4, 6, 7, followSslRedirects = false).also { defaultClientRef = it }
         }
 
     fun cancel() {
@@ -340,7 +340,7 @@ internal object ElfuraClient {
                 Thread(r, "aktv-elfura-lane").apply { isDaemon = true }
             }
             try {
-                val budgetMs = if (rawCandidates.isEmpty()) 8_000L else 3_500L
+                val budgetMs = if (rawCandidates.isEmpty()) 4_500L else 2_500L
                 val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(budgetMs)
                 val jobs = lanesToPoll.map { lane ->
                     pool.submit(Callable {

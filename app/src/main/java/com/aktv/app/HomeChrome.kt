@@ -81,7 +81,7 @@ internal object HomeChrome {
             setPadding(px(10), 0, 0, 0)
         }
         root.findViewById<TextView>(R.id.navVersion).visibility = View.GONE
-        for (id in listOf(R.id.segLive, R.id.segJio, R.id.segPortal, R.id.segFusion, R.id.segSites, R.id.segSeries, R.id.segOg, R.id.segStar)) {
+        for (id in listOf(R.id.segLive, R.id.segJio, R.id.segPortal, R.id.segFusion, R.id.segSites, R.id.segSeries, R.id.segStar)) {
             root.findViewById<TextView>(id)?.apply {
                 layoutParams.height = px(if (short) 32 else 34)
                 setPadding(px(if (m.compact) 9 else 12), 0, px(if (m.compact) 9 else 12), 0)
@@ -91,7 +91,7 @@ internal object HomeChrome {
             }
         }
         val narrowPhone = m.phone && screenWidth / dp < 680
-        for (id in listOf(R.id.phoneLive, R.id.phoneJio, R.id.phonePortal, R.id.phoneFusion, R.id.phoneMovies, R.id.phoneSeries, R.id.phoneOg, R.id.phoneStar, R.id.phoneSearch)) {
+        for (id in listOf(R.id.phoneLive, R.id.phoneJio, R.id.phonePortal, R.id.phoneFusion, R.id.phoneMovies, R.id.phoneSeries, R.id.phoneStar, R.id.phoneSearch)) {
             root.findViewById<TextView>(id)?.apply {
                 setPadding(px(if (narrowPhone) 9 else 11), 0, px(if (narrowPhone) 9 else 11), 0)
                 textSize = if (narrowPhone) 10.5f else 11f

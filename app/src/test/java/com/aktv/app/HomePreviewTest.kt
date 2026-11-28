@@ -78,7 +78,7 @@ class HomePreviewTest {
             }
             root.findViewById<View>(R.id.heroPreview).visibility = View.GONE
             root.findViewById<View>(R.id.heroGlow).visibility = View.GONE
-            for (id in listOf(R.id.segLive, R.id.segJio, R.id.segPortal, R.id.segFusion, R.id.segSites, R.id.segSeries, R.id.segOg, R.id.segStar)) {
+            for (id in listOf(R.id.segLive, R.id.segJio, R.id.segPortal, R.id.segFusion, R.id.segSites, R.id.segSeries, R.id.segStar)) {
                 val selected = id == if (movies) R.id.segSites else R.id.segLive
                 val view = root.findViewById<TextView>(id)
                 // Production tab look: the open section is lit glass with white type.
@@ -87,7 +87,7 @@ class HomePreviewTest {
                 }
                 view.setTextColor(if (selected) Color.WHITE else FlixColors.TAB_IDLE)
             }
-            for (id in listOf(R.id.phoneLive, R.id.phoneJio, R.id.phonePortal, R.id.phoneFusion, R.id.phoneMovies, R.id.phoneSeries, R.id.phoneOg, R.id.phoneStar, R.id.phoneSearch)) {
+            for (id in listOf(R.id.phoneLive, R.id.phoneJio, R.id.phonePortal, R.id.phoneFusion, R.id.phoneMovies, R.id.phoneSeries, R.id.phoneStar, R.id.phoneSearch)) {
                 val selected = id == if (movies) R.id.phoneMovies else R.id.phoneLive
                 val view = root.findViewById<TextView>(id)
                 view.background = Ui.pill(1f, if (selected) FlixColors.PILL else Color.TRANSPARENT, 18f)

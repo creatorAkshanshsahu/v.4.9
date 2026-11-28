@@ -3,6 +3,9 @@ package com.aktv.app
 import android.content.Context
 import java.io.ByteArrayOutputStream
 import java.net.URI
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -93,26 +96,43 @@ internal object OgNative {
         cached(title).takeIf { !fresh && it.isNotEmpty() }?.let { return it }
         val found = LinkedHashSet<FrostSource>()
         val notes = mutableListOf<String>()
-        // 1. Native Elfura v1 session + playback API on embed.theogpiratebot.online (/api/v1/session + /api/v1/playback).
-        val elfuraRaw = runCatching { ElfuraClient.resolve(title) }.getOrDefault(emptyList())
-        val elfura = FrostPreflight.keep(elfuraRaw)
+        // Run Elfura, VidLink, and TG native resolvers in parallel so a stalled Elfura host never
+        // blocks VidLink or TG for 30+ seconds before playback even starts.
+        val pool = Executors.newFixedThreadPool(4) { r -> Thread(r, "aktv-og-resolve").apply { isDaemon = true } }
+        val elfuraTask = pool.submit(Callable {
+            val raw = runCatching { ElfuraClient.resolve(title) }.getOrDefault(emptyList())
+            FrostPreflight.keep(raw)
+        })
+        val vidlinkTask = pool.submit(Callable {
+            val raw = runCatching { VidLinkClient.resolveDefault(title) }.getOrDefault(emptyList())
+            FrostPreflight.keep(raw)
+        })
+        val frostTask = pool.submit(Callable {
+            runCatching { TgNative.resolve(title, FrostProvider.FROST) }.getOrDefault(emptyList())
+        })
+        val outTask = pool.submit(Callable {
+            runCatching { TgNative.resolve(title, FrostProvider.OUT) }.getOrDefault(emptyList())
+        })
+        val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(8_500L)
+        fun <T> awaitBounded(f: java.util.concurrent.Future<T>, fallback: T): T {
+            val rem = (deadlineNs - System.nanoTime()).coerceAtLeast(100_000_000L)
+            return try { f.get(rem, TimeUnit.NANOSECONDS) } catch (_: Exception) { f.cancel(true); fallback }
+        }
+        val elfura = awaitBounded(elfuraTask, emptyList())
+        val vidlink = awaitBounded(vidlinkTask, emptyList())
+        val viaFrost = awaitBounded(frostTask, emptyList())
+        val viaOut = awaitBounded(outTask, emptyList())
+        pool.shutdownNow()
         notes += "Elfura ($ELFURA): " + if (elfura.isEmpty()) "no source" else "${elfura.size} source(s)"
-        // 2. Native VidLink API (vidlink.pro/api/b/...) — powers OG movies & series even when Elfura lanes are empty.
-        val vidlinkRaw = runCatching { VidLinkClient.resolveDefault(title) }.getOrDefault(emptyList())
-        val vidlink = FrostPreflight.keep(vidlinkRaw)
         notes += "Vidlink (${VidLinkClient.SITE}): " + if (vidlink.isEmpty()) "no source" else "${vidlink.size} source(s)"
-        val ogDirect = (elfura + vidlink).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
+        notes += "${FrostProvider.FROST.label}: " + if (viaFrost.isEmpty()) "no source" else "${viaFrost.size} source(s)"
+        notes += "${FrostProvider.OUT.label}: " + if (viaOut.isEmpty()) "no source" else "${viaOut.size} source(s)"
+        val ogDirect = (elfura + vidlink + viaFrost + viaOut).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
         if (ogDirect.isNotEmpty()) {
             report = notes.joinToString("\n")
             outcome = notes.joinToString(" · ").take(320)
             synchronized(memo) { memo[memoKey(title)] = Memo(System.currentTimeMillis() + 10 * 60_000L, ogDirect) }
             return ogDirect
-        }
-        // Fallback when Elfura and VidLink have no stream for this title: TG endpoints and third-party server pages.
-        for (provider in listOf(FrostProvider.FROST, FrostProvider.OUT)) {
-            val viaTg = runCatching { TgNative.resolve(title, provider) }.getOrDefault(emptyList())
-            notes += "${provider.label} (the site's own player): " + if (viaTg.isEmpty()) "no source" else "${viaTg.size} source(s)"
-            viaTg.forEach { found += it }
         }
         for (server in SERVERS) {
             try {
@@ -148,12 +168,12 @@ internal object OgNative {
             }
         }
         if (found.isEmpty()) {
-            // A viewer will not wait a minute: the whole search gets a deadline, and the servers are
+            // A viewer will not wait a minute: the whole search gets a tight deadline, and the servers are
             // asked in the site's own order until it expires.
-            val deadline = System.currentTimeMillis() + 45_000
+            val deadline = System.currentTimeMillis() + 12_000
             for (server in SERVERS) {
                 if (System.currentTimeMillis() > deadline) { notes += "search deadline reached"; break }
-                val hits = runCatching { PageCrawl.crawl(server.embed(title), "$SITE/", 12_000) }
+                val hits = runCatching { PageCrawl.crawl(server.embed(title), "$SITE/", 6_000) }
                     .getOrDefault(emptyList())
                 notes += "${server.label} player: " + if (hits.isEmpty()) "no media address on its page" else "${hits.size} address(es)"
                 if (hits.isNotEmpty()) {

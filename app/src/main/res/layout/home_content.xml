@@ -38,11 +38,9 @@
                     <TextView android:id="@+id/segSites" style="@style/Widget.STREAMR.Pill" android:text="Movies"
                         android:nextFocusLeft="@id/segFusion" android:nextFocusRight="@id/segSeries" android:nextFocusDown="@id/heroMedia"/>
                     <TextView android:id="@+id/segSeries" style="@style/Widget.STREAMR.Pill" android:text="Series"
-                        android:nextFocusLeft="@id/segSites" android:nextFocusRight="@id/segOg" android:nextFocusDown="@id/heroMedia"/>
-                    <TextView android:id="@+id/segOg" style="@style/Widget.STREAMR.Pill" android:text="OG"
-                        android:nextFocusLeft="@id/segSeries" android:nextFocusRight="@id/segStar" android:nextFocusDown="@id/heroMedia"/>
+                        android:nextFocusLeft="@id/segSites" android:nextFocusRight="@id/segStar" android:nextFocusDown="@id/heroMedia"/>
                     <TextView android:id="@+id/segStar" style="@style/Widget.STREAMR.Pill" android:text="StarShare"
-                        android:nextFocusLeft="@id/segOg" android:nextFocusRight="@id/searchBtn" android:nextFocusDown="@id/heroMedia"/>
+                        android:nextFocusLeft="@id/segSeries" android:nextFocusRight="@id/searchBtn" android:nextFocusDown="@id/heroMedia"/>
                     <TextView android:id="@+id/searchBtn" android:layout_width="34dp" android:layout_height="34dp"
                         android:layout_marginStart="2dp" android:gravity="center" android:focusable="true" android:clickable="true"
                         android:contentDescription="Search"
@@ -105,7 +103,6 @@
                     <TextView android:id="@+id/phoneFusion" style="@style/Widget.AKTV.PhonePill" android:text="Fusion"/>
                     <TextView android:id="@+id/phoneMovies" style="@style/Widget.AKTV.PhonePill" android:text="Movies"/>
                     <TextView android:id="@+id/phoneSeries" style="@style/Widget.AKTV.PhonePill" android:text="Series"/>
-                    <TextView android:id="@+id/phoneOg" style="@style/Widget.AKTV.PhonePill" android:text="OG"/>
                     <TextView android:id="@+id/phoneStar" style="@style/Widget.AKTV.PhonePill" android:text="StarShare"/>
                     <TextView android:id="@+id/phoneSearch" style="@style/Widget.AKTV.PhonePill" android:text="Search"/>
                 </LinearLayout>

@@ -38,11 +38,11 @@
 
     <!-- player -->
     <FrameLayout android:id="@+id/playerLayer" android:layout_width="match_parent" android:layout_height="match_parent"
-        android:background="#020107" android:visibility="gone">
+        android:background="#000000" android:visibility="gone">
         <androidx.media3.ui.PlayerView android:id="@+id/playerView" android:layout_width="match_parent"
-            android:layout_height="match_parent" app:use_controller="false" app:resize_mode="zoom"
+            android:layout_height="match_parent" app:use_controller="false" app:resize_mode="fit"
             app:surface_type="surface_view" app:use_artwork="false"
-            app:shutter_background_color="@android:color/transparent"/>
+            app:shutter_background_color="@android:color/black"/>
         <View android:id="@+id/playerScrim" android:layout_width="match_parent" android:layout_height="match_parent"
             android:background="@drawable/scrim_player" android:alpha="0"/>
         <!-- Live chrome, as on the site's /live route: glass back circle, LIVE chip, "101 · Nova News". -->

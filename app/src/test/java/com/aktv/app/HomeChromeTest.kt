@@ -56,15 +56,15 @@ class HomeChromeTest {
         assertEquals("the section header is on screen", View.VISIBLE, root.findViewById<View>(R.id.sectionTitle).visibility)
         assertEquals("the chip strip is on screen", View.VISIBLE, root.findViewById<View>(R.id.flixChipScroll).visibility)
         assertTrue("the first shelf peeks below the header", root.findViewById<View>(R.id.rows).height >= 100)
-        for (id in listOf(R.id.segLive, R.id.segJio, R.id.segPortal, R.id.segFusion, R.id.segSites, R.id.segSeries, R.id.segOg, R.id.segStar)) {
+        for (id in listOf(R.id.segLive, R.id.segJio, R.id.segPortal, R.id.segFusion, R.id.segSites, R.id.segSeries, R.id.segStar)) {
             val view = root.findViewById<TextView>(id)
             assertTrue(view.isFocusable); assertTrue(view.isClickable)
             assertEquals("$id must lead down to the feature card", R.id.heroMedia, view.nextFocusDownId)
         }
         assertTrue(left.isFocusable); assertTrue(left.isClickable)
         assertTrue(right.isFocusable); assertTrue(right.isClickable)
-        assertEquals("OG", root.findViewById<TextView>(R.id.segOg).text.toString())
-        assertEquals("OG", root.findViewById<TextView>(R.id.phoneOg).text.toString())
+        assertNull("OG section pill must be merged into Movies", root.findViewById<View?>(root.resources.getIdentifier("segOg", "id", root.context.packageName)))
+        assertNull("OG phone pill must be merged into Movies", root.findViewById<View?>(root.resources.getIdentifier("phoneOg", "id", root.context.packageName)))
         assertEquals("StarShare", root.findViewById<TextView>(R.id.segStar).text.toString())
         assertEquals("StarShare", root.findViewById<TextView>(R.id.phoneStar).text.toString())
         assertNull("TG TV section pill must be removed", root.findViewById<View?>(root.resources.getIdentifier("segTag", "id", root.context.packageName)))
@@ -74,10 +74,7 @@ class HomeChromeTest {
     fun `short landscape phone keeps horizontal section pills and one hero card`() = screen(800, 360) { root ->
         assertEquals(View.GONE, root.findViewById<View>(R.id.navRail).visibility)
         assertEquals(View.VISIBLE, root.findViewById<View>(R.id.phoneNavScroll).visibility)
-        val phoneOg = root.findViewById<TextView>(R.id.phoneOg)
-        assertEquals(View.VISIBLE, phoneOg.visibility)
-        assertEquals("OG", phoneOg.text.toString())
-        assertTrue("OG pill must fit on-screen without scrolling on mobile (right=${phoneOg.right})", phoneOg.right in 1..800)
+        assertNull("OG phone pill must be merged into Movies", root.findViewById<View?>(root.resources.getIdentifier("phoneOg", "id", root.context.packageName)))
         val phoneStar = root.findViewById<TextView>(R.id.phoneStar)
         assertEquals(View.VISIBLE, phoneStar.visibility)
         assertEquals("StarShare", phoneStar.text.toString())

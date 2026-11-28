@@ -227,16 +227,17 @@ class MoviePlayerActivity : Activity() {
     private fun buildUi() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideSystemUi()
-        val root = FrameLayout(this).apply { setBackgroundColor(Accent.ABYSS) }
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         view = PlayerView(this).apply {
             useController = true
             controllerShowTimeoutMs = 5200
             controllerAutoShow = true
+            resizeMode = vodAspectResizeMode()
             setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
             setShowSubtitleButton(true)
             setShowNextButton(false); setShowPreviousButton(false)
             setKeepContentOnPlayerReset(false)
-            setShutterBackgroundColor(Accent.ABYSS)
+            setShutterBackgroundColor(Color.BLACK)
             setDefaultArtwork(getDrawable(R.drawable.home_hero_cinematic))
             useArtwork = true
         }
@@ -354,6 +355,11 @@ class MoviePlayerActivity : Activity() {
         }
         row.addView(button("Audio") { showQuickAudioMenu() })
         row.addView(button("Audio & Subtitles") { showTracks() })
+        lateinit var aspectBtn: TextView
+        aspectBtn = button(vodAspectLabel()) {
+            cycleVodAspect()
+            aspectBtn.text = vodAspectLabel()
+        }.also(row::addView)
         episodesButton = button("Episodes") { showEpisodes() }.also(row::addView)
         nextButton = button("Next episode") { nextEpisode() }.also(row::addView)
         autoNextButton = button("") {
@@ -384,6 +390,27 @@ class MoviePlayerActivity : Activity() {
         })
         updateTitle()
         view.requestFocus()
+    }
+
+    private fun vodAspectMode(): Int = prefs.getInt("vod_aspect_mode", 0).coerceIn(0, 2)
+
+    private fun vodAspectResizeMode(): Int = when (vodAspectMode()) {
+        1 -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        2 -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL
+        else -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+    }
+
+    private fun vodAspectLabel(): String = when (vodAspectMode()) {
+        1 -> "Screen: Zoom"
+        2 -> "Screen: Fill"
+        else -> "Screen: Fit"
+    }
+
+    private fun cycleVodAspect() {
+        val next = (vodAspectMode() + 1) % 3
+        prefs.edit().putInt("vod_aspect_mode", next).apply()
+        if (::view.isInitialized) view.resizeMode = vodAspectResizeMode()
+        Toast.makeText(this, vodAspectLabel(), Toast.LENGTH_SHORT).show()
     }
 
     private fun actionHasFocus() = actionButtons.any { it.isFocused && it.isShown }
@@ -569,29 +596,10 @@ class MoviePlayerActivity : Activity() {
                     val favored = preferred ?: remembered?.takeUnless { it == avoidIdentity }
                     val ordered = VodSourceOrder.prioritize(list, favored, avoidIdentity)
                     val first = ordered.firstOrNull()
-                    val rememberedFirst = preferred == null && first != null && first.identity == favored
-                    if (rememberedFirst || !probed.add(nextProvider)) {
-                        // Either the source that played last time is first again, or this provider was
-                        // already probed in this session: start immediately.
-                        sources = ordered
-                        startupAt = SystemClock.elapsedRealtime()
-                        message("Starting ${first?.label.orEmpty()}…", true)
-                        nextSource()
-                        return@fold
-                    }
-                    // The website moves past a dead source inside one page load. A native player would
-                    // spend a full startup cycle on it, which is what makes the app need a second try.
-                    message("Checking native sources · ${minOf(ordered.size, VodPreflight.MAX_CANDIDATES)} of ${ordered.size}…", true)
-                    val minProbeSec = VodDurationGuard.minProbeSeconds(request.isSeries, expectedRuntimeMinutes)
-                    io.submit {
-                        val reachable = try { VodPreflight.verify(ordered, minDurationSeconds = minProbeSec) } catch (_: Exception) { emptySet() }
-                        ui.post {
-                            if (!foreground || token != generation || request != title) return@post
-                            sources = VodPreflight.rank(ordered, reachable)
-                            startupAt = SystemClock.elapsedRealtime()
-                            nextSource()
-                        }
-                    }
+                    sources = ordered
+                    startupAt = SystemClock.elapsedRealtime()
+                    message("Starting ${first?.label.orEmpty()}…", true)
+                    nextSource()
                 }, onFailure = { error ->
                     diagnostics.metadataFailed(PlaybackProblems.from(error))
                     val problem = error as? FrostResolveException
@@ -743,7 +751,13 @@ class MoviePlayerActivity : Activity() {
             if (state == Player.STATE_READY) {
                 if (skipIfBogusShortClip(owner)) return
                 if (owner.duration > 0) lastDuration = owner.duration
-                if (frame) spinner.visibility = View.GONE
+                if (frame) {
+                    spinner.visibility = View.GONE
+                    if (!failed && !view.isControllerFullyVisible) {
+                        if (actionHasFocus()) view.requestFocus()
+                        setOverlayVisible(false)
+                    }
+                }
                 if (desiredPlay && owner.playWhenReady && !owner.isPlaying) owner.play()
             }
             if (state == Player.STATE_ENDED) {
@@ -774,7 +788,9 @@ class MoviePlayerActivity : Activity() {
             if (owner.playbackState == Player.STATE_READY) spinner.visibility = View.GONE
             if (desiredPlay && !owner.playWhenReady) owner.playWhenReady = true
             status.text = "Picture received · confirming stream stability · ${currentSource?.label.orEmpty()}"
+            if (actionHasFocus()) view.requestFocus()
             view.hideController()
+            if (!failed && spinner.visibility != View.VISIBLE) setOverlayVisible(false)
         }
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             if (player !== owner) return
@@ -1034,7 +1050,7 @@ class MoviePlayerActivity : Activity() {
         // Native only. The site-server entries and the browser-engine switch were removed with the engine: on a
         // television that engine is what took the app down, so every entry here plays in this player.
         val request = title
-        showDialog(AlertDialog.Builder(this).setTitle("Movie source / quality / language / server")
+        showDialog(AlertDialog.Builder(this).setTitle("Movie source / server")
             .setItems(labels.toTypedArray()) { _, index ->
                 if (title != request) return@setItems
                 desiredPlay = true
@@ -1082,7 +1098,10 @@ class MoviePlayerActivity : Activity() {
     }
 
     private fun showQuickAudioMenu() {
-        val owner = player ?: run { showSources(); return }
+        val owner = player ?: run {
+            Toast.makeText(this, "Audio tracks are still loading. Wait a moment for video to start.", Toast.LENGTH_SHORT).show()
+            return
+        }
         val audioGroups = owner.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
         if (audioGroups.isEmpty()) {
             Toast.makeText(this, "No selectable audio tracks yet.", Toast.LENGTH_SHORT).show()
