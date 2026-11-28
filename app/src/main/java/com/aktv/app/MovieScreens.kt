@@ -319,11 +319,11 @@ class DetailActivity : Activity() {
     /** Dark bottom sheet over the details page: the server list in the app's own glass, not a system box. */
     private fun showServerPicker() {
         val options = listOf(
-            "TG FROST" to "Default native movie sources",
-            "OG · TheOGPirateBot" to "Elfura / VidLink servers",
-            "TG OUT" to "Alternate native movie sources"
+            "VidEmbed · Primary" to "Citadel (Hindi/Multi-Audio) · Velvet · Knight",
+            "TG FROST" to "Alternate native movie sources",
+            "TG OUT" to "Backup native movie sources"
         )
-        val providerIds = listOf(FrostProvider.FROST.id, FrostProvider.OG.id, FrostProvider.OUT.id)
+        val providerIds = listOf(FrostProvider.OG.id, FrostProvider.FROST.id, FrostProvider.OUT.id)
         val dialog = Dialog(this)
         val sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

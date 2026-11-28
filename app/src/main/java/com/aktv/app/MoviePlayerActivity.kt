@@ -120,7 +120,7 @@ class MoviePlayerActivity : Activity() {
     private var runtimeLookup: Future<*>? = null
     private var episodesLoading = false
     private var episodes = emptyList<Pair<Int, Int>>()
-    private var provider = FrostProvider.FROST
+    private var provider = FrostProvider.OG
     private var sources = emptyList<FrostSource>()
     /** OG sources found for this title in this session: they stay in the menu even after another provider runs. */
     private var ogCache = emptyList<FrostSource>()
@@ -189,7 +189,7 @@ class MoviePlayerActivity : Activity() {
         pinnedOg = saved?.getBoolean("pinned_og") ?: (explicitProvider == FrostProvider.OG.id)
         provider = FrostProvider.values().firstOrNull {
             it.id == (explicitProvider ?: prefs.getString("vod_provider_${title.progressKey}", null))
-        } ?: FrostProvider.FROST
+        } ?: FrostProvider.OG
         episodes = VodProgress.episodes(intent.getIntArrayExtra("episodes"))
         val rawDirectUrls = intent.getStringArrayListExtra("direct_urls").orEmpty()
         val rawDirectLabels = intent.getStringArrayListExtra("direct_labels").orEmpty()
@@ -1035,7 +1035,7 @@ class MoviePlayerActivity : Activity() {
             return
         }
         val labels = mutableListOf(
-            "Reload OG · Elfura (native · embed.theogpiratebot.online)",
+            "Reload VidEmbed · Citadel / Velvet (#1 · Hindi & Multi-Audio)",
             "Try TG FROST (native)",
             "Try TG OUT (native)"
         )

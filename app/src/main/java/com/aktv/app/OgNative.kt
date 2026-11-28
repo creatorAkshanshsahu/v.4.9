@@ -96,9 +96,12 @@ internal object OgNative {
         cached(title).takeIf { !fresh && it.isNotEmpty() }?.let { return it }
         val found = LinkedHashSet<FrostSource>()
         val notes = mutableListOf<String>()
-        // Run Elfura, VidLink, and TG native resolvers in parallel so a stalled Elfura host never
-        // blocks VidLink or TG for 30+ seconds before playback even starts.
-        val pool = Executors.newFixedThreadPool(4) { r -> Thread(r, "aktv-og-resolve").apply { isDaemon = true } }
+        // Run VidEmbed (#1 priority, Hindi/Multi-Audio Citadel + Velvet + Knight), VidLink, Elfura, and TG native
+        // resolvers in parallel so VidEmbed starts instantly and dead hosts never stall playback.
+        val pool = Executors.newFixedThreadPool(5) { r -> Thread(r, "aktv-og-resolve").apply { isDaemon = true } }
+        val vidembedTask = pool.submit(Callable {
+            runCatching { VidEmbedClient.resolve(title) }.getOrDefault(emptyList())
+        })
         val elfuraTask = pool.submit(Callable {
             val raw = runCatching { ElfuraClient.resolve(title) }.getOrDefault(emptyList())
             FrostPreflight.keep(raw)
@@ -114,20 +117,22 @@ internal object OgNative {
             runCatching { TgNative.resolve(title, FrostProvider.OUT) }.getOrDefault(emptyList())
         })
         val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(8_500L)
-        fun <T> awaitBounded(f: java.util.concurrent.Future<T>, fallback: T): T {
+        fun <T> awaitBounded(f: Future<T>, fallback: T): T {
             val rem = (deadlineNs - System.nanoTime()).coerceAtLeast(100_000_000L)
             return try { f.get(rem, TimeUnit.NANOSECONDS) } catch (_: Exception) { f.cancel(true); fallback }
         }
-        val elfura = awaitBounded(elfuraTask, emptyList())
+        val vidembed = awaitBounded(vidembedTask, emptyList())
         val vidlink = awaitBounded(vidlinkTask, emptyList())
+        val elfura = awaitBounded(elfuraTask, emptyList())
         val viaFrost = awaitBounded(frostTask, emptyList())
         val viaOut = awaitBounded(outTask, emptyList())
         pool.shutdownNow()
-        notes += "Elfura ($ELFURA): " + if (elfura.isEmpty()) "no source" else "${elfura.size} source(s)"
+        notes += "VidEmbed (${VidEmbedClient.SITE}): " + if (vidembed.isEmpty()) "no source" else "${vidembed.size} source(s)"
         notes += "Vidlink (${VidLinkClient.SITE}): " + if (vidlink.isEmpty()) "no source" else "${vidlink.size} source(s)"
+        notes += "Elfura ($ELFURA): " + if (elfura.isEmpty()) "no source" else "${elfura.size} source(s)"
         notes += "${FrostProvider.FROST.label}: " + if (viaFrost.isEmpty()) "no source" else "${viaFrost.size} source(s)"
         notes += "${FrostProvider.OUT.label}: " + if (viaOut.isEmpty()) "no source" else "${viaOut.size} source(s)"
-        val ogDirect = (elfura + vidlink + viaFrost + viaOut).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
+        val ogDirect = (vidembed + vidlink + elfura + viaFrost + viaOut).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
         if (ogDirect.isNotEmpty()) {
             report = notes.joinToString("\n")
             outcome = notes.joinToString(" · ").take(320)
