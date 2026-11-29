@@ -45,12 +45,12 @@ class VidEmbedClientTest {
         """.trimIndent()
 
         val sources = VidEmbedClient.parseResponse(json, client = null)
-        assertEquals(4, sources.size)
+        assertEquals(3, sources.size)
         assertEquals("VidEmbed · Citadel", sources[0].scraperName)
         assertEquals("Hindi", sources[0].language)
         assertEquals("https://cdn.example/citadel/hi/index.m3u8", sources[0].url)
         assertEquals("English", sources[1].language)
-        assertEquals("VidEmbed · Velvet", sources[3].scraperName)
+        assertEquals("VidEmbed · Velvet", sources[2].scraperName)
     }
 
     @Test

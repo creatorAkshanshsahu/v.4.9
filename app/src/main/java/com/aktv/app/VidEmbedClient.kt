@@ -28,6 +28,7 @@ import java.util.concurrent.TimeUnit
 internal object VidEmbedClient {
     const val SITE = "https://vidembed.sumanonline.com"
     const val VIDRIFT_ORIGIN = "https://embed.vidrift.net"
+    private const val VIDRIFT_UA = "okhttp/4.12.0"
     private const val MAX_BYTES = 2 * 1024 * 1024
 
     internal data class ServerEntry(
@@ -269,10 +270,9 @@ internal object VidEmbedClient {
         else "/embed/movie/${title.id}"
         val req = Request.Builder()
             .url(vidriftBase.newBuilder().encodedPath(bootPath).query(null).build())
-            .header("User-Agent", TgHttp.USER_AGENT)
+            .header("User-Agent", VIDRIFT_UA)
             .header("Accept", "application/json")
             .header("Referer", "$origin$embedPath")
-            .header("Origin", origin)
             .header("x-embed-parent", parentOrigin)
             .build()
         val (body, cookieHeader) = try {
@@ -330,7 +330,7 @@ internal object VidEmbedClient {
             .build()
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", TgHttp.USER_AGENT)
+            .header("User-Agent", VIDRIFT_UA)
             .header("Accept", "application/json")
             .header("Referer", "$origin/")
             .apply { if (cookieHeader.isNotBlank()) header("Cookie", cookieHeader) }
@@ -345,9 +345,8 @@ internal object VidEmbedClient {
         val streams = root.optJSONArray("streams") ?: return emptyList()
         val subs = parseSubtitles(root.optJSONArray("subtitles"), origin)
         val headers = buildMap {
-            put("User-Agent", TgHttp.USER_AGENT)
+            put("User-Agent", VIDRIFT_UA)
             put("Referer", "$origin/")
-            put("Origin", origin)
             if (cookieHeader.isNotBlank()) put("Cookie", cookieHeader)
         }
         val out = ArrayList<FrostSource>(streams.length())
@@ -392,9 +391,8 @@ internal object VidEmbedClient {
         val streams = meta.optJSONArray("orionStreams") ?: return emptyList()
         val origin = ElfuraClient.originString(vidriftBase)
         val headers = buildMap {
-            put("User-Agent", TgHttp.USER_AGENT)
+            put("User-Agent", VIDRIFT_UA)
             put("Referer", "$origin/")
-            put("Origin", origin)
             if (cookieHeader.isNotBlank()) put("Cookie", cookieHeader)
         }
         var sharedSubs: List<FrostSubtitle> = emptyList()
@@ -403,7 +401,7 @@ internal object VidEmbedClient {
         }
         if (firstSubListUrl != null && client != null) {
             val fullSubUrl = if (firstSubListUrl.startsWith("http")) firstSubListUrl else "$origin$firstSubListUrl"
-            val subReq = Request.Builder().url(fullSubUrl).header("User-Agent", TgHttp.USER_AGENT)
+            val subReq = Request.Builder().url(fullSubUrl).header("User-Agent", VIDRIFT_UA)
                 .header("Referer", "$origin/")
                 .apply { if (cookieHeader.isNotBlank()) header("Cookie", cookieHeader) }.build()
             val subJson = runCatching {
@@ -506,13 +504,26 @@ internal object VidEmbedClient {
             val subs = parseSubtitles(item.optJSONArray("subtitles"))
             val audioStreams = item.optJSONArray("audioStreams")
 
+            // Citadel exposes either distinct per-language URLs in audioStreams (emit each) or a single
+            // muxed URL shared across all languages (emit once as Multi-Audio so internal tracks work).
             if (audioStreams != null && audioStreams.length() > 0) {
+                val distinctAudioUrls = LinkedHashMap<String, MutableList<String>>()
                 for (aIdx in 0 until minOf(audioStreams.length(), 12)) {
                     val aObj = audioStreams.optJSONObject(aIdx) ?: continue
                     val aUrl = aObj.optString("url").trim()
                     if (!aUrl.startsWith("https://", true) && !aUrl.startsWith("http://", true)) continue
                     val langLabel = normalizeAudioName(aObj.optString("label"), aObj.optString("lang"))
-                    if (seenUrls.add("$aUrl|$langLabel")) {
+                    distinctAudioUrls.getOrPut(aUrl) { ArrayList() }.apply {
+                        if (langLabel.isNotBlank() && langLabel !in this) add(langLabel)
+                    }
+                }
+                for ((aUrl, langs) in distinctAudioUrls) {
+                    val langLabel = when {
+                        langs.size > 1 -> "Multi-Audio (${langs.take(3).joinToString("/")})"
+                        langs.size == 1 -> langs.first()
+                        else -> ""
+                    }
+                    if (seenUrls.add(aUrl)) {
                         out += FrostSource(
                             provider = FrostProvider.OG,
                             identity = digest("vidembed|$id|$langLabel|$aUrl"),
@@ -530,7 +541,7 @@ internal object VidEmbedClient {
                 }
             }
 
-            if (seenUrls.add("$streamUrl|default")) {
+            if (seenUrls.add(streamUrl)) {
                 val fallbackLang = if (audioStreams != null && audioStreams.length() > 0) {
                     val first = audioStreams.optJSONObject(0)
                     normalizeAudioName(first?.optString("label").orEmpty(), first?.optString("lang").orEmpty())

@@ -686,6 +686,8 @@ class MoviePlayerActivity : Activity() {
             player = owner; view.player = owner
             owner.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             owner.setHandleAudioBecomingNoisy(true)
+            if (playbackSpeed != 1.0f) owner.setPlaybackSpeed(playbackSpeed)
+            owner.repeatMode = if (loopPlayback) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             owner.addAnalyticsListener(NativePlaybackDiagnostics(attempt))
             owner.addListener(listener(owner, attempt))
             val mediaSource = if (source.credentialOrigin == XtreamClient.XTREAM_ORIGIN_TAG) {
@@ -1326,7 +1328,12 @@ class MoviePlayerActivity : Activity() {
                                         ogCache = (resolved + ogCache).distinctBy { it.identity }
                                         begin(FrostProvider.OG, resolved.first())
                                     } else {
-                                        Toast.makeText(this@MoviePlayerActivity, "${entry.name} returned no direct stream.", Toast.LENGTH_SHORT).show()
+                                        spinner.visibility = View.GONE
+                                        if (!failed && player != null) {
+                                            status.text = "${entry.name} has no direct stream on this title."
+                                            setOverlayVisible(false)
+                                        }
+                                        Toast.makeText(this@MoviePlayerActivity, "${entry.name} has no direct native stream for this title.", Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             }
