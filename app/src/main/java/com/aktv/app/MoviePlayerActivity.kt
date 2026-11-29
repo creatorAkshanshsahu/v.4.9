@@ -551,13 +551,11 @@ class MoviePlayerActivity : Activity() {
     }
 
     /**
-     * When the viewer explicitly opened OG (`pinnedOg == true`) and OG resolved at least one
-     * native stream (`ogCache.isNotEmpty()`), keep playback on OG rather than auto-switching to
-     * TG FROST / TG OUT (the viewer can always switch manually via TG Server or Change source).
+     * When all sources from the current provider are exhausted, adaptively fail over to the next
+     * provider (VidEmbed/OG -> TG FROST -> TG OUT) so playback recovers automatically if a server is down.
      */
     private fun nextAlternativeProvider(): FrostProvider? {
         if (directSources.isNotEmpty()) return null
-        if (pinnedOg && ogCache.isNotEmpty()) return null
         return recovery.alternative()
     }
 

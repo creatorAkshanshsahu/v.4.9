@@ -93,9 +93,13 @@ internal object HomeChrome {
         val narrowPhone = m.phone && screenWidth / dp < 680
         for (id in listOf(R.id.phoneLive, R.id.phoneJio, R.id.phonePortal, R.id.phoneFusion, R.id.phoneMovies, R.id.phoneSeries, R.id.phoneStar, R.id.phoneSearch)) {
             root.findViewById<TextView>(id)?.apply {
-                setPadding(px(if (narrowPhone) 9 else 11), 0, px(if (narrowPhone) 9 else 11), 0)
-                textSize = if (narrowPhone) 10.5f else 11f
+                setPadding(px(if (narrowPhone) 10 else 13), px(6), px(if (narrowPhone) 10 else 13), px(6))
+                textSize = if (narrowPhone) 11f else 12f
             }
+        }
+        if (m.phone) {
+            root.findViewById<View>(R.id.phoneNav)?.setBackgroundResource(R.drawable.flix_pill)
+            root.findViewById<View>(R.id.phoneNav)?.setPadding(px(6), px(4), px(6), px(4))
         }
         root.findViewById<View>(R.id.navPills).apply {
             layoutParams.height = px(if (short) 40 else 42)
@@ -123,7 +127,7 @@ internal object HomeChrome {
         val singleHero = m.phone
         val heroHeight = (screenHeight * when {
             m.phone && m.compact -> 0.37f
-            m.phone -> 0.30f
+            m.phone -> 0.33f
             m.compact -> 0.38f
             else -> 0.36f
         }).toInt().coerceAtLeast(px(132))

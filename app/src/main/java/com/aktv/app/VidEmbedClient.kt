@@ -84,8 +84,9 @@ internal object VidEmbedClient {
         }
         if (body.isBlank()) return emptyList()
 
-        // Resolve Toulouse (embed.vidrift.net) and Lyon (VidLink) in parallel with direct VidEmbed servers.
-        val pool = Executors.newFixedThreadPool(2) { r -> Thread(r, "aktv-vidembed-sub").apply { isDaemon = true } }
+        // Resolve Toulouse (embed.vidrift.net), Lyon (VidLink), and server health in parallel so down servers
+        // are deprioritized and playback adapts automatically.
+        val pool = Executors.newFixedThreadPool(3) { r -> Thread(r, "aktv-vidembed-sub").apply { isDaemon = true } }
         val toulouseFuture: Future<List<FrostSource>> = pool.submit(Callable {
             resolveToulouse(title, origin, client)
         })
@@ -108,6 +109,9 @@ internal object VidEmbedClient {
                 }
             }.getOrDefault(emptyList())
         })
+        val healthFuture: Future<Map<String, HealthResult>> = pool.submit(Callable {
+            runCatching { fetchHealth(title, baseUrl, client) }.getOrDefault(emptyMap())
+        })
         val directSources = parseResponse(body, baseUrl, client)
         val toulouseSources = try {
             toulouseFuture.get(6_000L, TimeUnit.MILLISECONDS)
@@ -120,10 +124,29 @@ internal object VidEmbedClient {
         } catch (_: Exception) {
             lyonFuture.cancel(true)
             emptyList()
+        }
+        val healthMap = try {
+            healthFuture.get(2_500L, TimeUnit.MILLISECONDS)
+        } catch (_: Exception) {
+            healthFuture.cancel(true)
+            emptyMap()
         } finally {
             pool.shutdownNow()
         }
-        return sortWithHindiFirst(directSources + toulouseSources + lyonSources).distinctBy { it.url }
+        val combined = sortWithHindiFirst(directSources + toulouseSources + lyonSources).distinctBy { it.url }
+        if (healthMap.isEmpty()) return combined
+        return combined.sortedBy { src ->
+            val h = healthMap.entries.firstOrNull { (id, _) ->
+                (id.contains("castle", true) && src.scraperName.contains("Citadel", true)) ||
+                (id.contains("vidrift", true) && src.scraperName.contains("Toulouse", true)) ||
+                (id.contains("moviebox", true) && (src.scraperName.contains("MovieBox", true) || src.scraperName.contains("Velvet", true) || src.scraperName.contains("Knight", true))) ||
+                (id.contains("vidlink", true) && src.scraperName.contains("Lyon", true))
+            }?.value
+            when {
+                h != null && (!h.reachable || h.playable == false) -> 1
+                else -> 0
+            }
+        }
     }
 
     /** Returns the full server directory advertised by VidEmbed for this title (Citadel, MovieBox, Knight, Toulouse, Nantes, etc.). */

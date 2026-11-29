@@ -1135,11 +1135,11 @@ class MainActivity : AppCompatActivity() {
         }
         segs.forEachIndexed { i, tv -> navStyle(tv, segBgs[i], tv.isFocused, tabIds[i] == tab) }
         roundStyle(searchBtn, searchBg)
-        phoneSegs.forEachIndexed { i, tv -> navStyle(tv, phoneSegBgs[i], tv.isFocused, tabIds[i] == tab, true) }
+        phoneSegs.forEachIndexed { i, tv -> navStyle(tv, phoneSegBgs[i], tv.isFocused, tabIds[i] == tab, false) }
         phoneSearchBtn.contentDescription = when (tab) {
             3 -> "Search movies"; 4 -> "Search series"; 8 -> "Search OG catalogue"; 9 -> "Search StarShare"; else -> "Search channels"
         }
-        navStyle(phoneSearchBtn, phoneSegBgs[phoneSegs.size], phoneSearchBtn.isFocused, false, true)
+        navStyle(phoneSearchBtn, phoneSegBgs[phoneSegs.size], phoneSearchBtn.isFocused, false, false)
         flixTabName = when (tab) {
             0 -> "Live TV"; 1 -> "Always on"; 2 -> "JioTV"; 3 -> "Movies"; 4 -> "Series"; 5 -> "TATA"; 6 -> "maxTV"
             7 -> "TG TV"; 8 -> "OG & Platforms"; 9 -> "StarShare"; 10 -> "Fusion"; else -> "Live TV"
@@ -4137,6 +4137,7 @@ class MainActivity : AppCompatActivity() {
         val page = ch.page
         if (page != null) { rememberChannel(ch); playOnSourcePage(ch, page); return }
         stopPreview(); rememberChannel(ch); recovery.reset(); beginNativeSession(ch)
+        findViewById<AuroraView>(R.id.aurora)?.animate = false
         tuneOrigin = origin
         if (!deferResolve) chainTried.add(ch.key)
         playerSession = true
@@ -5716,6 +5717,7 @@ class MainActivity : AppCompatActivity() {
         releasePlayer(); nativeSources = emptyList(); ui.removeCallbacks(hideInfo); resetGuide(); resetProgrammeGuide()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); layer.keepScreenOn = false
         layer.animate().cancel(); layer.visibility = View.GONE; home.visibility = View.VISIBLE
+        findViewById<AuroraView>(R.id.aurora)?.animate = !safeMode
         ImmersiveUi.show(window)
         home.post { if (layer.visibility != View.VISIBLE && !searchShown) {
             if (lastRowsFocus?.takeIf { it.isAttachedToWindow }?.requestFocus() != true) rowsView.requestFocus()
@@ -5948,6 +5950,13 @@ class MainActivity : AppCompatActivity() {
         // Reaching pause means the system did not kill this run; the next start can rely on it.
         CrashLog.endSession(this)
         super.onPause()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            runCatching { imageLoader.memoryCache?.clear() }
+        }
     }
 
     override fun onDestroy() {
