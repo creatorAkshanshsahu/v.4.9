@@ -294,8 +294,8 @@ internal object VidEmbedClient {
         val token = root?.optJSONObject("meta")?.optString("playbackToken").orEmpty()
         if (token.isBlank()) return orionSources
 
-        val subProviders = listOf("vela" to "Vela", "titan" to "Titan", "atlas" to "Atlas", "lyra" to "Lyra")
-        val subPool = Executors.newFixedThreadPool(4) { r -> Thread(r, "aktv-vidrift-sub").apply { isDaemon = true } }
+        val subProviders = listOf("vela" to "Vela", "titan" to "Titan", "atlas" to "Atlas", "lyra" to "Lyra", "evion" to "Evion")
+        val subPool = Executors.newFixedThreadPool(5) { r -> Thread(r, "aktv-vidrift-sub").apply { isDaemon = true } }
         val subFutures = subProviders.map { (provId, provLabel) ->
             provLabel to subPool.submit(Callable {
                 fetchToulouseSubProvider(title, token, provId, provLabel, vidriftBase, cookieHeader, client)
