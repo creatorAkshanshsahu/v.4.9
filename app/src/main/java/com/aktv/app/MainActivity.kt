@@ -132,7 +132,7 @@ class MainActivity : AppCompatActivity() {
     // TG TV: a plain M3U playlist. Its own section, its own fetch, its own direct tunes.
     private val PLAYLIST_URL = "https://livetgtv.lovable.app/api/public/playlist.m3u"
     private val UA = "Mozilla/5.0 (Linux; Android 9; TV) AppleWebKit/537.36 Chrome/110 Safari/537.36"
-    private val io = Executors.newFixedThreadPool(4)
+    private val io = Executors.newFixedThreadPool(6) { r -> Thread(r, "aktv-io").apply { isDaemon = true } }
 
     /**
      * Work queued for a pool this activity may already have shut down must never reach the crash handler.
@@ -350,8 +350,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var phoneSegs: List<TextView>; private lateinit var phoneSearchBtn: TextView
     /** Tiles bound before this instant play the staggered entrance (set when the shelves are rebuilt). */
     private var entranceUntil = 0L
-    private val segBgs by lazy { List(segs.size) { Ui.pill(dp, Color.TRANSPARENT, 4f) } }
-    private val phoneSegBgs by lazy { List(phoneSegs.size + 1) { Ui.pill(dp, Color.TRANSPARENT, 4f) } }
+    private val segBgs by lazy { List(segs.size) { Ui.pill(dp, Color.TRANSPARENT, 18f) } }
+    private val phoneSegBgs by lazy { List(phoneSegs.size + 1) { Ui.pill(dp, Color.TRANSPARENT, 18f) } }
     private var lastRowsFocus: View? = null
     private val compact by lazy { resources.configuration.screenHeightDp < 420 }
     private lateinit var searchBtn: TextView; private lateinit var intro: AkIntroView
@@ -610,11 +610,18 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { checkForUpdates(interactive = true, force = true) }
             setOnFocusChangeListener { v, f -> focusAnim(v, f) }
         }
+        val heroClip = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: android.graphics.Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, 22f * dp)
+            }
+        }
         findViewById<View>(R.id.heroMedia)?.apply {
+            outlineProvider = heroClip; clipToOutline = true
             setOnFocusChangeListener { v, f -> focusAnim(v, f) }
             setOnClickListener { heroTile?.let { performHeroPrimary(it) } }
         }
         heroCard2.apply {
+            outlineProvider = heroClip; clipToOutline = true
             setOnFocusChangeListener { v, f -> focusAnim(v, f) }
             setOnClickListener { hero2Tile?.let { performHeroPrimary(it) } }
         }
@@ -773,12 +780,12 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
-                // Quietly sync both portal playlists on their dedicated thread so they show up ready on Live TV & maxTV.
+                // Quietly sync JioTV and both portal playlists right away so they open instantly.
+                if (!isFinishing && !isDestroyed && !jioCatalogLoaded && !jioInFlight) loadJioChannels()
                 ui.postDelayed({
                     if (!isFinishing && !isDestroyed && !portalLoaded && !portalInFlight) loadPortalChannels()
                     if (!isFinishing && !isDestroyed && stalkerAccount2() != null && !portal2Loaded && !portal2InFlight) loadPortal2Channels()
-                    if (!isFinishing && !isDestroyed && !jioCatalogLoaded && !jioInFlight) loadJioChannels()
-                }, 1_200)
+                }, 400)
             }
         }.onFailure { playMsg("Something in the home screen did not start. Everything else is still usable.") }
 
@@ -1112,7 +1119,7 @@ class MainActivity : AppCompatActivity() {
         else if (!Motion.enabled) { tv.scaleX = scale; tv.scaleY = scale }
     }
 
-    private val searchBg by lazy { Ui.pill(dp, Color.TRANSPARENT, 4f) }
+    private val searchBg by lazy { Ui.pill(dp, Color.TRANSPARENT, 18f) }
 
     /** The search glyph sits in the dark pill: invisible at rest, ringed white on focus. */
     private fun roundStyle(tv: TextView, bg: GradientDrawable) {
@@ -1434,22 +1441,26 @@ class MainActivity : AppCompatActivity() {
             // The list that answered last time is on disk: put the section up from it immediately, then let the
             // network replace it. This is what made 4.9.61 feel instant and this section feel slow.
             if (allJio.isEmpty()) {
-                val cached = try { TgServers.cachedJioCatalogue() } catch (_: Exception) { emptyList() }
-                if (cached.isNotEmpty()) {
-                    val channels = cached.filter { PortalLanguages.keepsJio(it) }.map { e ->
+                    val cached = try { TgServers.cachedJioCatalogue() } catch (_: Exception) { emptyList() }
+                    if (cached.isNotEmpty()) {
+                        val channels = cached.filter { PortalLanguages.keepsJio(it) }.map { e ->
+                            Channel(e.id, e.name, e.category.ifBlank { "Other" }, e.logo, v2 = false, jio = true)
+                        }
+                        if (channels.isNotEmpty()) {
+                            seedAccents(channels)
+                            runOnUiThread { applyJio(channels, fromCache = true) }
+                        }
+                    }
+                }
+                // The site's two lists are independent: one being refused must not take the other with it.
+                try {
+                    val entries = TgServers.jioCatalogue()
+                    val channels = entries.filter { PortalLanguages.keepsJio(it) }.map { e ->
                         Channel(e.id, e.name, e.category.ifBlank { "Other" }, e.logo, v2 = false, jio = true)
                     }
-                    if (channels.isNotEmpty()) runOnUiThread { applyJio(channels, fromCache = true) }
-                }
-            }
-            // The site's two lists are independent: one being refused must not take the other with it.
-            try {
-                val entries = TgServers.jioCatalogue()
-                val channels = entries.filter { PortalLanguages.keepsJio(it) }.map { e ->
-                    Channel(e.id, e.name, e.category.ifBlank { "Other" }, e.logo, v2 = false, jio = true)
-                }
-                require(channels.isNotEmpty()) { "empty JioTV playlist" }
-                runOnUiThread { applyJio(channels) }
+                    require(channels.isNotEmpty()) { "empty JioTV playlist" }
+                    seedAccents(channels)
+                    runOnUiThread { applyJio(channels) }
             } catch (e: Exception) {
                 runOnUiThread {
                     jioInFlight = false
@@ -2150,9 +2161,10 @@ class MainActivity : AppCompatActivity() {
 
         val targetMode = xtreamMode
         xtreamInFlight = true
-        xtreamMsg = when (targetMode) {
-            0 -> "Loading StarShare Live TV channels…"
-            1 -> "Loading StarShare VOD Movies…"
+        xtreamMsg = when {
+            targetMode == 0 && allXtream.isNotEmpty() -> ""
+            targetMode == 0 -> "Loading StarShare Live TV channels…"
+            targetMode == 1 -> "Loading StarShare VOD Movies…"
             else -> "Loading StarShare Series…"
         }
         if (tab == 9) updateStatus()
@@ -2889,16 +2901,23 @@ class MainActivity : AppCompatActivity() {
     private fun applyJio(list: List<Channel>, fromCache: Boolean = false) {
         if (!fromCache) { jioCatalogLoaded = true; jioInFlight = false }
         if (list == allJio) return
-        allJio = list; seedAccents(list); updateStatus()
+        allJio = list; updateStatus()
         // Only its own section redraws: a JioTV list arriving while the viewer is on the shelf used to
         // rebuild the shelf's rows for no visible reason, which is the stutter that came with this list.
         // The one exception is the disk copy, because it is what fills the shelf's Sony row.
         if (tab == 2 || (fromCache && tab == 0)) { refreshRows(); if (intro.visibility != View.VISIBLE && currentFocus == null) rowsView.requestFocus() }
         if (searchShown) updateResults()
     }
-    /** The channel behind a stored key: the tab's own list first, then every list the app can hold. */
+    /** The channel behind a stored key without allocating concatenated lists per lookup. */
     private fun channelFor(key: String): Channel? =
-        (pool() + allJio + tataJio + allV2 + allPortal + allPortal2 + allPlaylist + allXtream).firstOrNull { it.key == key }
+        pool().firstOrNull { it.key == key }
+            ?: allJio.firstOrNull { it.key == key }
+            ?: tataJio.firstOrNull { it.key == key }
+            ?: allV2.firstOrNull { it.key == key }
+            ?: allPortal.firstOrNull { it.key == key }
+            ?: allPortal2.firstOrNull { it.key == key }
+            ?: allPlaylist.firstOrNull { it.key == key }
+            ?: allXtream.firstOrNull { it.key == key }
 
     private fun favTiles(): List<Tile> {
         val l = favs.mapNotNull { channelFor(it) }.map { Tile.Ch(it) }
@@ -2964,7 +2983,7 @@ class MainActivity : AppCompatActivity() {
             if (!alwaysOn) add(Row("Trending Now", trend, landscape = trendingTitles.isNotEmpty()))
             add(Row(FAV, favTiles()))
             addAll(recentRow())
-            addAll(channels.groupBy { it.category }.toSortedMap().map { (name, items) -> Row(name, items.map { Tile.Ch(it) }) })
+            addAll(channels.groupBy { it.category }.toSortedMap().map { (name, items) -> Row(name, items.take(250).map { Tile.Ch(it) }) })
         }
     }
 
@@ -2990,7 +3009,7 @@ class MainActivity : AppCompatActivity() {
             if (channels.isNotEmpty()) add(Row("Allinone Playlist", featuredChannels(channels).map { Tile.Ch(it) }))
             add(Row(FAV, jioFavs))
             if (jioRecent.isNotEmpty()) add(Row(RECENT, jioRecent))
-            addAll(channels.groupBy { it.category }.toSortedMap().map { (name, items) -> Row(name, items.map { Tile.Ch(it) }) })
+            addAll(channels.groupBy { it.category }.toSortedMap().map { (name, items) -> Row(name, items.take(250).map { Tile.Ch(it) }) })
         }
     }
 
