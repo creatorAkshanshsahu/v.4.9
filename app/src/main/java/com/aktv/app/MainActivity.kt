@@ -1351,8 +1351,18 @@ class MainActivity : AppCompatActivity() {
         if (trendingLoading || trendingTitles.isNotEmpty()) return
         trendingLoading = true
         submit(io) {
+            // Paint cached catalog immediately so Home Trending never stalls waiting for TMDB network shelves.
+            val diskCached = try { ElfuraClient.catalog(Movies.diskDir).movies.take(20) } catch (_: Exception) { emptyList() }
+            if (diskCached.isNotEmpty()) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed && trendingTitles.isEmpty()) {
+                        trendingTitles = diskCached
+                        if (tab == 0) refreshRowsKeepFocus(requestFocus = false)
+                    }
+                }
+            }
             val loaded = try { Movies.shelf(Movies.MOVIE_SHELVES.first()).take(20) } catch (_: Exception) { emptyList() }
-                .ifEmpty { try { ElfuraClient.catalog(Movies.diskDir).movies.take(20) } catch (_: Exception) { emptyList() } }
+                .ifEmpty { diskCached }
             runOnUiThread {
                 trendingLoading = false
                 trendingFailed = loaded.isEmpty()
@@ -4139,13 +4149,8 @@ class MainActivity : AppCompatActivity() {
         healthScanAudioStartedAt = 0L; healthScanAudioStartPosition = 0L
         requestedNativeProvider = null
         val ch = shown[current]
-        // A Live TV or JioTV tap plays the same channel from a working portal first: the site sources
-        // behind these tiles are dying everywhere, and waiting on them before trying a portal wastes
-        // the tune.
-        if ((tab == 0 || tab == 1 || tab == 2) && !ch.portal && !ch.xtream && !ch.m3u && ch.page == null) {
-            portalFirst(ch)
-            return
-        }
+        // Play the tapped channel's own source first (Live TV plays Live TV, JioTV plays JioTV).
+        // Other subscriptions (maxTV, Fusion, StarShare) remain automatic fallback via advancePlayChain().
         beginPlay(ch)
     }
 
@@ -4248,7 +4253,9 @@ class MainActivity : AppCompatActivity() {
                 rememberPortalEndpoint(portal, endpointKey)
                 runOnUiThread {
                     if (token != playToken || layer.visibility != View.VISIBLE) return@runOnUiThread
-                    nativeSources = listOf(portalStream(url, portalName(ch.portalId), account.origin))
+                    val portalList = XtreamClient.portalStreamsFor(url)
+                        .ifEmpty { listOf(portalStream(url, portalName(ch.portalId), account.origin)) }
+                    nativeSources = portalList
                     serverIdx = 0
                     // Keep the portal session alive the way a MAG box does while it plays.
                     tunePortal = portal

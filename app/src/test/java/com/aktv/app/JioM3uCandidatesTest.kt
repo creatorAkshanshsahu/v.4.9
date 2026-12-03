@@ -23,8 +23,8 @@ class JioM3uCandidatesTest {
             urls.contains("${JioM3uProtocol.SITE}/jiotv-m3u/jtv${number + 1}.m3u8"))
         assertTrue("and one step back still covers a hasty rebuild",
             urls.contains("${JioM3uProtocol.SITE}/jiotv-m3u/jtv${number - 1}.m3u8"))
-        assertTrue("the previous shipped number stays a last fallback",
-            urls.contains(JioM3uProtocol.LEGACY_PLAYLIST))
+        assertTrue("the backup playlist stays a last fallback",
+            urls.contains(JioM3uProtocol.BACKUP_PLAYLIST))
     }
 
     @Test

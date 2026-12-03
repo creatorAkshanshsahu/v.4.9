@@ -26,9 +26,8 @@ import java.net.URI
 internal object JioM3uProtocol {
 
     const val SITE = "https://allinonereborn2.online"
-    const val PLAYLIST = "$SITE/jiotv-m3u/jtv3929.m3u8"
-    /** The previous number, kept as a last fallback: a wrong new number must not strand the section. */
-    const val LEGACY_PLAYLIST = "$SITE/jiotv-m3u/jtv39.m3u8"
+    const val PLAYLIST = "$SITE/jiotv-m3u/jtv3992.m3u8"
+    const val BACKUP_PLAYLIST = "https://allinone-giotv.pages.dev/jtv.m3u"
     /** The site's other list (its "tata" playlist), served by the same resolver and shown as its own section. */
     const val TATA_PLAYLIST = "$SITE/playlist/ttv6t.m3u"
     const val UA_OVERRIDE = "@allinone_reborn"
@@ -55,13 +54,13 @@ internal object JioM3uProtocol {
             for (step in 1..ahead) urls += "$SITE/jiotv-m3u/jtv${number + step}.m3u8"
             for (step in 1..behind) urls += "$SITE/jiotv-m3u/jtv${number - step}.m3u8"
         }
-        urls += LEGACY_PLAYLIST
+        urls += BACKUP_PLAYLIST
         return urls.distinct()
     }
 
-    /** A playlist address: this site's own directory, and a numbered m3u8 file. */
+    /** A playlist address: this site's own numbered m3u8 file or the verified backup JioTV list. */
     fun isPlaylistAddress(url: String): Boolean =
-        url.startsWith("$SITE/jiotv-m3u/") && PLAYLIST_NUMBER.containsMatchIn(url)
+        url == BACKUP_PLAYLIST || (url.startsWith("$SITE/jiotv-m3u/") && PLAYLIST_NUMBER.containsMatchIn(url))
 
     data class Entry(
         val id: String,

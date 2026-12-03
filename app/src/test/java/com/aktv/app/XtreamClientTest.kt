@@ -147,8 +147,8 @@ class XtreamClientTest {
     fun `liveStreamsFor orders TS vs HLS from allowedFormats and redactUrl masks secrets`() {
         val account = XtreamAccount("http://livebox.pro:8080", "myUser", "mySecretPass")
         val defaultOrder = XtreamClient.liveStreamsFor(account, "101", listOf("ts", "m3u8"))
-        assertEquals("ts", defaultOrder[0].type)
-        assertEquals("hls", defaultOrder[1].type)
+        assertEquals("hls", defaultOrder[0].type)
+        assertEquals("ts", defaultOrder[1].type)
         assertTrue(defaultOrder.all { XtreamClient.isXtreamStream(it) })
 
         val hlsOnlyOrder = XtreamClient.liveStreamsFor(account, "101", listOf("m3u8"))

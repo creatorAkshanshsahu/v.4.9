@@ -705,8 +705,8 @@ internal object XtreamClient {
             omitOrigin = true
         )
 
-        val hlsOnly = allowedFormats.isNotEmpty() && "m3u8" in allowedFormats && "ts" !in allowedFormats
-        return if (hlsOnly) listOf(hlsStream, tsStream, directStream) else listOf(tsStream, hlsStream, directStream)
+        // HLS (.m3u8) first: raw MPEG-TS (.ts) lags/stutters on many networks while HLS plays smoothly.
+        return listOf(hlsStream, tsStream, directStream)
     }
 
     fun vodSourcesFor(
