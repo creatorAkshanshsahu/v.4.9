@@ -3407,13 +3407,13 @@ class MainActivity : AppCompatActivity() {
      * channel: until the films land it shows the brand treatment, then the first film replaces it.
      */
     private fun openingHeroTile(): Tile? = when (tab) {
-        0 -> trendingTitles.firstOrNull()?.let { Tile.Mv(it) }
-        1, 2, 5, 7 -> featuredChannels(pool()).firstOrNull()?.let { Tile.Ch(it) }
-        6 -> portalFeaturedCached.firstOrNull()?.let { Tile.Ch(it) }
-        10 -> portal2FeaturedCached.firstOrNull()?.let { Tile.Ch(it) }
+        0 -> trendingTitles.firstOrNull()?.let { Tile.Mv(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull()
+        1, 2, 5, 7 -> featuredChannels(pool()).firstOrNull()?.let { Tile.Ch(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull()
+        6 -> portalFeaturedCached.firstOrNull()?.let { Tile.Ch(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull()
+        10 -> portal2FeaturedCached.firstOrNull()?.let { Tile.Ch(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull()
         9 -> when {
             !xtreamAccount().isConfigured -> null
-            xtreamMode == 0 -> xtreamFeaturedCached.firstOrNull()?.let { Tile.Ch(it) }
+            xtreamMode == 0 -> xtreamFeaturedCached.firstOrNull()?.let { Tile.Ch(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull()
             else -> vodRowsFor(9).firstOrNull()?.tiles?.firstOrNull { it is Tile.Mv }
         }
         else -> rows.firstOrNull()?.tiles?.firstOrNull()
@@ -3458,12 +3458,18 @@ class MainActivity : AppCompatActivity() {
                 defaultFocusHighlightEnabled = false
                 tag = "flix:${chip.id}"
                 setTextColor(if (sel) FlixColors.INK else FlixColors.PAPER)
-                // Flix.id pill chips: Electric Lime capsule when selected, frosted obsidian glass pill at rest.
-                background = if (sel) Ui.pill(dp, Accent.BRAND, 999f).apply { setStroke((1.5f * dp).toInt().coerceAtLeast(1), Ui.alpha(Color.WHITE, 0.7f)) }
-                    else GlassKit.pill(dp, 999f, rest = 0.12f)
+                // Flix.id pill chips: true rounded capsules (no chamfered corners).
+                val restPill = Ui.pill(dp, FlixColors.PILL_HI, 999f).apply {
+                    setStroke((1 * dp).toInt().coerceAtLeast(1), Ui.alpha(Color.WHITE, 0.16f))
+                }
+                val activePill = Ui.pill(dp, Accent.BRAND, 999f).apply {
+                    setStroke((1.5f * dp).toInt().coerceAtLeast(1), Ui.alpha(Color.WHITE, 0.7f))
+                }
+                background = if (sel) activePill else restPill
                 setPadding((18 * dp).toInt(), (9 * dp).toInt(), (18 * dp).toInt(), (9 * dp).toInt())
                 nextFocusUpId = R.id.heroMedia; nextFocusDownId = R.id.rows
                 setOnFocusChangeListener { v, f ->
+                    background = if (sel || f) activePill else restPill
                     setTextColor(if (sel || f) FlixColors.INK else FlixColors.PAPER)
                     focusAnim(v, f)
                 }
