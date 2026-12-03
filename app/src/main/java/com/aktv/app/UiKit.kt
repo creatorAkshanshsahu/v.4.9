@@ -66,56 +66,56 @@ internal object ImmersiveUi {
  * and electric cyan accent/focus/live (`#00ECF7`), with a magenta-to-cyan wordmark gradient.
  */
 object Accent {
-    val ABYSS = 0xFF060410.toInt()
-    val NIGHT = 0xFF020107.toInt()
-    val SURFACE = 0xFF100A23.toInt()
-    val SURFACE_HI = 0xFF1B1630.toInt()
-    /** Primary cyber magenta (`--primary` / `--brand-from`): active pills, Play CTA, seek thumb. */
-    val BRAND = 0xFFFF00D0.toInt()
-    /** Electric cyber cyan (`--accent` / `--brand-to` / `--live` / `--focus`): eyebrows, focus rings, LIVE, profile. */
-    val BRAND_LIGHT = 0xFF00ECF7.toInt()
-    val BRAND_DEEP = 0xFFBB009B.toInt()
+    val ABYSS = 0xFF050709.toInt()
+    val NIGHT = 0xFF030406.toInt()
+    val SURFACE = 0xFF0C1016.toInt()
+    val SURFACE_HI = 0xFF141B24.toInt()
+    /** Primary Electric Lime: active pills, Play CTA, seek thumb. */
+    val BRAND = 0xFF7CFF50.toInt()
+    /** Soft Lime Glow: eyebrows, focus rings, LIVE, profile. */
+    val BRAND_LIGHT = 0xFFA6FF85.toInt()
+    val BRAND_DEEP = 0xFF22C55E.toInt()
     val CRIMSON = BRAND
     val CRIMSON_BRIGHT = BRAND_LIGHT
     val CRIMSON_DEEP = BRAND_DEEP
-    val WINE = 0xFF1B0928.toInt()
+    val WINE = 0xFF0D1F12.toInt()
     /** Specular highlight in gloss gradients. */
     val GLOSS_HI = 0xFFFFFFFF.toInt()
-    val SIGNAL = BRAND_LIGHT
-    val ION = 0xFF5BF3FF.toInt()
-    val INDIGO = 0xFF5E6C92.toInt()
-    val DEEP = 0xFF120D28.toInt()
-    val LIVE = BRAND_LIGHT
-    /** True live red: channel-tile dots and the channel hero's pulse. The theme's LIVE stays cyan. */
+    val SIGNAL = BRAND
+    val ION = BRAND_LIGHT
+    val INDIGO = 0xFF64748B.toInt()
+    val DEEP = 0xFF0B1218.toInt()
+    val LIVE = BRAND
+    /** True live red: channel-tile dots and the channel hero's pulse. */
     val LIVE_DOT = 0xFFFF3B30.toInt()
-    val GOLD = 0xFFFFB84D.toInt()
-    val TEXT = 0xFFF5F5F5.toInt()
-    val DIM = 0xFF98AFD5.toInt()
-    val FAINT = 0xFF687AA0.toInt()
+    val GOLD = 0xFFFBBF24.toInt()
+    val TEXT = 0xFFF4F7FA.toInt()
+    val DIM = 0xFF94A3B8.toInt()
+    val FAINT = 0xFF64748B.toInt()
 
-    /** Cyberpunk signal yellow: HUD brackets, focus locks, the play cut in the logo. */
-    val ACID = 0xFFFCEE0A.toInt()
-    /** Neon violet between the wordmark's magenta and cyan: the middle of the Aurora Glass gradient. */
-    val VIOLET = 0xFF7B5CFF.toInt()
-    /** A deep indigo bloom that keeps the aurora from washing out the dark ground. */
-    val INDIGO_GLOW = 0xFF3B2BBF.toInt()
+    /** Signal lime highlight. */
+    val ACID = 0xFF7CFF50.toInt()
+    /** Emerald mid-stop for Aurora Glass gradients. */
+    val VIOLET = 0xFF22C55E.toInt()
+    /** Deep forest-obsidian glow for Aurora background. */
+    val INDIGO_GLOW = 0xFF0E2F1A.toInt()
     /** Status colours for the channel scan badge, tuned for glass. */
-    val OK = 0xFF19B27F.toInt()
-    val WARN = 0xFFD08A1E.toInt()
-    val BAD = 0xFFE0405E.toInt()
+    val OK = 0xFF22C55E.toInt()
+    val WARN = 0xFFF59E0B.toInt()
+    val BAD = 0xFFEF4444.toInt()
 
-    /** Aurora Glass gradient in STREAMR's own neon: magenta -> violet -> cyan (the wordmark's sweep). */
+    /** Aurora Glass gradient in Electric Lime -> Emerald -> Soft Lime. */
     fun aurora(): IntArray = intArrayOf(BRAND, VIOLET, BRAND_LIGHT)
 
-    /** Gloss stops: cyan highlight -> magenta body -> deep violet-magenta edge. */
+    /** Gloss stops: soft lime highlight -> electric lime body -> deep emerald edge. */
     fun glossStops(): IntArray = intArrayOf(BRAND_LIGHT, BRAND, BRAND_DEEP)
 
-    /** The wordmark's two stops, left to right (`--gradient-brand`: magenta -> cyan). */
-    val WORDMARK_STOPS = intArrayOf(BRAND, BRAND_LIGHT)
+    /** Wordmark stops, left to right: Electric Lime -> White. */
+    val WORDMARK_STOPS = intArrayOf(BRAND, 0xFFFFFFFF.toInt())
 
-    /** Cyber neon arc: 190..345 degrees (electric cyan -> indigo/violet -> neon magenta). */
-    const val ARC_START = 190f
-    const val ARC_SPAN = 155f
+    /** Signal arc: 105..195 degrees (electric lime -> emerald -> cool teal). */
+    const val ARC_START = 105f
+    const val ARC_SPAN = 90f
 
     /**
      * Makes any logo colour usable as a cyber card tint. Sampled hues are folded onto the

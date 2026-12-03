@@ -164,9 +164,10 @@
                             android:textSize="12sp" android:fontFamily="@font/manrope" android:visibility="gone"/>
                         <TextView android:id="@+id/heroNext" android:layout_width="match_parent" android:layout_height="wrap_content"
                             android:layout_marginTop="6dp" android:maxLines="1" android:ellipsize="end" android:textColor="@color/flix_caption" android:textSize="10sp" android:visibility="gone"/>
-                        <TextView android:id="@+id/heroPlayLabel" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp" android:maxLines="1" android:text="▶   Play" android:textColor="#FFFFFF"
-                            android:textSize="13sp" android:fontFamily="@font/sora_semibold" android:includeFontPadding="false"/>
+                        <TextView android:id="@+id/heroPlayLabel" android:layout_width="wrap_content" android:layout_height="34dp"
+                            android:layout_marginTop="10dp" android:gravity="center" android:paddingStart="16dp" android:paddingEnd="16dp"
+                            android:background="@drawable/live_chip_acid" android:maxLines="1" android:text="▶  Play Now" android:textColor="#050709"
+                            android:textSize="12sp" android:fontFamily="@font/sora_bold" android:includeFontPadding="false"/>
                         <LinearLayout android:id="@+id/heroChips" android:layout_width="wrap_content" android:layout_height="wrap_content"
                             android:layout_marginTop="8dp" android:orientation="horizontal" android:visibility="gone"/>
                     </LinearLayout>
@@ -189,9 +190,10 @@
                         <TextView android:id="@+id/hero2Title" android:layout_width="match_parent" android:layout_height="wrap_content"
                             android:layout_marginTop="4dp" android:maxLines="2" android:ellipsize="end" android:textColor="#FFFFFF"
                             android:textSize="30sp" android:fontFamily="@font/rajdhani_bold" android:lineSpacingMultiplier="0.92" android:includeFontPadding="false"/>
-                        <TextView android:id="@+id/hero2Play" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp" android:maxLines="1" android:text="▶   Play" android:textColor="#FFFFFF"
-                            android:textSize="13sp" android:fontFamily="@font/sora_semibold" android:includeFontPadding="false"/>
+                        <TextView android:id="@+id/hero2Play" android:layout_width="wrap_content" android:layout_height="34dp"
+                            android:layout_marginTop="10dp" android:gravity="center" android:paddingStart="16dp" android:paddingEnd="16dp"
+                            android:background="@drawable/live_chip_acid" android:maxLines="1" android:text="▶  Play Now" android:textColor="#050709"
+                            android:textSize="12sp" android:fontFamily="@font/sora_bold" android:includeFontPadding="false"/>
                     </LinearLayout>
                 </FrameLayout>
             </LinearLayout>

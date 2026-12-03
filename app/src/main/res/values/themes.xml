@@ -7,6 +7,7 @@
         <item name="android:statusBarColor">@color/abyss</item>
         <item name="android:navigationBarColor">@color/abyss</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="android:defaultFocusHighlightEnabled">false</item>
         <item name="alertDialogTheme">@style/Theme.AKTV.Dialog</item>
     </style>
     <!-- Activities glide in with a soft fade-and-settle instead of the default slide. -->

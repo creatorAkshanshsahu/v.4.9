@@ -10,29 +10,29 @@ package com.aktv.app
  * the rules are unit-tested here without a device.
  */
 internal object FlixColors {
-    val SCREEN_TOP = 0xFF060410.toInt()
-    val SCREEN_MID = 0xFF0D0722.toInt()
-    val SCREEN_BOT = 0xFF060410.toInt()
-    /** The big rounded container the whole screen sits in: dark glass over the gradient. */
-    val CONTAINER = 0x4D0B0620
-    /** Dark navy ink for copy on the light selected tab/chip. */
-    val INK = 0xFF1A2340.toInt()
+    val SCREEN_TOP = 0xFF050709.toInt()
+    val SCREEN_MID = 0xFF0A1016.toInt()
+    val SCREEN_BOT = 0xFF050709.toInt()
+    /** The big rounded container the whole screen sits in: obsidian glass over the gradient. */
+    val CONTAINER = 0xB8090D12.toInt()
+    /** Dark obsidian ink for copy on the electric-lime selected tab/chip. */
+    val INK = 0xFF050709.toInt()
     /** Near-white copy for dark surfaces, and its dimmer companion. */
-    val PAPER = 0xFFF2F5FA.toInt()
-    val DIM = 0xFF9AA8C7.toInt()
-    val MUTED = 0xFF5A6B8C.toInt()
-    val FAINT = 0xFF8B98B8.toInt()
-    /** The near-black navy of the tab pill and the sort/filter pill. */
-    val PILL = 0xFF141B31.toInt()
-    val PILL_HI = 0xFF232C4D.toInt()
-    val TAB_IDLE = 0xFF98A2BC.toInt()
-    val CHIP = 0x4D1B1630
-    val CHIP_SELECTED = 0xFFE8EEF7.toInt()
-    /** Channel tiles: dark glass that still takes a breath of the channel's own tint. */
-    val CARD = 0x66100A23
-    val CAPTION = 0xFFD7E1F0.toInt()
+    val PAPER = 0xFFF4F7FA.toInt()
+    val DIM = 0xFF94A3B8.toInt()
+    val MUTED = 0xFF64748B.toInt()
+    val FAINT = 0xFF94A3B8.toInt()
+    /** The near-black obsidian of the tab pill and the sort/filter pill. */
+    val PILL = 0xFF0D1218.toInt()
+    val PILL_HI = 0xFF18222C.toInt()
+    val TAB_IDLE = 0xFF94A3B8.toInt()
+    val CHIP = 0x66121820
+    val CHIP_SELECTED = 0xFF7CFF50.toInt()
+    /** Channel tiles: dark obsidian glass that still takes a breath of the channel's own tint. */
+    val CARD = 0x800C1118.toInt()
+    val CAPTION = 0xFFCBD5E1.toInt()
     /** The counters under a poster: rating gold, divider and year pale. */
-    val POSTER_META = 0xFFE4EAF5.toInt()
+    val POSTER_META = 0xFFCBD5E1.toInt()
     val GOLD = Accent.GOLD
     val RED = Accent.LIVE_DOT
 }

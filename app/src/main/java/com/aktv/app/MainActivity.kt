@@ -1096,23 +1096,28 @@ class MainActivity : AppCompatActivity() {
             }
         } else when {
             focused -> {
-                // Aurora Glass focus: the STREAMR neon sweep with a bright rim.
+                // Lumeo Obsidian + Electric Lime focus pill: crisp lime gradient with dark ink, zero sharp box.
+                bg.colors = null
                 bg.orientation = GradientDrawable.Orientation.LEFT_RIGHT
                 bg.colors = Accent.aurora()
-                bg.setStroke((1.5f * dp).toInt().coerceAtLeast(1), Ui.alpha(white, 0.85f))
-                tv.setTextColor(white)
+                bg.setStroke((1.5f * dp).toInt().coerceAtLeast(1), Ui.alpha(white, 0.90f))
+                tv.setTextColor(FlixColors.INK)
             }
             active -> {
-                bg.setColor(Ui.alpha(white, 0.14f))
-                bg.setStroke((1 * dp).toInt().coerceAtLeast(1), Ui.alpha(white, 0.22f))
-                tv.setTextColor(white)
+                bg.colors = null
+                bg.setColor(Ui.alpha(Accent.BRAND, 0.18f))
+                bg.setStroke((1 * dp).toInt().coerceAtLeast(1), Ui.alpha(Accent.BRAND, 0.55f))
+                tv.setTextColor(Accent.BRAND)
             }
             else -> {
+                bg.colors = null
                 bg.setColor(Color.TRANSPARENT)
                 bg.setStroke(0, Color.TRANSPARENT)
                 tv.setTextColor(FlixColors.TAB_IDLE)
             }
         }
+        tv.clipToOutline = true
+        tv.defaultFocusHighlightEnabled = false
         val scale = if (focused) 1.06f else 1f
         if (tv.scaleX != scale && Motion.enabled) tv.animate().scaleX(scale).scaleY(scale).setDuration(if (focused) 280 else 200)
             .setInterpolator(if (focused) android.view.animation.OvershootInterpolator(1.4f) else DecelerateInterpolator(1.6f)).start()
@@ -1123,10 +1128,12 @@ class MainActivity : AppCompatActivity() {
 
     /** The search glyph sits in the dark pill: invisible at rest, ringed white on focus. */
     private fun roundStyle(tv: TextView, bg: GradientDrawable) {
-        val ring = (2 * dp).toInt().coerceAtLeast(2)
         val on = tv.isFocused
+        bg.colors = null
         if (on) { bg.orientation = GradientDrawable.Orientation.LEFT_RIGHT; bg.colors = Accent.aurora() } else bg.setColor(Color.TRANSPARENT)
         bg.setStroke(if (on) (1.5f * dp).toInt().coerceAtLeast(1) else 0, if (on) Ui.alpha(Color.WHITE, 0.85f) else Color.TRANSPARENT)
+        tv.clipToOutline = true
+        tv.defaultFocusHighlightEnabled = false
         tv.animate().scaleX(if (on) 1.08f else 1f).scaleY(if (on) 1.08f else 1f).setDuration(220).start()
     }
 

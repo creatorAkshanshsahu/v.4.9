@@ -7,32 +7,38 @@
     <!-- Deep obsidian rounded tile -->
     <path
         android:pathData="M24,18 L84,18 A6,6 0 0,1 90,24 L90,84 A6,6 0 0,1 84,90 L24,90 A6,6 0 0,1 18,84 L18,24 A6,6 0 0,1 24,18 Z"
-        android:fillColor="#0B0E14" />
-    <!-- Subtle outer rim -->
+        android:fillColor="#050709" />
+    <!-- Subtle electric-lime outer rim -->
     <path
         android:pathData="M24,18 L84,18 A6,6 0 0,1 90,24 L90,84 A6,6 0 0,1 84,90 L24,90 A6,6 0 0,1 18,84 L18,24 A6,6 0 0,1 24,18 Z"
         android:strokeWidth="1.5"
-        android:strokeColor="#3306B6D4"
+        android:strokeColor="#3D7CFF50"
         android:fillColor="#00000000" />
-    <!-- Outer signal arc -->
-    <path
-        android:pathData="M67,33 A23,23 0 0,1 67,75"
-        android:strokeWidth="3.5"
-        android:strokeLineCap="round"
-        android:strokeColor="#06B6D4"
-        android:fillColor="#00000000" />
-    <!-- Inner play prism with crimson-to-cyan gradient -->
-    <path android:pathData="M37,34 L65,54 L37,74 Z">
+    <!-- Lumeo-inspired geometric notched signal-core emblem (left + right interlocking prongs) -->
+    <path android:pathData="M34,34 L44,34 L51,44 L51,64 L44,74 L34,74 L43,60 L34,54 L43,48 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
-                android:startX="37"
+                android:startX="34"
                 android:startY="34"
-                android:endX="65"
+                android:endX="51"
                 android:endY="74">
-                <item android:offset="0.0" android:color="#FFFF2E54" />
-                <item android:offset="0.55" android:color="#FF9333EA" />
-                <item android:offset="1.0" android:color="#FF06B6D4" />
+                <item android:offset="0.0" android:color="#FFA6FF85" />
+                <item android:offset="0.55" android:color="#FF7CFF50" />
+                <item android:offset="1.0" android:color="#FF22C55E" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M74,34 L64,34 L57,44 L57,64 L64,74 L74,74 L65,60 L74,54 L65,48 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="57"
+                android:startY="34"
+                android:endX="74"
+                android:endY="74">
+                <item android:offset="0.0" android:color="#FF7CFF50" />
+                <item android:offset="1.0" android:color="#FF22C55E" />
             </gradient>
         </aapt:attr>
     </path>

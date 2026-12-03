@@ -1,48 +1,48 @@
 <resources>
-    <!-- STREAMR cyber-neon tokens (screen-safari-studio / styles.css).
-         Deep violet-abyss ground (#060410), electric magenta primary (#FF00D0),
-         and electric cyan accent/focus/live (#00ECF7). -->
-    <color name="abyss">#060410</color>
-    <color name="night">#020107</color>
-    <color name="surface">#100A23</color>
-    <color name="surface_hi">#1B1630</color>
-    <!-- Brand primary (cyber magenta) & accent (cyber cyan). -->
-    <color name="brand">#FF00D0</color>
-    <color name="brand_light">#00ECF7</color>
-    <color name="brand_deep">#BB009B</color>
-    <color name="brand_tile">#03020A</color>
-    <color name="crimson">#FF00D0</color>
-    <color name="crimson_bright">#00ECF7</color>
-    <color name="crimson_deep">#BB009B</color>
-    <color name="wine">#1B0928</color>
+    <!-- Lumeo-inspired Obsidian + Electric Lime palette:
+         Pitch-black obsidian ground (#050709), deep slate-obsidian glass (#0B0F14),
+         and Electric Lime signal accent (#7CFF50 / #4ADE80). -->
+    <color name="abyss">#050709</color>
+    <color name="night">#030406</color>
+    <color name="surface">#0C1016</color>
+    <color name="surface_hi">#141B24</color>
+    <!-- Brand primary (Electric Lime) & accent (Emerald / Signal Green). -->
+    <color name="brand">#7CFF50</color>
+    <color name="brand_light">#A6FF85</color>
+    <color name="brand_deep">#22C55E</color>
+    <color name="brand_tile">#050709</color>
+    <color name="crimson">#7CFF50</color>
+    <color name="crimson_bright">#A6FF85</color>
+    <color name="crimson_deep">#22C55E</color>
+    <color name="wine">#0D1F12</color>
     <color name="gloss_hi">#FFFFFFFF</color>
-    <color name="signal">#00ECF7</color>
-    <color name="ion">#5BF3FF</color>
-    <color name="indigo">#5E6C92</color>
-    <color name="live">#00ECF7</color>
-    <color name="gold">#FFB84D</color>
-    <color name="text">#F5F5F5</color>
-    <color name="text_dim">#98AFD5</color>
-    <color name="text_faint">#687AA0</color>
-    <color name="glass">#8C100A23</color>
-    <color name="glass_deep">#D1090713</color>
-    <color name="border">#4000ECF7</color>
-    <!-- Flix home (light glass): screen gradient, navy ink, dark pills, glass chips and cards. -->
-    <color name="flix_top">#060410</color>
-    <color name="flix_mid">#0D0722</color>
-    <color name="flix_bot">#060410</color>
-    <color name="flix_container">#4D0B0620</color>
-    <color name="flix_ink">#1A2340</color>
-    <color name="flix_muted">#5A6B8C</color>
-    <color name="flix_faint">#8B98B8</color>
-    <color name="flix_pill">#141B31</color>
-    <color name="flix_pill_hi">#232C4D</color>
-    <color name="flix_tab_idle">#98A2BC</color>
-    <color name="flix_chip">#4D1B1630</color>
-    <color name="flix_chip_selected">#E8EEF7</color>
-    <color name="flix_card">#66100A23</color>
-    <color name="flix_caption">#D7E1F0</color>
-    <color name="flix_poster_meta">#E4EAF5</color>
-    <color name="flix_paper">#F2F5FA</color>
-    <color name="flix_dim">#9AA8C7</color>
+    <color name="signal">#7CFF50</color>
+    <color name="ion">#A6FF85</color>
+    <color name="indigo">#64748B</color>
+    <color name="live">#7CFF50</color>
+    <color name="gold">#FBBF24</color>
+    <color name="text">#F4F7FA</color>
+    <color name="text_dim">#94A3B8</color>
+    <color name="text_faint">#64748B</color>
+    <color name="glass">#990B0F14</color>
+    <color name="glass_deep">#DE050709</color>
+    <color name="border">#337CFF50</color>
+    <!-- Flix home (obsidian glass): screen gradient, dark ink on lime, glass chips and cards. -->
+    <color name="flix_top">#050709</color>
+    <color name="flix_mid">#0A1016</color>
+    <color name="flix_bot">#050709</color>
+    <color name="flix_container">#B8090D12</color>
+    <color name="flix_ink">#050709</color>
+    <color name="flix_muted">#64748B</color>
+    <color name="flix_faint">#94A3B8</color>
+    <color name="flix_pill">#CC0D1218</color>
+    <color name="flix_pill_hi">#18222C</color>
+    <color name="flix_tab_idle">#94A3B8</color>
+    <color name="flix_chip">#66121820</color>
+    <color name="flix_chip_selected">#7CFF50</color>
+    <color name="flix_card">#800C1118</color>
+    <color name="flix_caption">#CBD5E1</color>
+    <color name="flix_poster_meta">#CBD5E1</color>
+    <color name="flix_paper">#F4F7FA</color>
+    <color name="flix_dim">#94A3B8</color>
 </resources>
