@@ -27,13 +27,15 @@ object ExternalEpg {
     const val SOURCE = "Community JioTV XMLTV"
     const val FEED_URL = "https://raw.githubusercontent.com/mitthu786/tvepg/main/jiotv/epg.xml.gz"
     private const val MAX_COMPRESSED_BYTES = 8L * 1024 * 1024
-    private const val REFRESH_MS = 8 * 60 * 60 * 1000L
+    private const val REFRESH_MS = 2 * 60 * 60 * 1000L
     private const val OFFLINE_MAX_AGE_MS = 72 * 60 * 60 * 1000L
     private const val RETRY_MS = 10 * 60 * 1000L
     private val lock = Any()
     @Volatile private var index: Map<String, List<Programme>>? = null
     /** XMLTV display-name → channel id, so a playlist channel can be matched by the name it is known by. */
     @Volatile private var aliases: Map<String, String> = emptyMap()
+    /** XMLTV channel id → icon URL from `<channel><icon src="..."/></channel>`. */
+    @Volatile private var icons: Map<String, String> = emptyMap()
     @Volatile private var loadedAt = 0L
     @Volatile private var retryAt = 0L
 
@@ -48,11 +50,25 @@ object ExternalEpg {
         return EpgXmlTv.guide(direct.ifEmpty { byName }, nowSec)
     }
 
-    /** "Sony SAB HD" and "sony sab" are the same channel; HD/SD is a feed tag, not part of the name. */
+    /** Returns a cached XMLTV channel icon URL by channel id or normalized channel name, if indexed. */
+    fun logoFor(channelId: String, name: String): String {
+        val map = icons
+        if (map.isEmpty()) return ""
+        val idHit = channelId.takeIf { it.isNotBlank() && it.length <= 32 }?.let { map[it] }
+        if (!idHit.isNullOrBlank()) return idHit
+        if (name.isNotBlank()) {
+            val aliasId = aliases[normalize(name)] ?: return ""
+            return map[aliasId].orEmpty()
+        }
+        return ""
+    }
+
+    /** "IN | Sony SAB FHD" and "sony sab" are the same channel; region/quality tags are not part of the name. */
     internal fun normalize(name: String): String =
         // Raw string: in a normal Kotlin string "\b" is a backspace, not a word boundary.
         name.lowercase()
-            .replace(Regex("""\b(hd|sd|uhd|4k)\b"""), "")
+            .replace(Regex("""^\s*(?:\[?[a-z]{2,3}\]?\s*[:|\-/]\s*)"""), "")
+            .replace(Regex("""\b(fhd|hd|sd|uhd|4k|hevc|1080p|720p|raw|vip|in|ind)\b"""), "")
             .replace(Regex("[^a-z0-9]"), "")
             .trim()
 
@@ -87,8 +103,10 @@ object ExternalEpg {
         }
         try {
             val names = HashMap<String, String>()
-            val parsed = EpgXmlTv.parse(file, nowSec, names)
+            val channelIcons = HashMap<String, String>()
+            val parsed = EpgXmlTv.parse(file, nowSec, names, channelIcons)
             aliases = names
+            icons = channelIcons
             index = parsed
             val fileAge = (System.currentTimeMillis() - file.lastModified()).coerceAtLeast(0L)
             loadedAt = System.currentTimeMillis() - fileAge.coerceAtMost(REFRESH_MS)
@@ -148,13 +166,18 @@ internal object EpgXmlTv {
     private const val KEEP_PAST_SECONDS = 2 * 60 * 60L
     private const val KEEP_FUTURE_SECONDS = 48 * 60 * 60L
 
-    fun parse(file: File, nowSec: Long): Map<String, List<Programme>> = parse(file, nowSec, null)
+    fun parse(file: File, nowSec: Long): Map<String, List<Programme>> = parse(file, nowSec, null, null)
 
     /**
-     * [names], when given, is filled with display-name → channel id from the feed's `<channel>` blocks.
-     * It is collected in the same pass: parsing an 8 MB feed twice on a television is not free.
+     * [names] and [icons], when given, are filled with display-name → channel id and channel id → icon URL
+     * from the feed's `<channel>` blocks in the same single pass.
      */
-    fun parse(file: File, nowSec: Long, names: MutableMap<String, String>?): Map<String, List<Programme>> {
+    fun parse(
+        file: File,
+        nowSec: Long,
+        names: MutableMap<String, String>?,
+        icons: MutableMap<String, String>? = null
+    ): Map<String, List<Programme>> {
         val result = HashMap<String, MutableList<Programme>>()
         val parser = Xml.newPullParser()
         parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
@@ -169,6 +192,7 @@ internal object EpgXmlTv {
             var category = ""
             var declaredId = ""
             var declaredName = ""
+            var declaredIcon = ""
             while (event != XmlPullParser.END_DOCUMENT) {
                 when (event) {
                     XmlPullParser.START_TAG -> when (parser.name) {
@@ -178,8 +202,12 @@ internal object EpgXmlTv {
                             stop = parseXmlTvTime(parser.getAttributeValue(null, "stop").orEmpty())
                             title = ""; desc = ""; category = ""
                         }
-                        "channel" -> { declaredId = parser.getAttributeValue(null, "id").orEmpty(); declaredName = "" }
+                        "channel" -> { declaredId = parser.getAttributeValue(null, "id").orEmpty(); declaredName = ""; declaredIcon = "" }
                         "display-name" -> if (declaredId.isNotBlank()) declaredName = parser.nextText().trim().take(120)
+                        "icon" -> if (declaredId.isNotBlank() && declaredIcon.isBlank()) {
+                            declaredIcon = parser.getAttributeValue(null, "src").orEmpty().trim()
+                                .takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }.orEmpty()
+                        }
                         "title" -> title = parser.nextText().trim().take(180)
                         "desc" -> desc = parser.nextText().trim().take(480)
                         "category" -> if (category.isEmpty()) category = parser.nextText().trim().take(80) else parser.nextText()
@@ -190,7 +218,10 @@ internal object EpgXmlTv {
                             val key = ExternalEpg.normalize(declaredName)
                             if (key.isNotBlank()) names[key] = declaredId
                         }
-                        declaredId = ""; declaredName = ""
+                        if (icons != null && declaredId.isNotBlank() && declaredIcon.isNotBlank()) {
+                            icons[declaredId] = declaredIcon
+                        }
+                        declaredId = ""; declaredName = ""; declaredIcon = ""
                     } else if (parser.name == "programme") {
                         if (channel.isNotBlank() && channel.length <= 32 && title.isNotBlank() && stop > start &&
                             stop >= nowSec - KEEP_PAST_SECONDS && start <= nowSec + KEEP_FUTURE_SECONDS) {

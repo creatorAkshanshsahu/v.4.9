@@ -1233,12 +1233,37 @@ class MainActivity : AppCompatActivity() {
         val w = n.trim().split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
         return (if (w.size >= 2) "${w[0].first()}${w[1].first()}" else n.trim().take(2)).uppercase()
     }
+    private fun resolveChannelLogo(ch: Channel): String =
+        ch.logo.ifBlank { ExternalEpg.logoFor(ch.id, ch.name) }
+
     /** Channel logo, or a coloured monogram when the channel has no logo (all of V2). */
     private fun bindLogo(img: ImageView, mono: TextView, ch: Channel) {
-        if (ch.logo.isBlank()) {
+        val primary = ch.logo.trim()
+        val fallback = ExternalEpg.logoFor(ch.id, ch.name)
+        val url = primary.ifBlank { fallback }
+        if (url.isBlank()) {
             img.setImageDrawable(null); img.visibility = View.GONE
             mono.visibility = View.VISIBLE; mono.text = initials(ch.name); mono.setTextColor(accentOf(ch))
-        } else { mono.visibility = View.GONE; img.visibility = View.VISIBLE; img.load(ch.logo) }
+        } else {
+            mono.visibility = View.GONE; img.visibility = View.VISIBLE
+            img.load(url) {
+                crossfade(true)
+                listener(onError = { _, _ ->
+                    if (url != fallback && fallback.isNotBlank()) {
+                        img.load(fallback) {
+                            crossfade(true)
+                            listener(onError = { _, _ ->
+                                img.setImageDrawable(null); img.visibility = View.GONE
+                                mono.visibility = View.VISIBLE; mono.text = initials(ch.name); mono.setTextColor(accentOf(ch))
+                            })
+                        }
+                    } else {
+                        img.setImageDrawable(null); img.visibility = View.GONE
+                        mono.visibility = View.VISIBLE; mono.text = initials(ch.name); mono.setTextColor(accentOf(ch))
+                    }
+                })
+            }
+        }
     }
 
     /**
@@ -1598,11 +1623,19 @@ class MainActivity : AppCompatActivity() {
         genres: Map<String, String>,
         portalId: Int = 0
     ): List<Channel> = listed.map { c ->
+        val rawLogo = c.logo.trim()
+        val resolvedLogo = when {
+            rawLogo.isBlank() -> ""
+            rawLogo.startsWith("http://", true) || rawLogo.startsWith("https://", true) -> rawLogo
+            rawLogo.startsWith("/") -> account.origin + rawLogo
+            "/" in rawLogo -> "${account.origin}/$rawLogo"
+            else -> "${account.origin}/stalker_portal/misc/logos/320/$rawLogo"
+        }
         Channel(
             id = c.id,
             name = c.name,
             category = StalkerProtocol.categoryFor(genres, c.genre, c.name),
-            logo = if (c.logo.startsWith("/")) account.origin + c.logo else c.logo,
+            logo = resolvedLogo,
             portal = true,
             cmd = c.cmd,
             portalId = portalId
@@ -3421,15 +3454,17 @@ class MainActivity : AppCompatActivity() {
                 textSize = if (compact) 11f else 12.5f
                 typeface = fSemi
                 isFocusable = true; isClickable = true
+                clipToOutline = true
+                defaultFocusHighlightEnabled = false
                 tag = "flix:${chip.id}"
-                setTextColor(if (sel) FlixColors.INK else 0xFFFFFFFF.toInt())
-                // Selected chip: frosted white glass; the rest clear glass. Focus melts either into the aurora.
-                background = if (sel) GlassDrawable(dp, 14f, restAlpha = 0.92f, activeAlpha = 0.92f, focusAlpha = 0.92f, focusFill = Accent.aurora())
-                    else GlassKit.pill(dp, 14f, rest = 0.10f)
-                setPadding((16 * dp).toInt(), (9 * dp).toInt(), (16 * dp).toInt(), (9 * dp).toInt())
+                setTextColor(if (sel) FlixColors.INK else FlixColors.PAPER)
+                // Flix.id pill chips: Electric Lime capsule when selected, frosted obsidian glass pill at rest.
+                background = if (sel) Ui.pill(dp, Accent.BRAND, 999f).apply { setStroke((1.5f * dp).toInt().coerceAtLeast(1), Ui.alpha(Color.WHITE, 0.7f)) }
+                    else GlassKit.pill(dp, 999f, rest = 0.12f)
+                setPadding((18 * dp).toInt(), (9 * dp).toInt(), (18 * dp).toInt(), (9 * dp).toInt())
                 nextFocusUpId = R.id.heroMedia; nextFocusDownId = R.id.rows
                 setOnFocusChangeListener { v, f ->
-                    setTextColor(if (sel && !f) FlixColors.INK else 0xFFFFFFFF.toInt())
+                    setTextColor(if (sel || f) FlixColors.INK else FlixColors.PAPER)
                     focusAnim(v, f)
                 }
                 setOnClickListener {
@@ -3452,11 +3487,15 @@ class MainActivity : AppCompatActivity() {
     private fun secondHeroTile(): Tile? = when (tab) {
         0 -> trendingTitles.getOrNull(1)?.let { Tile.Mv(it) }
         1, 2, 5, 7 -> featuredChannels(pool()).getOrNull(1)?.let { Tile.Ch(it) }
+            ?: rows.firstOrNull()?.tiles?.getOrNull(1)
         6 -> portalFeaturedCached.getOrNull(1)?.let { Tile.Ch(it) }
+            ?: rows.firstOrNull()?.tiles?.getOrNull(1)
         10 -> portal2FeaturedCached.getOrNull(1)?.let { Tile.Ch(it) }
+            ?: rows.firstOrNull()?.tiles?.getOrNull(1)
         9 -> when {
             !xtreamAccount().isConfigured -> null
             xtreamMode == 0 -> xtreamFeaturedCached.getOrNull(1)?.let { Tile.Ch(it) }
+                ?: rows.firstOrNull()?.tiles?.getOrNull(1)
             else -> vodRowsFor(9).firstOrNull()?.tiles?.filterIsInstance<Tile.Mv>()?.getOrNull(1)
         }
         else -> rows.firstOrNull()?.tiles?.getOrNull(1)
@@ -3566,20 +3605,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** The cards hold the title, one facts line and the play row; everything else stays off them. */
+    /** The cards hold the title, one facts line, live programme info (when available), and the play row. */
     private fun applyFlixHeroTrim() {
-        for (id in intArrayOf(R.id.heroDot, R.id.heroSubheading, R.id.heroProg, R.id.heroProgress,
-                R.id.heroDesc, R.id.heroNext, R.id.heroChips)) {
+        for (id in intArrayOf(R.id.heroDot, R.id.heroSubheading, R.id.heroDesc, R.id.heroNext, R.id.heroChips)) {
             findViewById<View>(id)?.visibility = View.GONE
         }
-        val showMono = (heroTile as? Tile.Ch)?.c?.logo?.isBlank() == true
-        heroMono.visibility = if (showMono) View.VISIBLE else View.GONE
+        val ch = (heroTile as? Tile.Ch)?.c
+        val hasLogo = ch != null && resolveChannelLogo(ch).isNotBlank()
+        heroMono.visibility = if (ch != null && !hasLogo) View.VISIBLE else View.GONE
+        if (ch == null) {
+            heroProg.visibility = View.GONE
+            heroProgress.visibility = View.GONE
+        }
         heroBadge.setTextColor(FlixColors.CAPTION)
         heroPulse?.cancel(); heroPulse = null
         heroPlayLabel.text = when (val t = heroTile) {
-            is Tile.Ch -> "▶   Play Live"
-            is Tile.Mv -> if (t.m.imdb.startsWith("xtream_series:")) "▶   Episodes" else "▶   Play"
-            else -> if (tab == 9 && !xtreamAccount().isConfigured) "▶   Sign in to StarShare" else "▶   Play"
+            is Tile.Ch -> "▶  Play Live"
+            is Tile.Mv -> if (t.m.imdb.startsWith("xtream_series:")) "▶  Episodes" else "▶  Play Now"
+            else -> if (tab == 9 && !xtreamAccount().isConfigured) "▶  Sign in" else "▶  Play Now"
         }
     }
 
@@ -3724,17 +3767,25 @@ class MainActivity : AppCompatActivity() {
                 if (tab == 9 || t.c.xtream) {
                     heroChips.addView(chip("Account").apply { setOnClickListener { showStarShareDialog() } })
                 }
-                if (t.c.logo.isBlank()) {
+                val channelLogo = resolveChannelLogo(t.c)
+                if (channelLogo.isBlank()) {
                     heroLogo.visibility = View.GONE; heroMono.visibility = View.VISIBLE
                     heroMono.text = initials(t.c.name); heroMono.textSize = if (heroMono.text.length > 1) 62f else 84f
                     heroMono.setTextColor(accentOf(t.c.key))
                 } else {
                     heroMono.visibility = View.GONE; heroLogo.visibility = View.VISIBLE
-                    heroLogo.load(t.c.logo) {
+                    heroLogo.load(channelLogo) {
                         allowHardware(false); crossfade(true)
-                        listener(onSuccess = { _, r ->
-                            extractAccent(t.c.key, r.drawable) { c -> if ((heroTile as? Tile.Ch)?.c?.key == t.c.key) glowHero(c, Accent.partner(c)) }
-                        })
+                        listener(
+                            onSuccess = { _, r ->
+                                extractAccent(t.c.key, r.drawable) { c -> if ((heroTile as? Tile.Ch)?.c?.key == t.c.key) glowHero(c, Accent.partner(c)) }
+                            },
+                            onError = { _, _ ->
+                                heroLogo.visibility = View.GONE; heroMono.visibility = View.VISIBLE
+                                heroMono.text = initials(t.c.name); heroMono.textSize = if (heroMono.text.length > 1) 62f else 84f
+                                heroMono.setTextColor(accentOf(t.c.key))
+                            }
+                        )
                     }
                 }
                 accents[t.c.key]?.let { glowHero(it, Accent.partner(it)) }
@@ -3802,7 +3853,7 @@ class MainActivity : AppCompatActivity() {
                     if (configured) {
                         heroChips.addView(chip("Reload").apply { setOnClickListener { loadXtreamCurrentMode(force = true) } })
                     }
-                    heroMono.visibility = View.GONE; heroLogo.visibility = View.VISIBLE; heroLogo.setImageResource(R.drawable.streamr_mark)
+                    heroMono.visibility = View.GONE; heroLogo.visibility = View.VISIBLE; heroLogo.setImageResource(R.drawable.streamr_icon_fg_vector)
                     glowHero(Accent.BRAND, Accent.SIGNAL); scheduleHeroGuide(null)
                 } else {
                     heroDot.visibility = View.GONE
@@ -3819,7 +3870,7 @@ class MainActivity : AppCompatActivity() {
                         else -> "STREAMR"
                     }
                     heroSubheading.text = "A clearer view of what’s next."
-                    heroMono.visibility = View.GONE; heroLogo.visibility = View.VISIBLE; heroLogo.setImageResource(R.drawable.streamr_mark)
+                    heroMono.visibility = View.GONE; heroLogo.visibility = View.VISIBLE; heroLogo.setImageResource(R.drawable.streamr_icon_fg_vector)
                     glowHero(Accent.BRAND, Accent.BRAND_DEEP); scheduleHeroGuide(null)
                 }
             }
@@ -3831,7 +3882,7 @@ class MainActivity : AppCompatActivity() {
     private fun guideHasSchedule(g: Guide?) = g != null && (g.now != null || g.next != null || g.upcoming.isNotEmpty())
 
     private fun fetchGuide(c: Channel, cb: (Guide?) -> Unit) {
-        if (c.v2 || c.page != null || c.portal || c.m3u || c.xtream) { cb(null); return }
+        if (c.v2 || c.page != null) { cb(null); return }
         Epg.cached(c.id)?.let { cb(it); return }
         val leader = synchronized(guideWaiters) {
             val existing = guideWaiters[c.id]

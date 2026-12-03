@@ -69,9 +69,9 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
     var onDone: (() -> Unit)? = null
 
     private val dp get() = resources.displayMetrics.density
-    private val iconMark: Drawable? = runCatching { context.getDrawable(R.drawable.streamr_mark) }.getOrNull()
-    private val fullLogo: Drawable? = runCatching { context.getDrawable(R.drawable.streamr_logo_full) }.getOrNull()
+    private val iconMark: Drawable? = runCatching { context.getDrawable(R.drawable.streamr_icon_fg_vector) }.getOrNull()
     private val rajdhani: Typeface? = runCatching { androidx.core.content.res.ResourcesCompat.getFont(context, R.font.rajdhani_bold) }.getOrNull()
+    private val soraBold: Typeface? = runCatching { androidx.core.content.res.ResourcesCompat.getFont(context, R.font.sora_bold) }.getOrNull()
 
     private val ink = Paint()
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -262,19 +262,19 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
         val a = 1f - exit
         val alpha = (255 * a).toInt()
         val t = progress * 4.4f
-        ink.color = Color.argb(alpha, 5, 4, 11)
+        ink.color = Color.argb(alpha, 5, 7, 9)
         canvas.drawRect(0f, 0f, w, h, ink)
 
-        // Horizon bloom and synthwave grid rolling toward the viewer.
+        // Horizon bloom and Lumeo electric-lime grid rolling toward the viewer.
         val horizon = h * 0.66f
         val grid = window(0.06f, 0.30f)
         glowPaint.shader = RadialGradient(w / 2f, horizon, maxOf(w, h) * 0.55f,
-            intArrayOf(Color.argb((alpha * 0.55f * grid).toInt(), 255, 0, 208), Color.argb((alpha * 0.18f * grid).toInt(), 123, 92, 255), Color.TRANSPARENT),
+            intArrayOf(Color.argb((alpha * 0.42f * grid).toInt(), 124, 255, 80), Color.argb((alpha * 0.16f * grid).toInt(), 34, 197, 94), Color.TRANSPARENT),
             floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
         canvas.drawRect(0f, 0f, w, h, glowPaint)
         gridPaint.strokeWidth = maxOf(1f, 1.2f * dp)
         val cx = w / 2f
-        gridPaint.color = Color.argb((alpha * 0.45f * grid).toInt(), 255, 0, 208)
+        gridPaint.color = Color.argb((alpha * 0.38f * grid).toInt(), 124, 255, 80)
         for (i in -16..16) canvas.drawLine(cx + i * w * 0.012f, horizon, cx + i * w * 0.13f, h, gridPaint)
         val phase = (t * 0.6f) % 1f
         for (k in 0 until 16) {
@@ -282,10 +282,10 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
             val y = horizon + (h - horizon) / z
             if (y > h) continue
             val near = ((y - horizon) / (h - horizon)).coerceIn(0f, 1f)
-            gridPaint.color = Color.argb((alpha * grid * (0.10f + 0.6f * near)).toInt(), 255, 0, 208)
+            gridPaint.color = Color.argb((alpha * grid * (0.10f + 0.55f * near)).toInt(), 124, 255, 80)
             canvas.drawLine(0f, y, w, y, gridPaint)
         }
-        gridPaint.color = Color.argb((alpha * 0.8f * grid).toInt(), 0, 236, 247)
+        gridPaint.color = Color.argb((alpha * 0.75f * grid).toInt(), 166, 255, 133)
         canvas.drawLine(0f, horizon, w, horizon, gridPaint)
 
         // Terminal boot lines, top-left.
@@ -316,11 +316,28 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
         markRect.set(cx - markSide / 2, markCy - markSide / 2, cx + markSide / 2, markCy + markSide / 2)
         iconMark?.let { if (markIn > 0f) drawGlitched(canvas, it, markRect, (alpha * minOf(1f, markIn * 1.6f)).toInt(), (1f - markIn) + glitchBurst(0.70f), (progress * 60).toInt()) }
         val wordIn = window(0.42f, 0.64f)
-        val wordW = minOf(w * 0.72f, 640f * dp)
-        val ratio = (fullLogo?.intrinsicHeight ?: 278).toFloat() / (fullLogo?.intrinsicWidth ?: 1200).coerceAtLeast(1)
-        val wordTop = markRect.bottom + 14f * dp
-        wordRect.set(cx - wordW / 2, wordTop, cx + wordW / 2, wordTop + wordW * ratio)
-        fullLogo?.let { if (wordIn > 0f) drawGlitched(canvas, it, wordRect, (alpha * minOf(1f, wordIn * 1.6f)).toInt(), (1f - wordIn) + glitchBurst(0.78f), (progress * 60).toInt() + 7) }
+        if (wordIn > 0f) {
+            val wordAlpha = (alpha * minOf(1f, wordIn * 1.6f)).toInt()
+            val wordTop = markRect.bottom + 14f * dp
+            labelPaint.apply {
+                typeface = soraBold ?: rajdhani ?: Typeface.DEFAULT_BOLD
+                textSize = (if (short) 30f else 40f) * dp
+                textAlign = Paint.Align.CENTER
+                letterSpacing = 0.14f
+                color = Color.WHITE
+                this.alpha = wordAlpha
+            }
+            val titleY = wordTop + labelPaint.textSize
+            canvas.drawText("STREAMR", cx, titleY, labelPaint)
+            labelPaint.apply {
+                textSize = (if (short) 10f else 12f) * dp
+                letterSpacing = 0.24f
+                color = Accent.BRAND
+                this.alpha = (wordAlpha * 0.9f).toInt()
+            }
+            canvas.drawText("BY AKSHANSH SAHU", cx, titleY + 18f * dp, labelPaint)
+            wordRect.set(cx - 140f * dp, wordTop, cx + 140f * dp, titleY + 24f * dp)
+        }
 
         // CRT scanlines over everything drawn so far.
         scanPaint.alpha = alpha
@@ -336,7 +353,7 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
 
         // Exit: the picture collapses to a bright scan line, then lets the shelf through.
         if (exit > 0f) {
-            flashPaint.color = Color.argb((255 * (1f - exit) * 0.8f).toInt(), 0, 236, 247)
+            flashPaint.color = Color.argb((255 * (1f - exit) * 0.8f).toInt(), 124, 255, 80)
             val half = (h / 2f) * (1f - exit)
             canvas.drawRect(0f, h / 2f - maxOf(1.5f * dp, half * 0.02f), w, h / 2f + maxOf(1.5f * dp, half * 0.02f), flashPaint)
         }
