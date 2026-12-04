@@ -536,7 +536,7 @@ class AuroraView @JvmOverloads constructor(context: Context, attrs: AttributeSet
     var intensity = 0.55f
         set(value) { field = value; invalidate() }
     /** Pause from the host (e.g. while the player covers the screen). */
-    var paused = true
+    var paused = false
         set(value) { field = value; updateRunning() }
     private var tintAnim: ValueAnimator? = null
     /** Synthwave perspective grid rolling toward the viewer under the aurora. */
@@ -550,8 +550,8 @@ class AuroraView @JvmOverloads constructor(context: Context, attrs: AttributeSet
         override fun doFrame(frameTimeNanos: Long) {
             if (!running) return
             val now = SystemClock.uptimeMillis()
-            // ~11 fps (90 ms): smooth for slow aurora/grid drift without starving 2 GB TV GPUs.
-            if (now - lastFrame >= 90) { lastFrame = now; invalidate() }
+            // ~4 fps (240 ms): gentle ambient aurora breathing without taxing 2 GB TV GPUs.
+            if (now - lastFrame >= 240) { lastFrame = now; invalidate() }
             Choreographer.getInstance().postFrameCallback(this)
         }
     }

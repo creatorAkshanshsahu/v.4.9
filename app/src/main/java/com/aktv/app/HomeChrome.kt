@@ -155,12 +155,13 @@ internal object HomeChrome {
         for (id in listOf(R.id.heroDot, R.id.heroSubheading, R.id.heroProg, R.id.heroProgress, R.id.heroDesc, R.id.heroNext, R.id.heroMono)) {
             root.findViewById<View>(id)?.visibility = View.GONE
         }
-        // The hero logo sits at the card's top-right, as the studio mark does in the reference.
+        // The hero logo sits prominently on the right side of the card.
         root.findViewById<View>(R.id.heroLogo).apply {
             (layoutParams as FrameLayout.LayoutParams).apply {
-                width = px(if (m.compact) 44 else 56); height = px(if (m.compact) 44 else 56)
-                gravity = Gravity.TOP or Gravity.END
-                topMargin = px(14); marginEnd = px(16)
+                val s = px(when { m.compact -> 84; m.phone -> 92; else -> 108 })
+                width = s; height = s
+                gravity = Gravity.CENTER_VERTICAL or Gravity.END
+                topMargin = 0; marginEnd = px(if (m.compact) 18 else 24)
             }
         }
         root.findViewById<TextView>(R.id.heroTitle).apply {
