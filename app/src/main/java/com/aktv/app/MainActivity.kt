@@ -3033,7 +3033,7 @@ class MainActivity : AppCompatActivity() {
             if (!alwaysOn) add(Row("Trending Now", trend, landscape = trendingTitles.isNotEmpty()))
             add(Row(FAV, favTiles()))
             addAll(recentRow())
-            addAll(channels.groupBy { it.category }.toSortedMap().map { (name, items) -> Row(name, items.take(250).map { Tile.Ch(it) }) })
+            addAll(channels.groupBy { it.category }.toSortedMap().map { (name, items) -> Row(name, items.take(120).map { Tile.Ch(it) }) })
         }
     }
 
@@ -3059,7 +3059,7 @@ class MainActivity : AppCompatActivity() {
             if (channels.isNotEmpty()) add(Row("Allinone Playlist", featuredChannels(channels).map { Tile.Ch(it) }))
             add(Row(FAV, jioFavs))
             if (jioRecent.isNotEmpty()) add(Row(RECENT, jioRecent))
-            addAll(channels.groupBy { it.category }.toSortedMap().map { (name, items) -> Row(name, items.take(250).map { Tile.Ch(it) }) })
+            addAll(channels.groupBy { it.category }.toSortedMap().map { (name, items) -> Row(name, items.take(120).map { Tile.Ch(it) }) })
         }
     }
 
@@ -3570,9 +3570,10 @@ class MainActivity : AppCompatActivity() {
                     9 -> "StarShare"
                     else -> "STREAMR"
                 }
-                hero2Play.text = if (tab == 9 && !xtreamAccount().isConfigured) "▶   Sign in to StarShare" else ""
+                hero2Play.text = if (tab == 9 && !xtreamAccount().isConfigured) "▶  Sign in to StarShare" else ""
             }
         }
+        hero2Play.visibility = if (hero2Play.text.isNullOrBlank()) View.GONE else View.VISIBLE
     }
 
     /** The hero cards are big tiles: one press runs the feature's primary action, whatever it is. */
@@ -3899,7 +3900,7 @@ class MainActivity : AppCompatActivity() {
         submit(io) {
             val community = try { ExternalEpg.guide(applicationContext, c.id, c.name) } catch (_: Exception) { null }
             // The site's own guide only knows the site's channels; a playlist channel is never in it.
-            val tgFallback = if (guideHasSchedule(community) || c.jio) null
+            val tgFallback = if (guideHasSchedule(community) || c.jio || c.portal || c.m3u || c.xtream) null
                 else try { Epg.parse(get("$GUIDE/${c.id}", 2)) } catch (_: Exception) { null }
             val guide = community?.takeIf(::guideHasSchedule)
                 ?: tgFallback?.takeIf(::guideHasSchedule)
@@ -3917,13 +3918,40 @@ class MainActivity : AppCompatActivity() {
      * back to one cached HTTP lookup each, coalesced by fetchGuide when focus beats the prefetch.
      */
     private fun prefetchGuideForRows() {
+        val batch = ArrayList<Channel>(24)
         val seen = HashSet<String>()
-        for (row in rows) for (tile in row.tiles) {
+        outer@ for (row in rows) for (tile in row.tiles) {
             val ch = (tile as? Tile.Ch)?.c ?: continue
-            if (!seen.add(ch.id)) continue
-            fetchGuide(ch) { guide ->
-                val title = Epg.captionFor(guide?.now) ?: return@fetchGuide
-                updateLiveCaption(ch.key, title)
+            if (ch.v2 || ch.page != null || !seen.add(ch.id)) continue
+            val cached = Epg.cached(ch.id)
+            if (cached != null) {
+                Epg.captionFor(cached.now)?.let { updateLiveCaption(ch.key, it) }
+            } else {
+                batch.add(ch)
+                if (batch.size >= 24) break@outer
+            }
+        }
+        if (batch.isNotEmpty()) {
+            submit(io) {
+                val updates = ArrayList<Pair<String, String>>(batch.size)
+                for (ch in batch) {
+                    val community = try { ExternalEpg.guide(applicationContext, ch.id, ch.name) } catch (_: Exception) { null }
+                    val tgFallback = if (guideHasSchedule(community) || ch.jio || ch.portal || ch.m3u || ch.xtream) null
+                        else try { Epg.parse(get("$GUIDE/${ch.id}", 2)) } catch (_: Exception) { null }
+                    val guide = community?.takeIf(::guideHasSchedule)
+                        ?: tgFallback?.takeIf(::guideHasSchedule)
+                        ?: community ?: tgFallback
+                        ?: Guide(null, null, emptyList(), "No schedule currently published")
+                    Epg.put(ch.id, guide)
+                    Epg.captionFor(guide.now)?.let { updates.add(ch.key to it) }
+                }
+                if (updates.isNotEmpty()) {
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            for ((key, title) in updates) updateLiveCaption(key, title)
+                        }
+                    }
+                }
             }
         }
         if (!captionLoopStarted) {

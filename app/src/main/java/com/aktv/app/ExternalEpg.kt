@@ -164,7 +164,7 @@ object ExternalEpg {
 /** Streaming XMLTV parser: retains only current and near-future JioTV channel schedules. */
 internal object EpgXmlTv {
     private const val KEEP_PAST_SECONDS = 2 * 60 * 60L
-    private const val KEEP_FUTURE_SECONDS = 48 * 60 * 60L
+    private const val KEEP_FUTURE_SECONDS = 12 * 60 * 60L
 
     fun parse(file: File, nowSec: Long): Map<String, List<Programme>> = parse(file, nowSec, null, null)
 

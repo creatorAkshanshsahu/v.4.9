@@ -32,7 +32,7 @@ class HomeChromeTest {
     fun `TV home matches the reference bar and its two hero cards`() = screen(960, 540) { root ->
         val box = root.findViewById<View>(R.id.flixContainer)
         assertEquals(View.VISIBLE, box.visibility)
-        assertTrue("the container floats inside the screen", box.left in 10..30 && box.top in 4..20)
+        assertTrue("the container fills the screen edge-to-edge", box.left in 0..4 && box.top in 0..4)
         val nav = root.findViewById<View>(R.id.navRail)
         assertEquals(View.VISIBLE, nav.visibility)
         assertTrue("the bar sits at the top of the container", nav.top in 0..24)
