@@ -54,9 +54,11 @@ class MoviePlayerActivity : Activity() {
             season: Int,
             episode: Int,
             episodes: List<Movies.Episode>,
-            provider: String? = null
+            provider: String? = null,
+            directUrls: List<String> = emptyList(),
+            directLabels: List<String> = emptyList()
         ) {
-            context.startActivity(playbackIntent(context, title, season, episode, episodes, provider))
+            context.startActivity(playbackIntent(context, title, season, episode, episodes, provider, directUrls, directLabels))
         }
         internal fun playbackIntent(
             context: Context,
@@ -64,7 +66,9 @@ class MoviePlayerActivity : Activity() {
             season: Int,
             episode: Int,
             episodes: List<Movies.Episode>,
-            provider: String? = null
+            provider: String? = null,
+            directUrls: List<String> = emptyList(),
+            directLabels: List<String> = emptyList()
         ) =
             Intent(context, MoviePlayerActivity::class.java)
                 .putExtra("tmdb", title.tmdb).putExtra("type", if (title.isSeries) "tv" else "movie")
@@ -73,6 +77,8 @@ class MoviePlayerActivity : Activity() {
                 .putExtra("episodes", (if (title.isSeries) episodes else emptyList()).take(2000)
                     .flatMap { listOf(it.season, it.episode) }.toIntArray())
                 .apply {
+                    if (directUrls.isNotEmpty()) putStringArrayListExtra("direct_urls", ArrayList(directUrls))
+                    if (directLabels.isNotEmpty()) putStringArrayListExtra("direct_labels", ArrayList(directLabels))
                     val rt = VodDurationGuard.parseMinutes(title.runtime)
                     if (rt > 0) putExtra("runtime", rt)
                     if (!provider.isNullOrBlank()) putExtra("provider", provider)
@@ -248,22 +254,20 @@ class MoviePlayerActivity : Activity() {
         }
         root.addView(view, FrameLayout.LayoutParams(-1, -1))
         view.findViewById<DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)?.apply {
-            // Cyberpunk time bar: acid progress, cyan scrubber, magenta-tinted buffer.
-            setPlayedColor(Accent.ACID); setScrubberColor(Accent.BRAND_LIGHT)
-            setBufferedColor(0x55FF00D0); setUnplayedColor(0x29FFFFFF)
+            // VidRift player progress bar: crisp #E50914 red played track, white scrubber, soft track.
+            setPlayedColor(0xFFE50914.toInt()); setScrubberColor(0xFFFFFFFF.toInt())
+            setBufferedColor(0x66FFFFFF); setUnplayedColor(0x33FFFFFF)
         }
 
         overlay = FrameLayout(this)
-        // CRT scanlines under the HUD.
-        overlay.addView(View(this).apply { background = Cyber.scanlines(resources, 30) }, FrameLayout.LayoutParams(-1, -1))
         overlay.addView(View(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0xF2020107.toInt(), 0xB3060410.toInt(), 0x33060410, Color.TRANSPARENT))
-        }, FrameLayout.LayoutParams(-1, px(245), Gravity.TOP))
+                intArrayOf(0xD90C0C0E.toInt(), 0x730C0C0E, Color.TRANSPARENT))
+        }, FrameLayout.LayoutParams(-1, px(170), Gravity.TOP))
         overlay.addView(View(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
-                intArrayOf(0xF7020107.toInt(), 0xC7060410.toInt(), 0x33060410, Color.TRANSPARENT))
-        }, FrameLayout.LayoutParams(-1, px(380), Gravity.BOTTOM))
+                intArrayOf(0xEB0C0C0E.toInt(), 0x800C0C0E.toInt(), Color.TRANSPARENT))
+        }, FrameLayout.LayoutParams(-1, px(220), Gravity.BOTTOM))
 
         // Top bar: a glass back circle, the title, and the S/E line underneath — the site's watch header.
         val topBar = LinearLayout(this).apply {
@@ -290,20 +294,24 @@ class MoviePlayerActivity : Activity() {
         }
         topBar.addView(titles, LinearLayout.LayoutParams(-2, -2))
         val rajdhani = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.rajdhani_bold)
-        val clock = android.widget.TextClock(this).apply {
-            format12Hour = "h:mm"; format24Hour = "HH:mm"
-            textSize = 24f; setTextColor(Accent.TEXT); typeface = rajdhani
-            setShadowLayer(px(10).toFloat(), 0f, px(2).toFloat(), 0xAA000000.toInt())
+        val topRight = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         }
-        overlay.addView(clock, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
-            rightMargin = px(40); topMargin = px(30)
+        val qualityPill = button("Quality") { showServersPanel() }
+        val subsPill = button("Audio & Subtitles") { showTracks() }
+        val dlPill = button("Download") { startDownloadCurrent() }
+        topRight.addView(qualityPill)
+        topRight.addView(subsPill)
+        topRight.addView(dlPill)
+        overlay.addView(topRight, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
+            rightMargin = px(28); topMargin = px(24)
         })
         hud = TextView(this).apply {
-            textSize = 12f; setTextColor(Accent.ACID); typeface = rajdhani; letterSpacing = 0.14f
-            setShadowLayer(px(8).toFloat(), 0f, 0f, 0xCC000000.toInt()); text = "LINKING…"
+            textSize = 11f; setTextColor(0xFFB7B4AE.toInt()); typeface = rajdhani; letterSpacing = 0.08f
+            text = ""
         }
         overlay.addView(hud, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
-            rightMargin = px(40); topMargin = px(66)
+            rightMargin = px(32); topMargin = px(68)
         })
 
         titles.addView(TextView(this).apply {
@@ -353,14 +361,8 @@ class MoviePlayerActivity : Activity() {
         })
 
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        sourcesButton = button("Servers") { showServersPanel() }.also(row::addView)
-        row.addView(button("Stream Settings") { showStreamSettings() })
-        if (directSources.isEmpty()) {
-            row.addView(button("VidEmbed / OG") { desiredPlay = true; pinnedOg = true; begin(FrostProvider.OG, fresh = true) })
-            row.addView(button("TG Server") { desiredPlay = true; pinnedOg = false; begin(FrostProvider.FROST, fresh = true) })
-        }
+        sourcesButton = button("Server") { showServersPanel() }.also(row::addView)
         row.addView(button("Audio") { showQuickAudioMenu() })
-        row.addView(button("Audio & Subtitles") { showTracks() })
         lateinit var aspectBtn: TextView
         aspectBtn = button(vodAspectLabel()) {
             cycleVodAspect()
@@ -373,13 +375,51 @@ class MoviePlayerActivity : Activity() {
             updateTitle()
         }.also(row::addView)
         row.addView(button("Retry") { desiredPlay = true; begin(provider, fresh = true) })
-        row.addView(button("Playback details") { showDetails() })
         val scroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false; clipToPadding = false; addView(row)
         }
         overlay.addView(scroll, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
             leftMargin = px(36); rightMargin = px(36); bottomMargin = px(104)
         })
+
+        // VidRift white rounded "Skip intro" pill above bottom-right of scrub bar.
+        val skipIntroBtn = TextView(this).apply {
+            text = "Skip intro"
+            textSize = 13f
+            setTextColor(0xFF0C0C0E.toInt())
+            typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
+            setPadding(px(18), px(9), px(18), px(9))
+            background = GradientDrawable().apply {
+                setColor(0xFFF4F3EF.toInt())
+                cornerRadius = 10f * dp
+            }
+            visibility = View.GONE
+            isFocusable = true; isClickable = true
+        }
+        overlay.addView(skipIntroBtn, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply {
+            rightMargin = px(28); bottomMargin = px(152)
+        })
+        io.submit {
+            val intro = VidRiftClient.fetchSkipIntro(title.id, title.isSeries, title.season, title.episode)
+            if (intro != null) {
+                ui.post {
+                    if (isDestroyed) return@post
+                    skipIntroBtn.setOnClickListener {
+                        player?.seekTo(intro.second)
+                        skipIntroBtn.visibility = View.GONE
+                    }
+                    val pollSkip = object : Runnable {
+                        override fun run() {
+                            if (isDestroyed) return
+                            val pos = player?.currentPosition ?: -1L
+                            skipIntroBtn.visibility = if (pos in intro.first..intro.second) View.VISIBLE else View.GONE
+                            ui.postDelayed(this, 1000L)
+                        }
+                    }
+                    ui.post(pollSkip)
+                }
+            }
+        }
         root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
         spinner = ProgressBar(this).apply {
             indeterminateTintList = android.content.res.ColorStateList.valueOf(if (title.isSeries) Accent.BRAND_LIGHT else Accent.BRAND)
@@ -1560,6 +1600,20 @@ class MoviePlayerActivity : Activity() {
                     .setAllowAdaptiveSelections(type == C.TRACK_TYPE_VIDEO).setShowDisableOption(type == C.TRACK_TYPE_TEXT).build())
             }.setNegativeButton("Close", null).create())
     }
+    private fun startDownloadCurrent() {
+        val src = currentSource ?: (ogCache + sources).firstOrNull()
+        if (src == null) {
+            Toast.makeText(this, "Wait for stream to load before downloading.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val entry = VodDownloads.enqueue(this, titleName.ifBlank { "Video" }, title, "", src)
+        if (entry != null) {
+            Toast.makeText(this, "Downloading ${entry.name} (check Downloads section)", Toast.LENGTH_LONG).show()
+        } else {
+            Toast.makeText(this, "Download manager unavailable on this device.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun showDetails() {
         val text = TextView(this).apply {
             setTextColor(Color.WHITE); textSize = 13f; typeface = Typeface.MONOSPACE

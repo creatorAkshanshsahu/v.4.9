@@ -1550,9 +1550,55 @@ class MainActivity : AppCompatActivity() {
             Tile.Action("JioTV Playlist\nNative ClearKey", active = tab == 2) { switchTab(2) },
             Tile.Action("TATA Playlist\nTATA Play channels", active = tab == 5) { switchTab(5) },
             Tile.Action("TG TV Playlist\nM3U direct streams", active = tab == 7) { switchTab(7) },
-            Tile.Action("24/7 Channels\nAlways-on shelf", active = tab == 1) { switchTab(1) }
+            Tile.Action("24/7 Channels\nAlways-on shelf", active = tab == 1) { switchTab(1) },
+            Tile.Action("Downloads\nOffline movies & series") { showDownloadsDialog() }
         )
     )
+
+    private fun showDownloadsDialog() {
+        val entries = VodDownloads.list(this)
+        if (entries.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("Downloads")
+                .setMessage("No downloaded movies or episodes yet. Open any movie or episode and tap Download in the player.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+        val labels = entries.map { e ->
+            val tag = if (e.isSeries) "S${e.season}E${e.episode}" else "Movie"
+            val state = if (e.isReady()) "Ready" else "Downloading…"
+            "${e.name} ($tag · ${e.quality.ifBlank { "Auto" }}) — $state"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Downloads (${entries.size})")
+            .setItems(labels) { _, which ->
+                val entry = entries[which]
+                if (!entry.isReady()) {
+                    Toast.makeText(this, "Download still in progress…", Toast.LENGTH_SHORT).show()
+                } else {
+                    val m = Movies.Title(
+                        imdb = "dl:${entry.id}", tmdb = entry.tmdb, type = entry.type,
+                        name = entry.name, poster = entry.poster, background = entry.poster,
+                        logo = "", year = "Downloaded", rating = entry.quality,
+                        genres = listOf(entry.server.ifBlank { "Offline" }), description = entry.filePath
+                    )
+                    MoviePlayerActivity.open(
+                        this, m, season = entry.season, episode = entry.episode,
+                        episodes = emptyList(), provider = FrostProvider.OG.id,
+                        directUrls = listOf(android.net.Uri.fromFile(entry.file()).toString()),
+                        directLabels = listOf("Downloaded · ${entry.quality.ifBlank { "Offline" }}")
+                    )
+                }
+            }
+            .setNeutralButton("Clear All") { _, _ ->
+                entries.forEach { VodDownloads.remove(this, it.id) }
+                Toast.makeText(this, "Downloads cleared", Toast.LENGTH_SHORT).show()
+                if (vodTab) refreshRows()
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
 
     /** The site's second list, on its own tab: the site's order, then one row per category it declares. */
     private fun tataRows(list: List<Channel>): List<Row> = buildList {
@@ -3074,6 +3120,28 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun downloadsRow(): List<Row> {
+        val entries = VodDownloads.list(this)
+        if (entries.isEmpty()) return emptyList()
+        val tiles = entries.map { e ->
+            val title = Movies.Title(
+                imdb = "dl:${e.id}",
+                tmdb = e.tmdb,
+                type = e.type,
+                name = if (e.isSeries) "${e.name} · S${e.season}E${e.episode}" else e.name,
+                poster = e.poster,
+                background = e.poster,
+                logo = "",
+                year = if (e.isReady()) "Downloaded" else "Downloading…",
+                rating = e.quality,
+                genres = listOf(e.server.ifBlank { "Offline" }),
+                description = e.filePath
+            )
+            Tile.Mv(title)
+        }
+        return listOf(Row("Downloads", tiles))
+    }
+
     private fun continueRow(): List<Row> {
         val recent = Movies.recent(prefs)
         val l = when (tab) {
@@ -3081,7 +3149,7 @@ class MainActivity : AppCompatActivity() {
             4 -> recent.filter { it.type == "series" }
             else -> recent.filter { it.type == "movie" }
         }.map { Tile.Mv(it) }
-        return if (l.isEmpty()) emptyList() else listOf(Row(CONTINUE, l))
+        return downloadsRow() + if (l.isEmpty()) emptyList() else listOf(Row(CONTINUE, l))
     }
     /**
      * Loads the shelves of one VOD tab (2 = Movies, 3 = Series) in parallel and shows each one the moment it (and those above it) are ready.
@@ -3610,11 +3678,17 @@ class MainActivity : AppCompatActivity() {
                     m.imdb.startsWith("xtream_vod:") -> playXtreamVod(m)
                     m.imdb.startsWith("xtream_series:") -> openXtreamSeriesEpisodes(m)
                     else -> {
-                        val preferred = if (tab == 8) FrostProvider.OG.id else null
-                        // Play means play: a film starts on the first press, a series opens its episodes.
-                        if (!m.isSeries && m.tmdb > 0) {
+                        val preferred = if (tab == 8) FrostProvider.OG.id else FrostProvider.OG.id
+                        // First-click play for both movies and series (S1E1 for series if no prior progress).
+                        if (m.tmdb > 0) {
                             Movies.saveTitle(prefs, m)
-                            MoviePlayerActivity.open(this@MainActivity, m, 0, 0, emptyList(), provider = preferred)
+                            MoviePlayerActivity.open(
+                                this@MainActivity, m,
+                                season = if (m.isSeries) 1 else 0,
+                                episode = if (m.isSeries) 1 else 0,
+                                episodes = emptyList(),
+                                provider = preferred
+                            )
                         } else DetailActivity.open(this@MainActivity, m, provider = preferred)
                     }
                 }
@@ -7118,13 +7192,47 @@ class MainActivity : AppCompatActivity() {
                     v.setOnClickListener {
                         stopPreview()
                         when {
+                            t.m.imdb.startsWith("dl:") -> {
+                                val dlId = t.m.imdb.removePrefix("dl:")
+                                val entry = VodDownloads.list(this@MainActivity).firstOrNull { it.id == dlId }
+                                if (entry != null && entry.isReady()) {
+                                    MoviePlayerActivity.open(
+                                        this@MainActivity, t.m,
+                                        season = entry.season, episode = entry.episode,
+                                        episodes = emptyList(),
+                                        provider = FrostProvider.OG.id,
+                                        directUrls = listOf(android.net.Uri.fromFile(entry.file()).toString()),
+                                        directLabels = listOf("Downloaded · ${entry.quality.ifBlank { "Offline" }}")
+                                    )
+                                } else {
+                                    Toast.makeText(this@MainActivity, "Download still in progress…", Toast.LENGTH_SHORT).show()
+                                }
+                            }
                             t.m.imdb.startsWith("xtream_vod:") -> playXtreamVod(t.m)
                             t.m.imdb.startsWith("xtream_series:") -> openXtreamSeriesEpisodes(t.m)
+                            t.m.tmdb > 0 -> {
+                                val preferred = FrostProvider.OG.id
+                                Movies.saveTitle(prefs, t.m)
+                                MoviePlayerActivity.open(
+                                    this@MainActivity, t.m,
+                                    season = if (t.m.isSeries) 1 else 0,
+                                    episode = if (t.m.isSeries) 1 else 0,
+                                    episodes = emptyList(),
+                                    provider = preferred
+                                )
+                            }
                             else -> {
                                 val preferred = if (tab == 8 || (searchShown && searchScope == SearchScope.OG)) FrostProvider.OG.id else null
                                 DetailActivity.open(this@MainActivity, t.m, provider = preferred)
                             }
                         }
+                    }
+                    v.setOnLongClickListener {
+                        if (!t.m.imdb.startsWith("dl:") && !t.m.imdb.startsWith("xtream_")) {
+                            val preferred = if (tab == 8 || (searchShown && searchScope == SearchScope.OG)) FrostProvider.OG.id else null
+                            DetailActivity.open(this@MainActivity, t.m, provider = preferred)
+                            true
+                        } else false
                     }
                 }
                 is Tile.Action -> {

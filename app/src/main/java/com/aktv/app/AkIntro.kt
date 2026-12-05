@@ -102,11 +102,11 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
     private var soundLoaded = false
 
     private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 4400L
+        duration = 1400L
         interpolator = LinearInterpolator()
         addUpdateListener {
             progress = it.animatedValue as Float
-            if (it.currentPlayTime >= 3600L) reveal()
+            if (it.currentPlayTime >= 1000L) reveal()
             invalidate()
         }
         addListener(object : AnimatorListenerAdapter() {

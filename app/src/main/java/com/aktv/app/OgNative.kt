@@ -96,9 +96,12 @@ internal object OgNative {
         cached(title).takeIf { !fresh && it.isNotEmpty() }?.let { return it }
         val found = LinkedHashSet<FrostSource>()
         val notes = mutableListOf<String>()
-        // Run VidEmbed (#1 priority: Citadel + Toulouse Hindi/Multi-Audio, Velvet, Knight), VidLink, and Elfura
-        // in parallel so VidEmbed starts fast and dead Elfura hosts never stall playback.
-        val pool = Executors.newFixedThreadPool(3) { r -> Thread(r, "aktv-og-resolve").apply { isDaemon = true } }
+        // Run VidRift (#1 main source: Orion, Lyra, Titan, Vela, Atlas, Vexon, BigBang, Evion),
+        // plus VidEmbed, VidLink, and Elfura in parallel so playback starts fast with full fallback.
+        val pool = Executors.newFixedThreadPool(4) { r -> Thread(r, "aktv-og-resolve").apply { isDaemon = true } }
+        val vidriftTask = pool.submit(Callable {
+            runCatching { VidRiftClient.resolve(title) }.getOrDefault(emptyList())
+        })
         val vidembedTask = pool.submit(Callable {
             runCatching { VidEmbedClient.resolve(title) }.getOrDefault(emptyList())
         })
@@ -115,14 +118,16 @@ internal object OgNative {
             val rem = (deadlineNs - System.nanoTime()).coerceAtLeast(100_000_000L)
             return try { f.get(rem, TimeUnit.NANOSECONDS) } catch (_: Exception) { f.cancel(true); fallback }
         }
+        val vidrift = awaitBounded(vidriftTask, emptyList())
         val vidembed = awaitBounded(vidembedTask, emptyList())
         val vidlink = awaitBounded(vidlinkTask, emptyList())
         val elfura = awaitBounded(elfuraTask, emptyList())
         pool.shutdownNow()
+        notes += "VidRift (${VidRiftClient.SITE}): " + if (vidrift.isEmpty()) "no source" else "${vidrift.size} source(s)"
         notes += "VidEmbed (${VidEmbedClient.SITE}): " + if (vidembed.isEmpty()) "no source" else "${vidembed.size} source(s)"
         notes += "Vidlink (${VidLinkClient.SITE}): " + if (vidlink.isEmpty()) "no source" else "${vidlink.size} source(s)"
         notes += "Elfura ($ELFURA): " + if (elfura.isEmpty()) "no source" else "${elfura.size} source(s)"
-        val ogDirect = (vidembed + vidlink + elfura).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
+        val ogDirect = (vidrift + vidembed + vidlink + elfura).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
         if (ogDirect.isNotEmpty()) {
             report = notes.joinToString("\n")
             outcome = notes.joinToString(" · ").take(320)
