@@ -612,7 +612,7 @@ class MainActivity : AppCompatActivity() {
         }
         val heroClip = object : android.view.ViewOutlineProvider() {
             override fun getOutline(view: View, outline: android.graphics.Outline) {
-                outline.setRoundRect(0, 0, view.width, view.height, 22f * dp)
+                outline.setRoundRect(0, 0, view.width, view.height, 20f * dp)
             }
         }
         findViewById<View>(R.id.heroMedia)?.apply {
@@ -1096,18 +1096,18 @@ class MainActivity : AppCompatActivity() {
             }
         } else when {
             focused -> {
-                // Lumeo Obsidian + Electric Lime focus pill: crisp lime gradient with dark ink, zero sharp box.
+                // Luma TV focus pill: frost-white #EEF7FB with deep ink text.
                 bg.colors = null
-                bg.orientation = GradientDrawable.Orientation.LEFT_RIGHT
-                bg.colors = Accent.aurora()
-                bg.setStroke((1.5f * dp).toInt().coerceAtLeast(1), Ui.alpha(white, 0.90f))
+                bg.setColor(0xFFEEF7FB.toInt())
+                bg.setStroke((1.5f * dp).toInt().coerceAtLeast(1), Ui.alpha(Accent.BRAND, 0.90f))
                 tv.setTextColor(FlixColors.INK)
             }
             active -> {
+                // Luma TV active nav glass pill: soft ice-blue tint + hairline border.
                 bg.colors = null
-                bg.setColor(Ui.alpha(Accent.BRAND, 0.18f))
-                bg.setStroke((1 * dp).toInt().coerceAtLeast(1), Ui.alpha(Accent.BRAND, 0.55f))
-                tv.setTextColor(Accent.BRAND)
+                bg.setColor(Ui.alpha(Accent.VIOLET, 0.22f))
+                bg.setStroke((1 * dp).toInt().coerceAtLeast(1), Ui.alpha(Accent.BRAND, 0.35f))
+                tv.setTextColor(0xFFEFF9FF.toInt())
             }
             else -> {
                 bg.colors = null
@@ -3537,12 +3537,12 @@ class MainActivity : AppCompatActivity() {
                 defaultFocusHighlightEnabled = false
                 tag = "flix:${chip.id}"
                 setTextColor(if (sel) FlixColors.INK else FlixColors.PAPER)
-                // Flix.id pill chips: true rounded capsules (no chamfered corners).
-                val restPill = Ui.pill(dp, FlixColors.PILL_HI, 999f).apply {
-                    setStroke((1 * dp).toInt().coerceAtLeast(1), Ui.alpha(Color.WHITE, 0.16f))
+                // Luma TV genre pill chips: frost-white #E6F2F8 when selected, subtle glass at rest.
+                val restPill = Ui.pill(dp, FlixColors.CHIP, 999f).apply {
+                    setStroke((1 * dp).toInt().coerceAtLeast(1), Ui.alpha(Color.WHITE, 0.12f))
                 }
-                val activePill = Ui.pill(dp, Accent.BRAND, 999f).apply {
-                    setStroke((1.5f * dp).toInt().coerceAtLeast(1), Ui.alpha(Color.WHITE, 0.7f))
+                val activePill = Ui.pill(dp, FlixColors.CHIP_SELECTED, 999f).apply {
+                    setStroke((1 * dp).toInt().coerceAtLeast(1), FlixColors.CHIP_SELECTED)
                 }
                 background = if (sel) activePill else restPill
                 setPadding((18 * dp).toInt(), (9 * dp).toInt(), (18 * dp).toInt(), (9 * dp).toInt())

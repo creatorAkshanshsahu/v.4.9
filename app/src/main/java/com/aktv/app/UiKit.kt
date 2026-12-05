@@ -66,56 +66,56 @@ internal object ImmersiveUi {
  * and electric cyan accent/focus/live (`#00ECF7`), with a magenta-to-cyan wordmark gradient.
  */
 object Accent {
-    val ABYSS = 0xFF050709.toInt()
-    val NIGHT = 0xFF030406.toInt()
-    val SURFACE = 0xFF0C1016.toInt()
-    val SURFACE_HI = 0xFF141B24.toInt()
-    /** Primary Electric Lime: active pills, Play CTA, seek thumb. */
-    val BRAND = 0xFF7CFF50.toInt()
-    /** Soft Lime Glow: eyebrows, focus rings, LIVE, profile. */
-    val BRAND_LIGHT = 0xFFA6FF85.toInt()
-    val BRAND_DEEP = 0xFF22C55E.toInt()
+    val ABYSS = 0xFF07090C.toInt()
+    val NIGHT = 0xFF050709.toInt()
+    val SURFACE = 0xFF10151A.toInt()
+    val SURFACE_HI = 0xFF182028.toInt()
+    /** Primary Ice-Blue Frost: active pills, focus rings, seek thumb. */
+    val BRAND = 0xFFB8E5FF.toInt()
+    /** Soft Ice Mist: highlights, LIVE, profile. */
+    val BRAND_LIGHT = 0xFFD5EEFC.toInt()
+    val BRAND_DEEP = 0xFF7DB8D9.toInt()
     val CRIMSON = BRAND
     val CRIMSON_BRIGHT = BRAND_LIGHT
     val CRIMSON_DEEP = BRAND_DEEP
-    val WINE = 0xFF0D1F12.toInt()
+    val WINE = 0xFF15222E.toInt()
     /** Specular highlight in gloss gradients. */
     val GLOSS_HI = 0xFFFFFFFF.toInt()
     val SIGNAL = BRAND
     val ION = BRAND_LIGHT
-    val INDIGO = 0xFF64748B.toInt()
-    val DEEP = 0xFF0B1218.toInt()
+    val INDIGO = 0xFF7F8A95.toInt()
+    val DEEP = 0xFF0C1218.toInt()
     val LIVE = BRAND
-    /** True live red: channel-tile dots and the channel hero's pulse. */
-    val LIVE_DOT = 0xFFFF3B30.toInt()
+    /** True live coral red: channel-tile dots and the channel hero's pulse. */
+    val LIVE_DOT = 0xFFF35C62.toInt()
     val GOLD = 0xFFFBBF24.toInt()
-    val TEXT = 0xFFF4F7FA.toInt()
-    val DIM = 0xFF94A3B8.toInt()
-    val FAINT = 0xFF64748B.toInt()
+    val TEXT = 0xFFF4F6F8.toInt()
+    val DIM = 0xFF909BA4.toInt()
+    val FAINT = 0xFF6F7A83.toInt()
 
-    /** Signal lime highlight. */
-    val ACID = 0xFF7CFF50.toInt()
-    /** Emerald mid-stop for Aurora Glass gradients. */
-    val VIOLET = 0xFF22C55E.toInt()
-    /** Deep forest-obsidian glow for Aurora background. */
-    val INDIGO_GLOW = 0xFF0E2F1A.toInt()
+    /** Frost CTA highlight. */
+    val ACID = 0xFFEEF7FB.toInt()
+    /** Sky-blue mid-stop for Aurora Glass gradients. */
+    val VIOLET = 0xFF9DD1F0.toInt()
+    /** Deep slate-blue bloom for Aurora background. */
+    val INDIGO_GLOW = 0xFF253341.toInt()
     /** Status colours for the channel scan badge, tuned for glass. */
-    val OK = 0xFF22C55E.toInt()
+    val OK = 0xFF8ED5AB.toInt()
     val WARN = 0xFFF59E0B.toInt()
-    val BAD = 0xFFEF4444.toInt()
+    val BAD = 0xFFF35C62.toInt()
 
-    /** Aurora Glass gradient in Electric Lime -> Emerald -> Soft Lime. */
+    /** Luma Glass gradient in Ice-Blue -> Sky -> Frost Mist. */
     fun aurora(): IntArray = intArrayOf(BRAND, VIOLET, BRAND_LIGHT)
 
-    /** Gloss stops: soft lime highlight -> electric lime body -> deep emerald edge. */
+    /** Gloss stops: frost highlight -> ice blue -> deep sky edge. */
     fun glossStops(): IntArray = intArrayOf(BRAND_LIGHT, BRAND, BRAND_DEEP)
 
-    /** Wordmark stops, left to right: Electric Lime -> White. */
+    /** Wordmark stops, left to right: Ice Blue -> White. */
     val WORDMARK_STOPS = intArrayOf(BRAND, 0xFFFFFFFF.toInt())
 
-    /** Signal arc: 105..195 degrees (electric lime -> emerald -> cool teal). */
-    const val ARC_START = 105f
-    const val ARC_SPAN = 90f
+    /** Luma cool ice-blue arc: 185..230 degrees. */
+    const val ARC_START = 185f
+    const val ARC_SPAN = 45f
 
     /**
      * Makes any logo colour usable as a cyber card tint. Sampled hues are folded onto the

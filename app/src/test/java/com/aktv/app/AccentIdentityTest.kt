@@ -7,7 +7,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** The Lumeo-inspired Obsidian + Electric Lime identity stays inside the lime-to-teal signal spectrum. */
+/** Luma TV Obsidian + Ice-Blue Frost Glass identity stays inside the cool ice-blue spectrum. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class AccentIdentityTest {
@@ -17,29 +17,29 @@ class AccentIdentityTest {
     private fun saturation(color: Int): Float = hsl(color)[1]
     private fun lightness(color: Int): Float = hsl(color)[2]
 
-    private val arcStart = 95f
-    private val arcEnd = 205f
+    private val arcStart = 180f
+    private val arcEnd = 235f
 
-    /** Signal lime-to-teal band: 95..205 degrees. */
+    /** Cool ice-blue band: 180..235 degrees. */
     private fun isBrandFamily(color: Int): Boolean {
         val h = hue(color)
         return h in arcStart..arcEnd
     }
 
-    @Test fun `the brand primary is saturated electric lime and the accent is soft lime`() {
+    @Test fun `the brand primary is ice-blue frost and the accent is soft sky mist`() {
         assertTrue(isBrandFamily(Accent.BRAND))
         assertTrue(isBrandFamily(Accent.BRAND_LIGHT))
         assertTrue(isBrandFamily(Accent.BRAND_DEEP))
-        assertTrue(saturation(Accent.BRAND) > 0.7f)
-        assertTrue(saturation(Accent.BRAND_LIGHT) > 0.7f)
+        assertTrue(saturation(Accent.BRAND) > 0.5f)
+        assertTrue(saturation(Accent.BRAND_LIGHT) > 0.5f)
     }
 
-    @Test fun `LIVE and SIGNAL use the electric lime accent so badges pop on obsidian glass`() {
+    @Test fun `LIVE and SIGNAL use the ice-blue accent so badges pop on obsidian glass`() {
         assertTrue(isBrandFamily(Accent.LIVE))
         assertEquals(Accent.SIGNAL, Accent.LIVE)
     }
 
-    @Test fun `channel tints sampled from any hue stay in the lime-to-teal family`() {
+    @Test fun `channel tints sampled from any hue stay in the ice-blue family`() {
         val samples = listOf(0xFFFF0000.toInt(), 0xFF00FF00.toInt(), 0xFF0000FF.toInt(),
             0xFF00FFFF.toInt(), 0xFFE7B969.toInt(), 0xFF8178F5.toInt())
         for (sample in samples) {
@@ -49,7 +49,7 @@ class AccentIdentityTest {
         }
     }
 
-    @Test fun `the hue projection covers the whole wheel without leaving the signal arc`() {
+    @Test fun `the hue projection covers the whole wheel without leaving the ice-blue arc`() {
         for (degree in 0 until 360) {
             val projected = Accent.projectHue(degree.toFloat())
             assertTrue("hue $degree projected to $projected",
@@ -57,16 +57,16 @@ class AccentIdentityTest {
         }
     }
 
-    @Test fun `greyscale logos and missing logos fall back to the brand electric lime`() {
+    @Test fun `greyscale logos and missing logos fall back to the brand ice blue`() {
         assertEquals(Accent.BRAND, Accent.normalize(null))
         assertTrue(isBrandFamily(Accent.normalize(0xFF808080.toInt())))
     }
 
-    @Test fun `nameless-channel tints are stable and inside the signal band`() {
+    @Test fun `nameless-channel tints are stable and inside the ice-blue band`() {
         val first = Accent.fromName("Sony YAY")
         assertEquals("the same name must always get the same tint", first, Accent.fromName("Sony YAY"))
         for (name in listOf("Sony YAY", "Star Sports", "Zee Cinema", "DD News", "MTV", "Cartoon Network")) {
-            assertTrue("$name tinted outside the signal family", isBrandFamily(Accent.fromName(name)))
+            assertTrue("$name tinted outside the ice-blue family", isBrandFamily(Accent.fromName(name)))
         }
     }
 
@@ -76,10 +76,10 @@ class AccentIdentityTest {
         }
     }
 
-    @Test fun `the wordmark runs electric lime into white on obsidian abyss`() {
-        assertArrayEquals(intArrayOf(0xFF7CFF50.toInt(), 0xFFFFFFFF.toInt()), Accent.WORDMARK_STOPS)
-        assertEquals(0xFF7CFF50.toInt(), Accent.BRAND)
-        assertEquals(0xFF7CFF50.toInt(), Accent.LIVE)
-        assertEquals(0xFF050709.toInt(), Accent.ABYSS)
+    @Test fun `the wordmark runs ice blue into white on obsidian abyss`() {
+        assertArrayEquals(intArrayOf(0xFFB8E5FF.toInt(), 0xFFFFFFFF.toInt()), Accent.WORDMARK_STOPS)
+        assertEquals(0xFFB8E5FF.toInt(), Accent.BRAND)
+        assertEquals(0xFFB8E5FF.toInt(), Accent.LIVE)
+        assertEquals(0xFF07090C.toInt(), Accent.ABYSS)
     }
 }

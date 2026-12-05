@@ -16,12 +16,12 @@ import android.widget.FrameLayout
  * surfaces get a real background blur; below that the translucency alone carries the look.
  */
 internal object Glass {
-    const val BG0 = "#050709"
-    const val BG1 = "#0B1214"
-    const val TEXT = "#F4F7FA"
-    const val SUB = "#94A3B8"
-    const val ACCENT = "#7CFF50"
-    const val VIOLET = "#22C55E"
+    const val BG0 = "#07090C"
+    const val BG1 = "#111922"
+    const val TEXT = "#F4F6F8"
+    const val SUB = "#909BA4"
+    const val ACCENT = "#B8E5FF"
+    const val VIOLET = "#7DB8D9"
 
     var density = 2f
 

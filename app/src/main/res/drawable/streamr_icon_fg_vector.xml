@@ -1,50 +1,32 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Deep obsidian rounded tile -->
+    <!-- Luma TV Obsidian rounded tile -->
     <path
         android:pathData="M24,18 L84,18 A6,6 0 0,1 90,24 L90,84 A6,6 0 0,1 84,90 L24,90 A6,6 0 0,1 18,84 L18,24 A6,6 0 0,1 24,18 Z"
-        android:fillColor="#050709" />
-    <!-- Subtle electric-lime outer rim -->
+        android:fillColor="#07090C" />
+    <!-- Subtle ice-blue outer rim -->
     <path
         android:pathData="M24,18 L84,18 A6,6 0 0,1 90,24 L90,84 A6,6 0 0,1 84,90 L24,90 A6,6 0 0,1 18,84 L18,24 A6,6 0 0,1 24,18 Z"
-        android:strokeWidth="1.6"
-        android:strokeColor="#4D7CFF50"
+        android:strokeWidth="1.5"
+        android:strokeColor="#33B8E5FF"
         android:fillColor="#00000000" />
-    <!-- Lumeo-inspired geometric notched signal-core emblem -->
-    <path android:pathData="M31,32 L43,32 L52,43 L52,65 L43,76 L31,76 L41,61 L31,54 L41,47 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="linear"
-                android:startX="31"
-                android:startY="32"
-                android:endX="52"
-                android:endY="76">
-                <item android:offset="0.0" android:color="#FFB8FF9E" />
-                <item android:offset="0.5" android:color="#FF7CFF50" />
-                <item android:offset="1.0" android:color="#FF22C55E" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path android:pathData="M77,32 L65,32 L56,43 L56,65 L65,76 L77,76 L67,61 L77,54 L67,47 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="linear"
-                android:startX="56"
-                android:startY="32"
-                android:endX="77"
-                android:endY="76">
-                <item android:offset="0.0" android:color="#FF7CFF50" />
-                <item android:offset="0.65" android:color="#FF4ADE80" />
-                <item android:offset="1.0" android:color="#FF16A34A" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <!-- Central signal diamond spark -->
+    <!-- Luma orbital outer ring -->
     <path
-        android:pathData="M54,48 L58,54 L54,60 L50,54 Z"
-        android:fillColor="#FFFFFFFF" />
+        android:pathData="M54,32 A22,22 0 1,1 53.99,32 Z"
+        android:strokeWidth="3.2"
+        android:strokeColor="#DCEFFF"
+        android:fillColor="#00000000" />
+    <!-- Luma inner ring -->
+    <path
+        android:pathData="M54,41 A13,13 0 1,1 53.99,41 Z"
+        android:strokeWidth="1.6"
+        android:strokeColor="#73FFFFFF"
+        android:fillColor="#00000000" />
+    <!-- Luma orbital glow dot -->
+    <path
+        android:pathData="M71,33 A6,6 0 1,1 70.99,33 Z"
+        android:fillColor="#BDE2FB" />
 </vector>

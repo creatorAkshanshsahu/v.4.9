@@ -262,19 +262,19 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
         val a = 1f - exit
         val alpha = (255 * a).toInt()
         val t = progress * 4.4f
-        ink.color = Color.argb(alpha, 5, 7, 9)
+        ink.color = Color.argb(alpha, 7, 9, 12)
         canvas.drawRect(0f, 0f, w, h, ink)
 
-        // Horizon bloom and Lumeo electric-lime grid rolling toward the viewer.
+        // Horizon bloom and Luma TV ice-blue grid rolling toward the viewer.
         val horizon = h * 0.66f
         val grid = window(0.06f, 0.30f)
         glowPaint.shader = RadialGradient(w / 2f, horizon, maxOf(w, h) * 0.55f,
-            intArrayOf(Color.argb((alpha * 0.42f * grid).toInt(), 124, 255, 80), Color.argb((alpha * 0.16f * grid).toInt(), 34, 197, 94), Color.TRANSPARENT),
+            intArrayOf(Color.argb((alpha * 0.36f * grid).toInt(), 184, 229, 255), Color.argb((alpha * 0.16f * grid).toInt(), 125, 184, 217), Color.TRANSPARENT),
             floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
         canvas.drawRect(0f, 0f, w, h, glowPaint)
         gridPaint.strokeWidth = maxOf(1f, 1.2f * dp)
         val cx = w / 2f
-        gridPaint.color = Color.argb((alpha * 0.38f * grid).toInt(), 124, 255, 80)
+        gridPaint.color = Color.argb((alpha * 0.30f * grid).toInt(), 184, 229, 255)
         for (i in -16..16) canvas.drawLine(cx + i * w * 0.012f, horizon, cx + i * w * 0.13f, h, gridPaint)
         val phase = (t * 0.6f) % 1f
         for (k in 0 until 16) {
@@ -282,10 +282,10 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
             val y = horizon + (h - horizon) / z
             if (y > h) continue
             val near = ((y - horizon) / (h - horizon)).coerceIn(0f, 1f)
-            gridPaint.color = Color.argb((alpha * grid * (0.10f + 0.55f * near)).toInt(), 124, 255, 80)
+            gridPaint.color = Color.argb((alpha * grid * (0.08f + 0.45f * near)).toInt(), 184, 229, 255)
             canvas.drawLine(0f, y, w, y, gridPaint)
         }
-        gridPaint.color = Color.argb((alpha * 0.75f * grid).toInt(), 166, 255, 133)
+        gridPaint.color = Color.argb((alpha * 0.65f * grid).toInt(), 213, 238, 252)
         canvas.drawLine(0f, horizon, w, horizon, gridPaint)
 
         // Terminal boot lines, top-left.
@@ -353,7 +353,7 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
 
         // Exit: the picture collapses to a bright scan line, then lets the shelf through.
         if (exit > 0f) {
-            flashPaint.color = Color.argb((255 * (1f - exit) * 0.8f).toInt(), 124, 255, 80)
+            flashPaint.color = Color.argb((255 * (1f - exit) * 0.8f).toInt(), 184, 229, 255)
             val half = (h / 2f) * (1f - exit)
             canvas.drawRect(0f, h / 2f - maxOf(1.5f * dp, half * 0.02f), w, h / 2f + maxOf(1.5f * dp, half * 0.02f), flashPaint)
         }

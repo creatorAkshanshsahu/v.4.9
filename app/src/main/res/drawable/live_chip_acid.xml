@@ -1,5 +1,5 @@
-<!-- Lumeo Electric Lime CTA pill: crisp #7CFF50 pill with dark obsidian ink. -->
+<!-- Luma TV Frost-White Play CTA pill: crisp #EEF7FB pill with dark ink. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="#FF7CFF50"/>
+    <solid android:color="#FFEEF7FB"/>
     <corners android:radius="999dp"/>
 </shape>

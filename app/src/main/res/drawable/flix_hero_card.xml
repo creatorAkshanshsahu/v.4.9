@@ -1,4 +1,4 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item><shape><gradient android:angle="315" android:startColor="#FF0D1814" android:centerColor="#FF0B1117" android:endColor="#FF07090D"/><corners android:radius="22dp"/></shape></item>
-    <item><shape><gradient android:angle="270" android:startColor="#18FFFFFF" android:centerColor="#00FFFFFF" android:endColor="#00FFFFFF" android:centerY="0.4"/><corners android:radius="22dp"/></shape></item>
+    <item><shape><gradient android:angle="315" android:startColor="#FF15202B" android:centerColor="#FF0D1319" android:endColor="#FF07090C"/><corners android:radius="20dp"/></shape></item>
+    <item><shape><gradient android:angle="270" android:startColor="#14FFFFFF" android:centerColor="#00FFFFFF" android:endColor="#00FFFFFF" android:centerY="0.4"/><corners android:radius="20dp"/></shape></item>
 </layer-list>
