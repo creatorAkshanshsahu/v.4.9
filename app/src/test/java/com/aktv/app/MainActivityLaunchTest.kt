@@ -167,8 +167,8 @@ class MainActivityLaunchTest {
             val maxTexts = ArrayList<String>()
             collect(activity.window.decorView, maxTexts)
             assertTrue("maxTV featured playlist shelf must appear: $maxTexts", maxTexts.any { it.contains("maxTV · Featured Playlist") })
-            assertTrue("maxTV Portal Settings tile must show working 00:1A:79:EE:03:9F MAC: $maxTexts",
-                maxTexts.any { it.contains("00:1A:79:EE:03:9F") })
+            assertTrue("maxTV Portal Settings tile must show working 00:1A:79:F5:8F:95 MAC: $maxTexts",
+                maxTexts.any { it.contains("00:1A:79:F5:8F:95") })
             assertTrue("No CrashLog report may be written when clicking maxTV", CrashLog.report(activity) == null)
         } finally {
             controller.pause().stop().destroy()
@@ -196,7 +196,7 @@ class MainActivityLaunchTest {
             measureAndLayout(activity)
             val texts = ArrayList<String>()
             collect(activity.window.decorView, texts)
-            assertTrue("Upgraded maxTV must restore 00:1A:79:EE:03:9F: $texts", texts.any { it.contains("00:1A:79:EE:03:9F") })
+            assertTrue("Upgraded maxTV must restore 00:1A:79:F5:8F:95: $texts", texts.any { it.contains("00:1A:79:F5:8F:95") })
             assertTrue("Broken 00:1A:79:BA:DF:D7 MAC must be purged", !texts.any { it.contains("00:1A:79:BA:DF:D7") })
             assertTrue("Stale portal_endpoint must be cleared", prefs.getString("portal_endpoint", null) == null)
         } finally {

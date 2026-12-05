@@ -37,13 +37,28 @@ object Movies {
      */
     val MOVIE_SHELVES: List<Shelf> = listOf(
         Shelf("Trending movies", "movie", "top", null),
-        Shelf("Top rated movies", "movie", "imdbRating", null)
+        Shelf("New Releases", "movie", "now_playing", null, "&sort_by=release_date.desc&vote_count.gte=15"),
+        Shelf("Top rated movies", "movie", "imdbRating", null),
+        Shelf("Netflix · Movies", "movie", "og_netflix_mv", null, "&with_watch_providers=8&watch_region=US&sort_by=popularity.desc"),
+        Shelf("Prime Video · Movies", "movie", "og_prime_mv", null, "&with_watch_providers=9|119&watch_region=IN&sort_by=popularity.desc"),
+        Shelf("Disney+ Hotstar", "movie", "og_hotstar_mv", null, "&with_watch_providers=2336|122|337&watch_region=IN&sort_by=popularity.desc"),
+        Shelf("Apple TV+ · Movies", "movie", "og_apple_mv", null, "&with_watch_providers=350&watch_region=US&sort_by=popularity.desc"),
+        Shelf("Max · HBO Movies", "movie", "og_max_mv", null, "&with_watch_providers=1899&watch_region=US&sort_by=popularity.desc"),
+        Shelf("Indian Cinema", "movie", "og_regional_hi_mv", null, "&with_original_language=hi&sort_by=popularity.desc&vote_count.gte=5")
     ) + listOf("Action", "Comedy", "Thriller", "Sci-Fi", "Horror", "Romance", "Animation", "Crime", "Drama", "Family", "Fantasy", "Mystery", "Adventure", "Documentary")
         .map { Shelf("$it movies", "movie", "top", it) }
 
     val SERIES_SHELVES: List<Shelf> = listOf(
         Shelf("Trending series", "series", "top", null),
-        Shelf("Top rated series", "series", "imdbRating", null)
+        Shelf("New Episodes & Releases", "series", "on_the_air", null, "&sort_by=first_air_date.desc&vote_count.gte=15"),
+        Shelf("Top rated series", "series", "imdbRating", null),
+        Shelf("Netflix · Series", "series", "og_netflix_tv", null, "&with_watch_providers=8&watch_region=US&sort_by=popularity.desc"),
+        Shelf("Prime Video · Series", "series", "og_prime_tv", null, "&with_watch_providers=9|119&watch_region=IN&sort_by=popularity.desc"),
+        Shelf("Disney+ Hotstar · Series", "series", "og_hotstar_tv", null, "&with_watch_providers=2336|122|337&watch_region=IN&sort_by=popularity.desc"),
+        Shelf("Apple TV+", "series", "og_apple_tv", null, "&with_watch_providers=350&watch_region=US&sort_by=popularity.desc"),
+        Shelf("Max · HBO", "series", "og_max_tv", null, "&with_watch_providers=1899&watch_region=US&sort_by=popularity.desc"),
+        Shelf("Crunchyroll · Anime", "series", "og_crunchyroll_tv", null, "&with_watch_providers=283&watch_region=US&sort_by=popularity.desc"),
+        Shelf("Korean Dramas", "series", "og_regional_ko_tv", null, "&with_original_language=ko&sort_by=popularity.desc&vote_count.gte=10")
     ) + listOf("Action", "Comedy", "Crime", "Drama", "Sci-Fi", "Animation", "Mystery", "Reality-TV")
         .map { Shelf("$it series", "series", "top", it) }
 

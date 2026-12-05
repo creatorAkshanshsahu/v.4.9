@@ -28,10 +28,10 @@ internal data class StalkerAccount(
         }
 
     companion object {
-        const val DEFAULT_PORTAL = "http://new.maxtv.be/stalker_portal/c/"
-        const val DEFAULT_MAC = "00:1A:79:EE:03:9F"
-        const val DEFAULT_SERIAL = "92180365D21FE"
-        const val DEFAULT_DEVICE = "3610DEAFB556781F84CBC8A6AF876A8F20637668862B28DEECFACE00D67A6070"
+        const val DEFAULT_PORTAL = "http://tv.max4k.us/stalker_portal/c/"
+        const val DEFAULT_MAC = "00:1A:79:F5:8F:95"
+        const val DEFAULT_SERIAL = "99EB2A8128098"
+        const val DEFAULT_DEVICE = "01F71B517FE629CE5FB7158273354EDF361793DC5BB6C481C4957C3356040ABA"
         val DEFAULT = StalkerAccount(DEFAULT_PORTAL, DEFAULT_MAC, DEFAULT_SERIAL, DEFAULT_DEVICE)
         /**
          * The viewer's own Fusion subscription, shipped as the default at their explicit request. Stored

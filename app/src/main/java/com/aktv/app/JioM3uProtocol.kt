@@ -277,9 +277,11 @@ internal object JioM3uProtocol {
         if (!raw.startsWith("https://", true)) return null
         return try {
             val uri = URI(raw)
+            val host = uri.host.orEmpty()
             raw.takeIf {
-                uri.scheme.equals("https", true) && uri.userInfo == null && uri.host != null &&
-                    uri.host.equals(HOST, true) && uri.fragment == null
+                uri.scheme.equals("https", true) && uri.userInfo == null && host.isNotBlank() &&
+                    (host.equals(HOST, true) || host.equals("allinone-giotv.pages.dev", true)) &&
+                    uri.fragment == null
             }
         } catch (_: Exception) {
             null

@@ -1188,9 +1188,14 @@ class MainActivity : AppCompatActivity() {
     /** The design file's focus state: 1.06 scale on a 250 ms fast-out-slow-in curve, lifted off the shelf. */
     private val focusInterpolator = android.view.animation.PathInterpolator(0.2f, 0.8f, 0.2f, 1f)
     private fun focusAnim(x: View, f: Boolean, color: Int = Accent.BRAND_LIGHT) {
-        // Aurora Glass: a soft overshoot up with a glow in the item's colour, an easy settle down.
-        // Low-RAM boxes get a smaller lift; with animations off it snaps.
-        Motion.focus(x, f, scale = if (lowEnd) 1.04f else 1.06f, liftDp = if (lowEnd) 8f else 14f, glow = color)
+        val isHero = x.id == R.id.heroMedia || x.id == R.id.heroCard2
+        val targetScale = when {
+            isHero -> 1.015f
+            lowEnd -> 1.03f
+            else -> 1.05f
+        }
+        val lift = if (isHero) 4f else if (lowEnd) 6f else 10f
+        Motion.focus(x, f, scale = targetScale, liftDp = lift, glow = color)
     }
     /**
      * Rows without focus step back so the active row reads first. Only the row's title steps back:
@@ -1230,8 +1235,14 @@ class MainActivity : AppCompatActivity() {
     }
     private fun str(o: JSONObject, k: String) = if (o.isNull(k)) "" else o.optString(k, "")
     private fun initials(n: String): String {
-        val w = n.trim().split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
-        return (if (w.size >= 2) "${w[0].first()}${w[1].first()}" else n.trim().take(2)).uppercase()
+        val cleaned = n.trim()
+            .replace(Regex("""^\s*(?:\[?[A-Za-z]{2,3}\]?\s*[:|\-/]\s*)"""), "")
+            .replace(Regex("""^(?:4K|UHD|FHD|HD|SD|HEVC|VIP|RAW)\b[\s:|/-]*""", RegexOption.IGNORE_CASE), "")
+            .trim()
+            .ifBlank { n.trim() }
+        val w = cleaned.split(WHITESPACE_REGEX).filter { it.isNotEmpty() && !it.matches(Regex("""^(4K|UHD|FHD|HD|SD|HEVC)$""", RegexOption.IGNORE_CASE)) }
+            .ifEmpty { cleaned.split(WHITESPACE_REGEX).filter { it.isNotEmpty() } }
+        return (if (w.size >= 2) "${w[0].first()}${w[1].first()}" else cleaned.take(2)).uppercase()
     }
     private fun resolveChannelLogo(ch: Channel): String =
         ch.logo.ifBlank { ExternalEpg.logoFor(ch.id, ch.name) }
@@ -3226,17 +3237,17 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
-    /** Builds rows for the first [upTo] shelves, giving each title to its first matching shelf and skipping only fully deduplicated rows. */
+    /** Builds rows for the first [upTo] shelves, keeping each genre/platform shelf full while deduping within each shelf. */
     private fun dedupeShelves(shelves: List<Movies.Shelf>, res: Array<List<Movies.Title>?>, upTo: Int, old: List<Row>): List<Row> {
-        val seen = HashSet<String>(); val out = ArrayList<Row>()
+        val out = ArrayList<Row>()
         val byTitle = old.associateBy { it.title }
         for (i in 0 until upTo) {
             val l = res[i] ?: continue
-            val keep = l.filter { seen.add(it.imdb) }.take(50)
+            val keep = l.distinctBy { it.imdb }.take(40)
             if (keep.isEmpty()) continue
             val tiles = keep.map { Tile.Mv(it) }
             val title = shelves[i].title
-            out.add(byTitle[title]?.takeIf { it.tiles == tiles } ?: Row(title, tiles))   // same Row object when nothing changed
+            out.add(byTitle[title]?.takeIf { it.tiles == tiles } ?: Row(title, tiles))
         }
         return out
     }
@@ -6754,8 +6765,6 @@ class MainActivity : AppCompatActivity() {
     private val previewRunnable = Runnable { startPreview() }
     private fun schedulePreview(c: Channel?) {
         stopPreview()
-        // no live preview on the movie tabs, while the hero is folded away, or by default on weak boxes (it runs a second decoder)
-        if (c != null && !safeMode && channelsTab && !heroCollapsed && layer.visibility != View.VISIBLE && prefs.getBoolean("previews", !lowEnd && !television)) ui.postDelayed(previewRunnable, 1200)
     }
     private fun stopPreview() {
         ui.removeCallbacks(previewRunnable); previewToken++; previewJob?.cancel(true)
@@ -6992,16 +7001,19 @@ class MainActivity : AppCompatActivity() {
                     val nowCaption = chh.caption
                     nowCaption.tag = t.c.key
                     nowCaption.text = when {
-                        t.c.xtream -> "StarShare · ${t.c.category}"
-                        t.c.portal -> "${portalName(t.c.portalId)} · ${t.c.category}"
                         t.c.v2 -> "Always-on · no schedule feed"
-                        else -> Epg.captionFor(Epg.cached(t.c.id)?.now) ?: "Programme guide on focus"
+                        else -> Epg.captionFor(Epg.cached(t.c.id)?.now)
+                            ?: if (t.c.xtream) "StarShare · ${t.c.category}"
+                            else if (t.c.portal) "${portalName(t.c.portalId)} · ${t.c.category}"
+                            else "Programme guide on focus"
                     }
                     val watchers = captionLive.getOrPut(t.c.key) { mutableListOf() }
                     watchers.removeAll { it.get() == null || it.get() == nowCaption }
                     watchers.add(WeakReference(nowCaption))
                     val logo = chh.logo; val mono = chh.mono
-                    if (t.c.logo.isBlank()) {
+                    val fallbackLogo = ExternalEpg.logoFor(t.c.id, t.c.name)
+                    val tileLogo = t.c.logo.trim().ifBlank { fallbackLogo }
+                    if (tileLogo.isBlank()) {
                         logo.setImageDrawable(null); logo.visibility = View.GONE
                         mono.visibility = View.VISIBLE; mono.text = initials(t.c.name)
                         val ac = accentOf(t.c)
@@ -7010,16 +7022,31 @@ class MainActivity : AppCompatActivity() {
                         chh.monoBg.setStroke((1 * dp).toInt().coerceAtLeast(1), Ui.alpha(Color.WHITE, 0.40f))
                     } else {
                         mono.visibility = View.GONE; logo.visibility = View.VISIBLE
-                        logo.load(t.c.logo) {
-                            // The tile shows 62dp: decode that, not the source file. Without an explicit
-                            // size a tile bound before layout measures zero and Coil falls back to full
-                            // resolution, which is the scroll-jank-and-GC spike on big shelves.
+                        logo.load(tileLogo) {
                             allowHardware(false); size(256, 256); placeholder(null)
-                            listener(onSuccess = { _, r ->
-                                extractAccent(t.c.key, r.drawable) { c ->
-                                    if (v.tag == t.c.key) { bg.glassTint = c; bg.accent = Ui.mix(c, Accent.BRAND_LIGHT, 0.5f) }
+                            listener(
+                                onSuccess = { _, r ->
+                                    extractAccent(t.c.key, r.drawable) { c ->
+                                        if (v.tag == t.c.key) { bg.glassTint = c; bg.accent = Ui.mix(c, Accent.BRAND_LIGHT, 0.5f) }
+                                    }
+                                },
+                                onError = { _, _ ->
+                                    if (tileLogo != fallbackLogo && fallbackLogo.isNotBlank()) {
+                                        logo.load(fallbackLogo) {
+                                            allowHardware(false); size(256, 256); placeholder(null)
+                                            listener(onError = { _, _ ->
+                                                if (v.tag == t.c.key) {
+                                                    logo.setImageDrawable(null); logo.visibility = View.GONE
+                                                    mono.visibility = View.VISIBLE; mono.text = initials(t.c.name)
+                                                }
+                                            })
+                                        }
+                                    } else if (v.tag == t.c.key) {
+                                        logo.setImageDrawable(null); logo.visibility = View.GONE
+                                        mono.visibility = View.VISIBLE; mono.text = initials(t.c.name)
+                                    }
                                 }
-                            })
+                            )
                         }
                     }
                     chh.fav.visibility = if (t.c.key in favs) View.VISIBLE else View.GONE
@@ -7035,10 +7062,11 @@ class MainActivity : AppCompatActivity() {
                             if (channelsTab) scheduleSourceWarmup(t.c)
                             fetchGuide(t.c) { guide ->
                                 if (nowCaption.tag == t.c.key) nowCaption.text = when {
-                                    t.c.xtream -> "StarShare · ${t.c.category}"
-                                    t.c.portal -> "${portalName(t.c.portalId)} · ${t.c.category}"
                                     t.c.v2 -> "Always-on · no schedule feed"
-                                    else -> Epg.captionFor(guide?.now) ?: "Programme information unavailable"
+                                    else -> Epg.captionFor(guide?.now)
+                                        ?: if (t.c.xtream) "StarShare · ${t.c.category}"
+                                        else if (t.c.portal) "${portalName(t.c.portalId)} · ${t.c.category}"
+                                        else "Programme information unavailable"
                                 }
                             }
                         }

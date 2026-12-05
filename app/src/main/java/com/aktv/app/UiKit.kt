@@ -536,7 +536,7 @@ class AuroraView @JvmOverloads constructor(context: Context, attrs: AttributeSet
     var intensity = 0.55f
         set(value) { field = value; invalidate() }
     /** Pause from the host (e.g. while the player covers the screen). */
-    var paused = false
+    var paused = true
         set(value) { field = value; updateRunning() }
     private var tintAnim: ValueAnimator? = null
     /** Synthwave perspective grid rolling toward the viewer under the aurora. */

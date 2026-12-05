@@ -191,9 +191,9 @@ class StalkerPortalTest {
 
     @Test
     fun `stale remembered endpoint falls back to discovery and working maxTV defaults match bound serial`() {
-        assertEquals("http://new.maxtv.be/stalker_portal/c/", StalkerAccount.DEFAULT_PORTAL)
-        assertEquals("00:1A:79:EE:03:9F", StalkerAccount.DEFAULT_MAC)
-        assertEquals("92180365D21FE", StalkerAccount.DEFAULT_SERIAL)
+        assertEquals("http://tv.max4k.us/stalker_portal/c/", StalkerAccount.DEFAULT_PORTAL)
+        assertEquals("00:1A:79:F5:8F:95", StalkerAccount.DEFAULT_MAC)
+        assertEquals("99EB2A8128098", StalkerAccount.DEFAULT_SERIAL)
 
         val staleRemembered = "http://portal.example/old/server/load.php"
         val http = FakeHttp { url ->
