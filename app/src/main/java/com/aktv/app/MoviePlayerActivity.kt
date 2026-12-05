@@ -31,29 +31,79 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.DefaultTimeBar
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.TrackSelectionDialogBuilder
+import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 
 /** Native TG Frost VOD. No Gecko session, browser URL scraping or live-TV DRM/token policy. */
 class MoviePlayerActivity : Activity() {
     companion object {
-        fun open(context: Context, title: Movies.Title, season: Int, episode: Int, episodes: List<Movies.Episode>) {
-            context.startActivity(playbackIntent(context, title, season, episode, episodes))
+        fun open(
+            context: Context,
+            title: Movies.Title,
+            season: Int,
+            episode: Int,
+            episodes: List<Movies.Episode>,
+            provider: String? = null,
+            directUrls: List<String> = emptyList(),
+            directLabels: List<String> = emptyList()
+        ) {
+            context.startActivity(playbackIntent(context, title, season, episode, episodes, provider, directUrls, directLabels))
         }
-        internal fun playbackIntent(context: Context, title: Movies.Title, season: Int, episode: Int, episodes: List<Movies.Episode>) =
+        internal fun playbackIntent(
+            context: Context,
+            title: Movies.Title,
+            season: Int,
+            episode: Int,
+            episodes: List<Movies.Episode>,
+            provider: String? = null,
+            directUrls: List<String> = emptyList(),
+            directLabels: List<String> = emptyList()
+        ) =
             Intent(context, MoviePlayerActivity::class.java)
                 .putExtra("tmdb", title.tmdb).putExtra("type", if (title.isSeries) "tv" else "movie")
                 .putExtra("season", if (title.isSeries) season else 0).putExtra("episode", if (title.isSeries) episode else 0)
                 .putExtra("name", title.name)
                 .putExtra("episodes", (if (title.isSeries) episodes else emptyList()).take(2000)
                     .flatMap { listOf(it.season, it.episode) }.toIntArray())
+                .apply {
+                    if (directUrls.isNotEmpty()) putStringArrayListExtra("direct_urls", ArrayList(directUrls))
+                    if (directLabels.isNotEmpty()) putStringArrayListExtra("direct_labels", ArrayList(directLabels))
+                    val rt = VodDurationGuard.parseMinutes(title.runtime)
+                    if (rt > 0) putExtra("runtime", rt)
+                    if (!provider.isNullOrBlank()) putExtra("provider", provider)
+                }
+
+        fun openDirect(
+            context: Context,
+            streamId: Int,
+            name: String,
+            urls: ArrayList<String>,
+            labels: ArrayList<String>,
+            isSeries: Boolean = false,
+            season: Int = 0,
+            episode: Int = 0
+        ) {
+            val intent = Intent(context, MoviePlayerActivity::class.java)
+                .putExtra("tmdb", streamId.coerceAtLeast(1))
+                .putExtra("type", if (isSeries) "tv" else "movie")
+                .putExtra("season", if (isSeries) season.coerceAtLeast(1) else 0)
+                .putExtra("episode", if (isSeries) episode.coerceAtLeast(1) else 0)
+                .putExtra("name", name)
+                .putStringArrayListExtra("direct_urls", urls)
+                .putStringArrayListExtra("direct_labels", labels)
+            context.startActivity(intent)
+        }
     }
 
     private val ui = Handler(Looper.getMainLooper())
@@ -65,18 +115,31 @@ class MoviePlayerActivity : Activity() {
     private val lowMemory by lazy { (getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true }
     private lateinit var title: FrostTitle
     private var titleName = ""
+    private var expectedRuntimeMinutes = 0
+    private var pinnedOg = false
+    private var directSources = emptyList<FrostSource>()
     private var initialized = false
     private var foreground = false
     private var generation = 0
     private var lookup: Future<*>? = null
     private var episodeLookup: Future<*>? = null
+    private var runtimeLookup: Future<*>? = null
     private var episodesLoading = false
     private var episodes = emptyList<Pair<Int, Int>>()
-    private var provider = FrostProvider.FROST
+    private var provider = FrostProvider.OG
     private var sources = emptyList<FrostSource>()
+    /** OG sources found for this title in this session: they stay in the menu even after another provider runs. */
+    private var ogCache = emptyList<FrostSource>()
     private var currentSource: FrostSource? = null
+    private var playbackSpeed = 1.0f
+    private var cropBlackBars = false
+    private var loopPlayback = false
+    private var vidEmbedDirectory = emptyList<VidEmbedClient.ServerEntry>()
+    private var vidEmbedHealth = emptyMap<String, VidEmbedClient.HealthResult>()
     private val recovery = VodRecovery()
     private val sourceRecovery = VodStartupPolicy()
+    /** One probe per provider per playback session; retries reuse the order it produced. */
+    private val probed = HashSet<FrostProvider>()
     private val softwareRetried = HashSet<FrostProvider>()
     private var compatible = false
     private var diagnostics = PlaybackDiagnostics()
@@ -102,110 +165,194 @@ class MoviePlayerActivity : Activity() {
     private lateinit var overlay: FrameLayout
     private lateinit var heading: TextView
     private lateinit var episodeLine: TextView
+    private lateinit var timeLine: TextView
+    /** Cyber HUD telemetry under the clock: resolution, frame rate, codec, dropped frames. */
+    private lateinit var hud: TextView
+    /** One container correction per address: a mislabelled source is retried once, never in a loop. */
+    private val containerRetried = HashSet<String>()
+    private val subtitleRetried = HashSet<String>()
+    private val bogusClipSkipped = HashSet<String>()
+    private val confirmedShortClips = HashSet<String>()
+    private val shortClipConfirmation = ShortClipConfirmation()
+    private val startedIdentities = HashSet<String>()
     private lateinit var status: TextView
     private lateinit var spinner: ProgressBar
     private lateinit var nextButton: TextView
     private lateinit var sourcesButton: TextView
     private lateinit var episodesButton: TextView
     private lateinit var autoNextButton: TextView
-    private val actionButtons = mutableListOf<TextView>()
+    private val actionButtons = mutableListOf<View>()
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
+        CrashLog.install(this)
         try {
             title = FrostTitle(intent.getIntExtra("tmdb", 0), intent.getStringExtra("type").orEmpty(),
                 saved?.getInt("season") ?: intent.getIntExtra("season", 0),
                 saved?.getInt("episode") ?: intent.getIntExtra("episode", 0))
-        } catch (_: IllegalArgumentException) {
+        } catch (bad: IllegalArgumentException) {
             Toast.makeText(this, "This movie or episode has no valid TMDB identity.", Toast.LENGTH_LONG).show()
-            finish(); return
+            CrashLog.record(this, bad); finish(); return
         }
         titleName = intent.getStringExtra("name").orEmpty().take(180)
-        provider = FrostProvider.values().firstOrNull { it.id == prefs.getString("vod_provider_${title.progressKey}", null) }
-            ?: FrostProvider.FROST
+        expectedRuntimeMinutes = (saved?.getInt("runtime") ?: intent.getIntExtra("runtime", 0)).coerceAtLeast(0)
+        val explicitProvider = saved?.getString("provider") ?: intent.getStringExtra("provider")
+        pinnedOg = saved?.getBoolean("pinned_og") ?: (explicitProvider == FrostProvider.OG.id)
+        provider = FrostProvider.values().firstOrNull {
+            it.id == (explicitProvider ?: prefs.getString("vod_provider_${title.progressKey}", null))
+        } ?: FrostProvider.OG
         episodes = VodProgress.episodes(intent.getIntArrayExtra("episodes"))
+        val rawDirectUrls = intent.getStringArrayListExtra("direct_urls").orEmpty()
+        val rawDirectLabels = intent.getStringArrayListExtra("direct_labels").orEmpty()
+        directSources = rawDirectUrls.mapIndexedNotNull { idx, u ->
+            val trimmed = u.trim()
+            if (!trimmed.startsWith("http", true)) null
+            else FrostSource(
+                provider = FrostProvider.OG,
+                identity = "xtream_direct:$idx:${title.id}",
+                url = trimmed,
+                format = if (trimmed.substringBefore('?').endsWith(".m3u8", true)) VodFormat.HLS else VodFormat.MP4,
+                quality = "",
+                language = "",
+                hevc = false,
+                headers = mapOf("User-Agent" to XtreamClient.PLAYER_USER_AGENT),
+                subtitles = emptyList(),
+                credentialOrigin = XtreamClient.XTREAM_ORIGIN_TAG,
+                scraperName = rawDirectLabels.getOrNull(idx)?.takeIf { it.isNotBlank() } ?: "StarShare"
+            )
+        }
         desiredPlay = saved?.getBoolean("play", true) ?: true
         restoreProgress()
         saved?.getLong("position")?.let { lastPosition = it.coerceAtLeast(0) }
-        buildUi()
-        initialized = true
+        try {
+            buildUi()
+            initialized = true
+        } catch (error: Throwable) {
+            // A player that cannot build its own surface closes politely and leaves the reason behind.
+            CrashLog.record(this, error)
+            Toast.makeText(this, "The player could not open this title.", Toast.LENGTH_LONG).show()
+            finish()
+        }
     }
 
     private fun buildUi() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideSystemUi()
-        val root = FrameLayout(this).apply { setBackgroundColor(Accent.ABYSS) }
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         view = PlayerView(this).apply {
             useController = true
             controllerShowTimeoutMs = 5200
             controllerAutoShow = true
+            resizeMode = vodAspectResizeMode()
             setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
             setShowSubtitleButton(true)
             setShowNextButton(false); setShowPreviousButton(false)
             setKeepContentOnPlayerReset(false)
-            setShutterBackgroundColor(Accent.ABYSS)
+            setShutterBackgroundColor(Color.BLACK)
             setDefaultArtwork(getDrawable(R.drawable.home_hero_cinematic))
             useArtwork = true
         }
         root.addView(view, FrameLayout.LayoutParams(-1, -1))
         view.findViewById<DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)?.apply {
-            setPlayedColor(Accent.CRIMSON_BRIGHT); setScrubberColor(Accent.GLOSS_HI)
-            setBufferedColor(0x887E4050.toInt()); setUnplayedColor(0x557E4050)
+            // VidRift player progress bar: crisp #E50914 red played track, white scrubber, soft track.
+            setPlayedColor(0xFFE50914.toInt()); setScrubberColor(0xFFFFFFFF.toInt())
+            setBufferedColor(0x66FFFFFF); setUnplayedColor(0x33FFFFFF)
         }
 
         overlay = FrameLayout(this)
         overlay.addView(View(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0xF00A0512.toInt(), 0xB80C0710.toInt(), 0x38140712, Color.TRANSPARENT))
-        }, FrameLayout.LayoutParams(-1, px(245), Gravity.TOP))
+                intArrayOf(0xD90C0C0E.toInt(), 0x730C0C0E, Color.TRANSPARENT))
+        }, FrameLayout.LayoutParams(-1, px(170), Gravity.TOP))
         overlay.addView(View(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
-                intArrayOf(0xF50A0512.toInt(), 0xC50C0710.toInt(), 0x32140712, Color.TRANSPARENT))
-        }, FrameLayout.LayoutParams(-1, px(380), Gravity.BOTTOM))
+                intArrayOf(0xEB0C0C0E.toInt(), 0x800C0C0E.toInt(), Color.TRANSPARENT))
+        }, FrameLayout.LayoutParams(-1, px(220), Gravity.BOTTOM))
 
-        val brand = ImageView(this).apply {
-            setImageResource(R.drawable.aktv_logo_cinematic); scaleType = ImageView.ScaleType.FIT_CENTER
-            contentDescription = "AK TV"; alpha = 0.94f
+        // Top bar: a glass back circle, the title, and the S/E line underneath — the site's watch header.
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         }
-        overlay.addView(brand, FrameLayout.LayoutParams(px(74), px(60), Gravity.TOP or Gravity.START).apply {
-            leftMargin = px(42); topMargin = px(30)
+        // An ImageView with centre scaling: the arrow is drawn in the middle of the glass circle. As a
+        // compound drawable on an empty TextView it was pinned to the start edge and sat against the rim.
+        val back = ImageView(this).apply {
+            background = androidx.core.content.res.ResourcesCompat.getDrawable(resources, R.drawable.circle_glass, theme)
+            setImageResource(R.drawable.ic_back)
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = "Back"; isFocusable = true; isClickable = true
+            setOnClickListener { finish() }
+            setOnFocusChangeListener { v, focused ->
+                Motion.focus(v, focused, scale = 1.12f, liftDp = 8f, glow = Accent.ACID)
+                if (focused) { setOverlayVisible(true); if (!failed) view.showController() }
+            }
+        }
+        actionButtons += back
+        topBar.addView(back, LinearLayout.LayoutParams(px(46), px(46)))
+        val titles = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(14), 0, 0, 0)
+        }
+        topBar.addView(titles, LinearLayout.LayoutParams(-2, -2))
+        val rajdhani = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.rajdhani_bold)
+        val topRight = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        }
+        val qualityPill = button("Quality") { showServersPanel() }
+        val subsPill = button("Audio & Subtitles") { showTracks() }
+        val dlPill = button("Download") { startDownloadCurrent() }
+        topRight.addView(qualityPill)
+        topRight.addView(subsPill)
+        topRight.addView(dlPill)
+        overlay.addView(topRight, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
+            rightMargin = px(28); topMargin = px(24)
         })
-        val clock = android.widget.TextClock(this).apply {
-            format12Hour = "h:mm"; format24Hour = "HH:mm"
-            textSize = 16f; setTextColor(Accent.TEXT)
-            setShadowLayer(px(10).toFloat(), 0f, px(2).toFloat(), 0xAA000000.toInt())
+        hud = TextView(this).apply {
+            textSize = 11f; setTextColor(0xFFB7B4AE.toInt()); typeface = rajdhani; letterSpacing = 0.08f
+            text = ""
         }
-        overlay.addView(clock, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
-            rightMargin = px(40); topMargin = px(34)
+        overlay.addView(hud, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
+            rightMargin = px(32); topMargin = px(68)
+        })
+
+        titles.addView(TextView(this).apply {
+            text = if (title.isSeries) "//  NOW PLAYING · SERIES" else "//  NOW PLAYING · MOVIE"
+            textSize = 11f; letterSpacing = 0.24f; setTextColor(Accent.ACID); typeface = rajdhani
+            setShadowLayer(px(6).toFloat(), 0f, 0f, 0xCC000000.toInt())
+        }, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = px(2) })
+        heading = TextView(this).apply {
+            textSize = 30f; setTextColor(Accent.TEXT); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            maxWidth = px(680); letterSpacing = 0.02f
+            typeface = rajdhani
+            includeFontPadding = false
+            setShadowLayer(px(12).toFloat(), 0f, px(2).toFloat(), 0xAA000000.toInt())
+        }
+        titles.addView(heading, LinearLayout.LayoutParams(-2, -2))
+        episodeLine = TextView(this).apply {
+            textSize = 13f; letterSpacing = 0.02f; setTextColor(Accent.DIM); maxLines = 1
+            typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.manrope)
+            setShadowLayer(px(6).toFloat(), 0f, px(1).toFloat(), 0xAA000000.toInt())
+        }
+        titles.addView(episodeLine, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(3) })
+        overlay.addView(topBar, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
+            leftMargin = px(42); topMargin = px(28)
         })
 
         val info = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 0, 0, px(8))
         }
-        info.addView(TextView(this).apply {
-            text = if (title.isSeries) "AK SERIES  /  NOW PLAYING" else "AK CINEMA  /  NOW PLAYING"
-            textSize = 10f; letterSpacing = 0.17f
-            setTextColor(if (title.isSeries) Accent.ION else Accent.SIGNAL)
-            setTypeface(null, Typeface.BOLD)
-        }, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = px(9) })
-        heading = TextView(this).apply {
-            textSize = 34f; setTextColor(Accent.TEXT); setTypeface(null, Typeface.BOLD); maxLines = 2
-            setShadowLayer(px(12).toFloat(), 0f, px(2).toFloat(), 0xAA000000.toInt())
-        }
-        info.addView(heading, LinearLayout.LayoutParams(-1, -2))
-        episodeLine = TextView(this).apply {
-            textSize = 13f; letterSpacing = 0.02f; setTextColor(0xFFD6DCE5.toInt()); maxLines = 1
+        // Elapsed over duration, the one piece of state the site keeps at the bottom of the watch screen.
+        timeLine = TextView(this).apply {
+            textSize = 17f; letterSpacing = 0.08f; setTextColor(Accent.TEXT); maxLines = 1
+            typeface = rajdhani
             setShadowLayer(px(6).toFloat(), 0f, px(1).toFloat(), 0xAA000000.toInt())
         }
-        info.addView(episodeLine, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(7) })
+        info.addView(timeLine, LinearLayout.LayoutParams(-1, -2))
         status = TextView(this).apply {
             textSize = 11f; setTextColor(Accent.TEXT); maxLines = 2
             setPadding(px(12), px(7), px(12), px(7))
-            background = GradientDrawable().apply {
-                cornerRadius = px(14).toFloat(); setColor(0xD005070C.toInt())
-                setStroke(px(1), 0x50F8F9FC)
-            }
+            background = HudPanelDrawable(dp, 8f, 0.72f)
+            setPadding(px(16), px(8), px(16), px(8))
         }
         info.addView(status, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(12) })
         val maxInfoWidth = (resources.displayMetrics.widthPixels - px(90)).coerceAtLeast(px(260)).coerceAtMost(px(860))
@@ -214,34 +361,109 @@ class MoviePlayerActivity : Activity() {
         })
 
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        row.addView(button("Exit") { finish() })
-        sourcesButton = button("Change source") { showSources() }.also(row::addView)
-        row.addView(button("Audio & subtitles") { showTracks() })
+        sourcesButton = button("Server") { showServersPanel() }.also(row::addView)
+        row.addView(button("Audio") { showQuickAudioMenu() })
+        lateinit var aspectBtn: TextView
+        aspectBtn = button(vodAspectLabel()) {
+            cycleVodAspect()
+            aspectBtn.text = vodAspectLabel()
+        }.also(row::addView)
         episodesButton = button("Episodes") { showEpisodes() }.also(row::addView)
         nextButton = button("Next episode") { nextEpisode() }.also(row::addView)
         autoNextButton = button("") {
             prefs.edit().putBoolean("vod_auto_next", !prefs.getBoolean("vod_auto_next", true)).apply()
             updateTitle()
         }.also(row::addView)
-        row.addView(button("Retry") { desiredPlay = true; begin(provider) })
-        row.addView(button("Playback details") { showDetails() })
+        row.addView(button("Retry") { desiredPlay = true; begin(provider, fresh = true) })
         val scroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false; clipToPadding = false; addView(row)
         }
         overlay.addView(scroll, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
             leftMargin = px(36); rightMargin = px(36); bottomMargin = px(104)
         })
+
+        // VidRift white rounded "Skip intro" pill above bottom-right of scrub bar.
+        val skipIntroBtn = TextView(this).apply {
+            text = "Skip intro"
+            textSize = 13f
+            setTextColor(0xFF0C0C0E.toInt())
+            typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
+            setPadding(px(18), px(9), px(18), px(9))
+            background = GradientDrawable().apply {
+                setColor(0xFFF4F3EF.toInt())
+                cornerRadius = 10f * dp
+            }
+            visibility = View.GONE
+            isFocusable = true; isClickable = true
+        }
+        overlay.addView(skipIntroBtn, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply {
+            rightMargin = px(28); bottomMargin = px(152)
+        })
+        io.submit {
+            val intro = VidRiftClient.fetchSkipIntro(title.id, title.isSeries, title.season, title.episode)
+            if (intro != null) {
+                ui.post {
+                    if (isDestroyed) return@post
+                    skipIntroBtn.setOnClickListener {
+                        player?.seekTo(intro.second)
+                        skipIntroBtn.visibility = View.GONE
+                    }
+                    val pollSkip = object : Runnable {
+                        override fun run() {
+                            if (isDestroyed) return
+                            val pos = player?.currentPosition ?: -1L
+                            skipIntroBtn.visibility = if (pos in intro.first..intro.second) View.VISIBLE else View.GONE
+                            ui.postDelayed(this, 1000L)
+                        }
+                    }
+                    ui.post(pollSkip)
+                }
+            }
+        }
         root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
         spinner = ProgressBar(this).apply {
-            indeterminateTintList = android.content.res.ColorStateList.valueOf(if (title.isSeries) Accent.ION else Accent.SIGNAL)
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(if (title.isSeries) Accent.BRAND_LIGHT else Accent.BRAND)
         }
         root.addView(spinner, FrameLayout.LayoutParams(px(48), px(48), Gravity.CENTER))
         setContentView(root)
         view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
             setOverlayVisible(visibility == View.VISIBLE || failed || spinner.visibility == View.VISIBLE || actionHasFocus())
+            // A controller that appears with focus nowhere strands the next D-pad press: park it on
+            // play/pause (TV only; touch layouts have no focus ring to keep).
+            if (visibility == View.VISIBLE && television && currentFocus == null) {
+                view.findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)?.requestFocus()
+            }
         })
         updateTitle()
         view.requestFocus()
+    }
+
+    private fun vodAspectMode(): Int = prefs.getInt("vod_aspect_mode", 0).coerceIn(0, 2)
+
+    private fun vodAspectResizeMode(): Int = when (vodAspectMode()) {
+        1 -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        2 -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL
+        else -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+    }
+
+    private fun vodAspectLabel(): String = when (vodAspectMode()) {
+        1 -> "Screen: Zoom"
+        2 -> "Screen: Fill"
+        else -> "Screen: Fit"
+    }
+
+    private fun cycleVodAspect() {
+        val next = (vodAspectMode() + 1) % 3
+        prefs.edit().putInt("vod_aspect_mode", next).apply()
+        cropBlackBars = false
+        applyAspectOrCrop()
+        Toast.makeText(this, vodAspectLabel(), Toast.LENGTH_SHORT).show()
+    }
+
+    private fun applyAspectOrCrop() {
+        if (!::view.isInitialized) return
+        view.resizeMode = if (cropBlackBars) androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        else vodAspectResizeMode()
     }
 
     private fun actionHasFocus() = actionButtons.any { it.isFocused && it.isShown }
@@ -268,27 +490,18 @@ class MoviePlayerActivity : Activity() {
     private fun px(value: Int) = (value * dp).toInt()
     private fun button(label: String, click: () -> Unit): TextView {
         val action = TextView(this).apply {
-            text = label; textSize = 12f; setTextColor(Accent.TEXT); gravity = Gravity.CENTER
-            isFocusable = true; isClickable = true; setPadding(px(18), px(13), px(18), px(13))
-            layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginEnd = px(10) }
-            fun style(focused: Boolean) {
-                // Focused: lacquered crimson gradient. Resting: translucent wine with a thin rim.
-                background = if (focused) GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    intArrayOf(Accent.CRIMSON_BRIGHT, Accent.CRIMSON, Accent.CRIMSON_DEEP)).apply {
-                    cornerRadius = px(16).toFloat()
-                    setStroke(px(2), 0xAAFFEBEE.toInt())
-                } else GradientDrawable().apply {
-                    cornerRadius = px(16).toFloat()
-                    setColor(0xE00C0710.toInt())
-                    setStroke(px(1), 0x59FF3448)
-                }
-                setTextColor(Accent.TEXT)
-                elevation = if (focused) px(9).toFloat() else 0f
-            }
-            style(false)
+            text = label; textSize = 14f; setTextColor(Accent.TEXT); gravity = Gravity.CENTER
+            isFocusable = true; isClickable = true; setPadding(px(22), px(12), px(22), px(12))
+            layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginEnd = px(12) }
+            typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
+            // Aurora Glass control row: frosted ink glass, or magenta glass for "Next episode";
+            // focus melts into the STREAMR aurora with a white rim, a light sweep and a springy lift.
+            val primary = label.startsWith("Next")
+            background = GlassDrawable(dp, 14f, glassTint = if (primary) Accent.BRAND else Accent.SURFACE_HI,
+                restAlpha = if (primary) 0.92f else 0.72f, activeAlpha = if (primary) 0.92f else 0.72f,
+                focusAlpha = if (primary) 0.92f else 0.72f, focusFill = Accent.aurora())
             setOnFocusChangeListener { v, focused ->
-                style(focused)
-                v.animate().scaleX(if (focused) 1.045f else 1f).scaleY(if (focused) 1.045f else 1f).setDuration(150).start()
+                Motion.focus(v, focused, scale = 1.07f, liftDp = 9f, glow = Accent.BRAND_LIGHT)
                 if (focused) {
                     setOverlayVisible(true)
                     if (!failed) view.showController()
@@ -300,15 +513,44 @@ class MoviePlayerActivity : Activity() {
         return action
     }
 
+    private fun watchTime(positionMs: Long, durationMs: Long): String {
+        fun clock(ms: Long): String {
+            val total = (ms.coerceAtLeast(0) / 1000)
+            val h = total / 3600; val m = (total % 3600) / 60; val sec = total % 60
+            return if (h > 0) String.format("%d:%02d:%02d", h, m, sec) else String.format("%02d:%02d", m, sec)
+        }
+        return "${clock(positionMs)}  /  ${clock(durationMs)}"
+    }
+
+    private fun updateWatchTime() {
+        if (!::timeLine.isInitialized) return
+        val owner = player
+        val duration = owner?.duration?.takeIf { it > 0 } ?: 0L
+        val position = owner?.currentPosition?.coerceAtLeast(0) ?: 0L
+        timeLine.text = if (duration > 0) watchTime(position, duration) else watchTime(position, lastDuration)
+        timeLine.visibility = if (failed || title.isSeries) View.GONE else View.VISIBLE
+        if (::hud.isInitialized) hud.text = owner?.let { p ->
+            val f = p.videoFormat
+            listOfNotNull(
+                f?.height?.takeIf { it > 0 }?.let { "${it}P" },
+                f?.frameRate?.takeIf { it > 0f }?.let { "${kotlin.math.round(it).toInt()} FPS" },
+                f?.sampleMimeType?.let { if (it == androidx.media3.common.MimeTypes.VIDEO_H264) "H.264"
+                    else if (it == androidx.media3.common.MimeTypes.VIDEO_H265) "HEVC" else it.substringAfter('/').uppercase(java.util.Locale.ROOT) },
+                p.videoDecoderCounters?.droppedBufferCount?.takeIf { it > 0 }?.let { "DROP $it" }
+            ).joinToString("  ·  ").ifBlank { "LINKING…" }
+        } ?: "LINKING…"
+    }
+
     private fun updateTitle() {
         heading.text = titleName.ifBlank { "TMDB ${title.id}" }
         episodeLine.text = if (title.isSeries) "SEASON ${title.season}  ·  EPISODE ${title.episode}" else ""
         episodeLine.visibility = if (title.isSeries) View.VISIBLE else View.GONE
-        episodesButton.visibility = if (title.isSeries) View.VISIBLE else View.GONE
+        val showEpisodeControls = title.isSeries && directSources.isEmpty()
+        episodesButton.visibility = if (showEpisodeControls) View.VISIBLE else View.GONE
         episodesButton.isEnabled = true
-        nextButton.visibility = if (title.isSeries) View.VISIBLE else View.GONE
+        nextButton.visibility = if (showEpisodeControls) View.VISIBLE else View.GONE
         nextButton.isEnabled = VodProgress.next(title, episodes) != null
-        autoNextButton.visibility = if (title.isSeries) View.VISIBLE else View.GONE
+        autoNextButton.visibility = if (showEpisodeControls) View.VISIBLE else View.GONE
         autoNextButton.text = "Auto next: ${if (prefs.getBoolean("vod_auto_next", true)) "On" else "Off"}"
     }
 
@@ -323,16 +565,57 @@ class MoviePlayerActivity : Activity() {
         super.onStart()
         if (!initialized || isFinishing) return
         foreground = true
-        begin(provider)
-        loadEpisodes()
+        if (directSources.isEmpty()) {
+            loadMovieRuntime()
+            begin(provider)
+            loadEpisodes()
+        } else {
+            begin(provider)
+        }
         ui.post(tick)
     }
 
-    private fun begin(nextProvider: FrostProvider, selected: FrostSource? = null) {
+    private fun loadMovieRuntime() {
+        if (directSources.isNotEmpty() || title.isSeries || expectedRuntimeMinutes > 0 || runtimeLookup != null) return
+        val id = title.id
+        runtimeLookup = io.submit {
+            val mins = try {
+                VodDurationGuard.parseMinutes(Movies.details("movie", id).first?.runtime)
+            } catch (_: Exception) { 0 }
+            ui.post {
+                runtimeLookup = null
+                if (!foreground || isDestroyed || title.id != id || mins <= 0) return@post
+                expectedRuntimeMinutes = mins
+            }
+        }
+    }
+
+    /**
+     * When all sources from the current provider are exhausted, adaptively fail over to the next
+     * provider (VidEmbed/OG -> TG FROST -> TG OUT) so playback recovers automatically if a server is down.
+     */
+    private fun nextAlternativeProvider(): FrostProvider? {
+        if (directSources.isNotEmpty()) return null
+        return recovery.alternative()
+    }
+
+    private fun hasUntriedSources(): Boolean =
+        !recovery.exhausted() && sources.any { it.identity !in startedIdentities }
+
+    private fun begin(nextProvider: FrostProvider, selected: FrostSource? = null, fresh: Boolean = false) {
         captureProgress()
-        recovery.reset(); sourceRecovery.reset(); softwareRetried.clear(); diagnostics = PlaybackDiagnostics()
+        recovery.reset(); sourceRecovery.reset(); softwareRetried.clear(); probed.clear(); diagnostics = PlaybackDiagnostics()
         failed = false; lastFailure = ""; compatible = false; startupAt = SystemClock.elapsedRealtime()
-        if (selected == null) resolve(nextProvider)
+        containerRetried.clear(); subtitleRetried.clear(); bogusClipSkipped.clear(); confirmedShortClips.clear()
+        shortClipConfirmation.disarm(); startedIdentities.clear()
+        if (directSources.isNotEmpty()) {
+            generation++; lookup?.cancel(true); resolver.cancel()
+            provider = FrostProvider.OG; recovery.visit(provider)
+            sources = if (selected != null) listOf(selected) + directSources.filter { it.identity != selected.identity } else directSources
+            nextSource()
+            return
+        }
+        if (selected == null) resolve(nextProvider, fresh = fresh)
         else {
             generation++; lookup?.cancel(true); resolver.cancel()
             provider = nextProvider; recovery.visit(provider)
@@ -341,7 +624,12 @@ class MoviePlayerActivity : Activity() {
         }
     }
 
-    private fun resolve(nextProvider: FrostProvider, preferred: String? = null, avoidIdentity: String? = null) {
+    private fun resolve(
+        nextProvider: FrostProvider,
+        preferred: String? = null,
+        avoidIdentity: String? = null,
+        fresh: Boolean = false
+    ) {
         captureProgress(); releasePlayer(); dialog?.dismiss()
         provider = nextProvider; recovery.visit(provider); currentSource = null
         val request = title
@@ -350,22 +638,45 @@ class MoviePlayerActivity : Activity() {
         diagnostics.resolving(if (provider == FrostProvider.FROST) PlaybackDiagnostics.Provider.FROST else PlaybackDiagnostics.Provider.OUT)
         message("Resolving ${provider.label} · native movie sources…", true)
         lookup = io.submit {
-            val result = try { Result.success(resolver.resolve(request, nextProvider)) } catch (error: Exception) { Result.failure(error) }
+            val result = try { Result.success(resolver.resolve(request, nextProvider, fresh)) } catch (error: Exception) { Result.failure(error) }
             ui.post {
                 if (!foreground || token != generation || request != title) return@post
                 result.fold(onSuccess = { list ->
+                    if (nextProvider == FrostProvider.OG && list.isNotEmpty()) ogCache = list
                     val remembered = prefs.getString("vod_source_${request.progressKey}", null)
                     val favored = preferred ?: remembered?.takeUnless { it == avoidIdentity }
-                    sources = VodSourceOrder.prioritize(list, favored, avoidIdentity)
-                    nextSource()
+                    val ordered = VodSourceOrder.prioritize(list, favored, avoidIdentity)
+                    val first = ordered.firstOrNull()
+                    val rememberedFirst = preferred == null && first != null && first.identity == favored
+                    val isVidEmbedFirst = first?.scraperName?.startsWith("VidEmbed", true) == true
+                    if (rememberedFirst || isVidEmbedFirst || !probed.add(nextProvider)) {
+                        sources = ordered
+                        startupAt = SystemClock.elapsedRealtime()
+                        message("Starting ${first?.label.orEmpty()}…", true)
+                        nextSource()
+                        return@fold
+                    }
+                    // Verify TG / OG candidates so dead or decoy streams are skipped before playback starts.
+                    message("Checking native sources · ${minOf(ordered.size, VodPreflight.MAX_CANDIDATES)} of ${ordered.size}…", true)
+                    val minProbeSec = VodDurationGuard.minProbeSeconds(request.isSeries, expectedRuntimeMinutes)
+                    io.submit {
+                        val reachable = try { VodPreflight.verify(ordered, minDurationSeconds = minProbeSec) } catch (_: Exception) { emptySet() }
+                        ui.post {
+                            if (!foreground || token != generation || request != title) return@post
+                            sources = VodPreflight.rank(ordered, reachable)
+                            startupAt = SystemClock.elapsedRealtime()
+                            nextSource()
+                        }
+                    }
                 }, onFailure = { error ->
                     diagnostics.metadataFailed(PlaybackProblems.from(error))
                     val problem = error as? FrostResolveException
-                    lastFailure = problem?.message ?: "Movie source lookup failed."
+                    lastFailure = (problem?.message ?: "Movie source lookup failed.") +
+                        if (nextProvider == FrostProvider.OG) "\nOG servers: ${OgNative.lastOutcome()}" else ""
                     when {
                         problem?.status == 429 -> fail(lastFailure)
-                        sourceRecovery.retryMetadata(nextProvider, problem?.status, problem?.kind) -> resolve(nextProvider)
-                        else -> recovery.alternative()?.let { resolve(it) } ?: fail(lastFailure)
+                        sourceRecovery.retryMetadata(nextProvider, problem?.status, problem?.kind) -> resolve(nextProvider, fresh = true)
+                        else -> nextAlternativeProvider()?.let { resolve(it) } ?: fail(lastFailure)
                     }
                 })
             }
@@ -384,16 +695,18 @@ class MoviePlayerActivity : Activity() {
         currentSource?.let(::forgetFailedSource)
         captureProgress(); releasePlayer(); dialog?.dismiss()
         if (startupAt == 0L) startupAt = SystemClock.elapsedRealtime()
-        if (SystemClock.elapsedRealtime() - startupAt > 120_000) { fail("No picture within two minutes. Try another source or retry."); return }
+        if (SystemClock.elapsedRealtime() - startupAt > 60_000) { fail("No picture within 60 seconds. Try another source or retry."); return }
         val next = sources.firstOrNull { recovery.take(it) }
         if (next != null) startSource(next, softwareRetried.contains(next.provider))
-        else recovery.alternative()?.let { resolve(it) } ?: fail(lastFailure.ifBlank { "No playable native movie source. Try again later or select another provider." })
+        else nextAlternativeProvider()?.let { resolve(it) } ?: fail(lastFailure.ifBlank { "No playable native movie source. Try again later or select another provider." })
     }
 
     private fun startSource(source: FrostSource, software: Boolean) {
         if (!foreground) return
         captureProgress(); releasePlayer(); dialog?.dismiss()
+        startedIdentities.add(source.identity)
         currentSource = source; compatible = software; frame = false; frameAt = 0L; framePosition = 0L; sourceConfirmed = false; failed = false
+        shortClipConfirmation.disarm()
         val attempt = diagnostics.begin(if (source.provider == FrostProvider.FROST) PlaybackDiagnostics.Provider.FROST else PlaybackDiagnostics.Provider.OUT,
             when (source.format) { VodFormat.DASH -> PlaybackDiagnostics.Media.DASH; VodFormat.HLS -> PlaybackDiagnostics.Media.HLS; VodFormat.MP4 -> PlaybackDiagnostics.Media.FILE },
             PlaybackDiagnostics.Drm.NONE, false, software)
@@ -402,16 +715,25 @@ class MoviePlayerActivity : Activity() {
         attemptAt = SystemClock.elapsedRealtime(); bufferingAt = 0
         try {
             val profile = NativePlaybackPolicy.profile(television, lowMemory, software, if (television) 720 else 1080)
-            val selector = FrostMedia.tracks(this, profile, source.language.contains("Hindi", true))
+            val preferHindi = getSharedPreferences("aktv", MODE_PRIVATE).getString("preferred_audio_lang", "hi") != "en" ||
+                source.language.contains("Hindi", true)
+            val selector = FrostMedia.tracks(this, profile, preferHindi)
             val owner = ExoPlayer.Builder(this, NativePlaybackPolicy.renderers(this, profile))
                 .setTrackSelector(selector).setLoadControl(FrostMedia.buffers(profile))
                 .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build()
             player = owner; view.player = owner
             owner.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             owner.setHandleAudioBecomingNoisy(true)
+            if (playbackSpeed != 1.0f) owner.setPlaybackSpeed(playbackSpeed)
+            owner.repeatMode = if (loopPlayback) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             owner.addAnalyticsListener(NativePlaybackDiagnostics(attempt))
             owner.addListener(listener(owner, attempt))
-            owner.setMediaSource(FrostMedia.create(source), lastPosition)
+            val mediaSource = if (source.credentialOrigin == XtreamClient.XTREAM_ORIGIN_TAG) {
+                XtreamClient.vodMediaSource(source.url, source.identity)
+            } else {
+                FrostMedia.create(source)
+            }
+            owner.setMediaSource(mediaSource, lastPosition)
             owner.playWhenReady = desiredPlay
             if (!desiredPlay) { attemptAt = 0; startupAt = 0; bufferingAt = 0 }
             prepareOnSurface(owner, attempt)
@@ -445,16 +767,80 @@ class MoviePlayerActivity : Activity() {
         if (holder.surface.isValid) callback.surfaceCreated(holder)
     }
 
+    private fun skipIfBogusShortClip(owner: ExoPlayer): Boolean {
+        val source = currentSource ?: return false
+        val durationMs = owner.duration
+        if (source.identity in confirmedShortClips) return false
+        if (!VodDurationGuard.isBogusShortClip(title.isSeries, expectedRuntimeMinutes, durationMs, hasUntriedSources())) {
+            return false
+        }
+        if (title.isSeries || expectedRuntimeMinutes >= 25) {
+            // Known shape, wrong clip: a series bumper or a minutes-long decoy for a feature.
+            if (!bogusClipSkipped.add(source.identity)) return false
+            skipShortClipNow(owner, source, durationMs, looped = false)
+            return true
+        }
+        // Unknown-length title: the short clip may be the whole title (music videos), so it gets a
+        // confirmation window instead of an instant skip. A clip that loops back on itself is a
+        // decoy and skips at once; one that ends first is moved past by the ENDED handler.
+        val confirmation = shortClipConfirmation
+        if (!confirmation.armed) {
+            confirmation.arm(SystemClock.elapsedRealtime(), owner.currentPosition)
+            status.text = "Short clip · confirming it's the full title…"
+            return false
+        }
+        return when (confirmation.tick(SystemClock.elapsedRealtime(), owner.currentPosition, frame)) {
+            ShortClipConfirmation.Result.CONFIRMED -> {
+                confirmation.disarm()
+                confirmedShortClips.add(source.identity)
+                status.text = "Playing · ${source.label}"
+                false
+            }
+            ShortClipConfirmation.Result.LOOPED -> {
+                confirmation.disarm()
+                if (!bogusClipSkipped.add(source.identity)) false
+                else { skipShortClipNow(owner, source, durationMs, looped = true); true }
+            }
+            ShortClipConfirmation.Result.WAITING -> false
+        }
+    }
+
+    private fun skipShortClipNow(owner: ExoPlayer, source: FrostSource, durationMs: Long, looped: Boolean) {
+        forgetFailedSource(source)
+        lastPosition = 0L
+        lastFailure = if (looped) "Skipped looping preview clip · loading full stream…"
+            else "Skipped mismatched short clip (${durationMs / 1000}s) · loading full stream…"
+        ui.post { if (player === owner && foreground && !failed) nextSource() }
+    }
+
     private fun listener(owner: ExoPlayer, attempt: PlaybackDiagnostics.Attempt) = object : Player.Listener {
         override fun onPlaybackStateChanged(state: Int) {
             if (player !== owner) return
             attempt.state(when (state) { Player.STATE_BUFFERING -> "BUFFERING"; Player.STATE_READY -> "READY"; Player.STATE_ENDED -> "ENDED"; else -> "IDLE" })
             if (state == Player.STATE_BUFFERING) { if (bufferingAt == 0L) bufferingAt = SystemClock.elapsedRealtime() } else bufferingAt = 0
             if (state == Player.STATE_READY) {
+                if (skipIfBogusShortClip(owner)) return
                 if (owner.duration > 0) lastDuration = owner.duration
-                if (frame) spinner.visibility = View.GONE
+                if (frame) {
+                    spinner.visibility = View.GONE
+                    if (!failed && !view.isControllerFullyVisible) {
+                        if (actionHasFocus()) view.requestFocus()
+                        setOverlayVisible(false)
+                    }
+                }
+                if (desiredPlay && owner.playWhenReady && !owner.isPlaying) owner.play()
             }
             if (state == Player.STATE_ENDED) {
+                val endedSource = currentSource
+                // A short clip that ends before its confirmation window closes is a decoy, not the
+                // title: move on while untried sources remain instead of declaring it finished.
+                if (endedSource != null && shortClipConfirmation.armed &&
+                    endedSource.identity !in confirmedShortClips && hasUntriedSources()) {
+                    shortClipConfirmation.disarm()
+                    bogusClipSkipped.add(endedSource.identity)
+                    skipShortClipNow(owner, endedSource, owner.duration, looped = false)
+                    return
+                }
                 prefs.edit().putLong(title.progressKey, 0).putLong(title.progressKey + "_duration", lastDuration).apply()
                 lastPosition = 0; frame = false; startupAt = 0; attemptAt = 0
                 val next = VodProgress.next(title, episodes)
@@ -464,11 +850,17 @@ class MoviePlayerActivity : Activity() {
         }
         override fun onRenderedFirstFrame() {
             if (player !== owner) return
+            if (skipIfBogusShortClip(owner)) return
             frame = true; frameAt = SystemClock.elapsedRealtime(); framePosition = owner.currentPosition; sourceConfirmed = false
-            failed = false; startupAt = 0; attemptAt = 0; bufferingAt = 0
-            attempt.frameRendered(); spinner.visibility = View.GONE
+            failed = false; startupAt = 0; attemptAt = 0
+            bufferingAt = if (owner.playbackState == Player.STATE_BUFFERING) SystemClock.elapsedRealtime() else 0L
+            attempt.frameRendered()
+            if (owner.playbackState == Player.STATE_READY) spinner.visibility = View.GONE
+            if (desiredPlay && !owner.playWhenReady) owner.playWhenReady = true
             status.text = "Picture received · confirming stream stability · ${currentSource?.label.orEmpty()}"
+            if (actionHasFocus()) view.requestFocus()
             view.hideController()
+            if (!failed && spinner.visibility != View.VISIBLE) setOverlayVisible(false)
         }
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             if (player !== owner) return
@@ -508,22 +900,76 @@ class MoviePlayerActivity : Activity() {
             forgetFailedSource(source)
             ui.post {
                 if (player !== owner || !foreground) return@post
+                if (startupAt == 0L) startupAt = SystemClock.elapsedRealtime()
+                // Media3 MergingMediaSource tears down the whole video if any side-loaded SRT/VTT
+                // returns 403/404/429 or malformed text — retry the working video stream once without
+                // external subtitles before abandoning it.
+                if (retryWithoutSubtitles(source)) return@post
                 if (problem.http == 429) {
-                    val alternative = recovery.alternative()
-                    if (alternative != null) resolve(alternative)
-                    else fail("All native movie providers are rate limited (HTTP 429). Please wait before retrying.")
+                    // Per-CDN 429 on one mirror must try remaining mirrors/lanes in `sources` first
+                    // rather than immediately dumping OG for another provider.
+                    nextSource()
                     return@post
                 }
-                if (startupAt == 0L) startupAt = SystemClock.elapsedRealtime()
+                // A source that dies on its first bytes was labelled wrong, not dead: ask for the same
+                // address as the other container before spending the viewer's next provider on it.
+                if (problem.http == null && retryOtherContainer(source, problem)) return@post
                 when {
                     problem.family == PlaybackDiagnostics.Family.DECODER && retrySoftware(source) -> Unit
                     sourceRecovery.refreshNotFound(source.provider, problem.http) ->
-                        resolve(source.provider, avoidIdentity = source.identity)
-                    recovery.refresh(source.provider, problem.http) -> resolve(source.provider, preferred = source.identity)
+                        resolve(source.provider, avoidIdentity = source.identity, fresh = true)
+                    recovery.refresh(source.provider, problem.http) -> resolve(source.provider, preferred = source.identity, fresh = true)
                     else -> nextSource()
                 }
             }
         }
+    }
+
+    private fun retryWithoutSubtitles(source: FrostSource): Boolean {
+        if (!foreground || failed || source.subtitles.isEmpty()) return false
+        if (!subtitleRetried.add(source.identity)) return false
+        lastFailure = "Retrying stream without external subtitles · ${source.label}"
+        val cleanSource = FrostSource(
+            provider = source.provider,
+            identity = source.identity,
+            url = source.url,
+            format = source.format,
+            quality = source.quality,
+            language = source.language,
+            hevc = source.hevc,
+            headers = source.headers,
+            subtitles = emptyList(),
+            credentialOrigin = source.credentialOrigin,
+            scraperName = source.scraperName
+        )
+        startSource(cleanSource, compatible)
+        return true
+    }
+
+    /**
+     * The same address, opened as the other container, once.
+     *
+     * TG OUT has served an HLS master labelled `type: "mp4"`; Media3 then feeds a playlist to the MP4
+     * extractor, which rejects it on the first bytes. Without this the app burned the source in under a
+     * second and moved on - the viewer saw a stream found and instantly skipped.
+     */
+    private fun retryOtherContainer(source: FrostSource, problem: PlaybackDiagnostics.Problem): Boolean {
+        if (!foreground || failed) return false
+        val fast = attemptAt > 0 && SystemClock.elapsedRealtime() - attemptAt <= 4_000
+        val parseFailure = (problem.code ?: 0) in 3_001..3_999 ||
+            problem.detail.contains("ParserException", true) ||
+            problem.detail.contains("UnrecognizedInputFormat", true) ||
+            problem.detail.contains("ContainerUnsupported", true)
+        if (!fast || !parseFailure) return false
+        val other = when (source.format) {
+            VodFormat.HLS -> VodFormat.MP4
+            VodFormat.MP4 -> VodFormat.HLS
+            VodFormat.DASH -> return false
+        }
+        if (!containerRetried.add("${source.identity}|${source.format.name}")) return false
+        lastFailure = "Retrying this source as ${other.name} · the stream was labelled ${source.format.name}."
+        ui.post { if (foreground && !failed) startSource(source.withFormat(other), compatible) }
+        return true
     }
 
     private fun retrySoftware(source: FrostSource): Boolean {
@@ -539,6 +985,16 @@ class MoviePlayerActivity : Activity() {
             val owner = player
             if (!failed && (owner == null || owner.playWhenReady)) {
                 val activeSource = currentSource
+                if (owner != null && !sourceConfirmed && owner.duration > 0) {
+                    if (skipIfBogusShortClip(owner)) {
+                        ui.postDelayed(this, 1000)
+                        return
+                    }
+                }
+                if (owner != null && frame && desiredPlay && owner.playWhenReady &&
+                    owner.playbackState == Player.STATE_READY && !owner.isPlaying) {
+                    owner.play()
+                }
                 if (!sourceConfirmed && frameAt > 0L && activeSource != null && VodSourceConfirmation.shouldRemember(
                         frameRendered = frame,
                         ready = owner?.playbackState == Player.STATE_READY,
@@ -551,20 +1007,31 @@ class MoviePlayerActivity : Activity() {
                     sourceConfirmed = true
                     status.text = "Playing · ${activeSource.label}"
                 }
+                val rebufferBudgetMs = if (sourceConfirmed) 45_000L else 18_000L
                 when {
-                    startupAt > 0 && now - startupAt >= 120_000 -> fail("Native movie startup timed out. Retry or choose another provider.")
-                    !frame && attemptAt > 0 && now - attemptAt >= 30_000 -> {
+                    startupAt > 0 && now - startupAt >= 60_000 -> fail("No picture within 60 seconds. Retry or choose another provider.")
+                    // A source that has not produced a picture in sixteen seconds is buffering, not starting:
+                    // move on rather than leave the viewer watching a spinner.
+                    !frame && attemptAt > 0 && now - attemptAt >= 16_000 -> {
                         trace?.timeout()
-                        lastFailure = "No picture from this movie source within 30 seconds."
+                        lastFailure = "No picture from this movie source within 16 seconds."
                         val source = currentSource
-                        if (source == null || trace?.canRetryDecoder() != true || !retrySoftware(source)) nextSource()
+                        if (source == null || (!retryWithoutSubtitles(source) && (trace?.canRetryDecoder() != true || !retrySoftware(source)))) {
+                            nextSource()
+                        }
                     }
-                    frame && bufferingAt > 0 && now - bufferingAt >= 40_000 -> {
-                        lastFailure = "The movie stream stopped responding."
-                        nextSource()
+                    frame && bufferingAt > 0 && now - bufferingAt >= rebufferBudgetMs -> {
+                        val source = currentSource
+                        if (source != null && retryWithoutSubtitles(source)) {
+                            // Retried same stream without slow/broken sidecar subtitles.
+                        } else {
+                            lastFailure = "The movie stream stopped responding."
+                            nextSource()
+                        }
                     }
                 }
             }
+            updateWatchTime()
             if (now - savedAt >= 5000) { captureProgress(); savedAt = now }
             ui.postDelayed(this, 1000)
         }
@@ -589,7 +1056,10 @@ class MoviePlayerActivity : Activity() {
         val id = title.id
         episodesLoading = true
         episodeLookup = io.submit {
-            val list = try { Movies.details("series", id).second.map { it.season to it.episode } } catch (_: Exception) { emptyList() }
+            val tmdbEps = try { Movies.details("series", id).second.map { it.season to it.episode } } catch (_: Exception) { emptyList() }
+            val list = tmdbEps.ifEmpty {
+                try { ElfuraClient.episodes(id).map { it.season to it.episode } } catch (_: Exception) { emptyList() }
+            }
             ui.post {
                 episodesLoading = false
                 if (!foreground || isDestroyed || title.id != id) return@post
@@ -619,19 +1089,502 @@ class MoviePlayerActivity : Activity() {
             d.dismiss(); val episode = episodes[index]; changeEpisode(title.copy(season = episode.first, episode = episode.second))
         }.setNegativeButton("Close", null).create())
     }
+    private fun currentServerDisplay(): String {
+        val s = currentSource ?: return provider.label
+        val name = s.scraperName.removePrefix("VidEmbed · ").trim()
+        return name.ifBlank { provider.label }
+    }
+
+    private fun currentQualityDisplay(): String {
+        val f = player?.videoFormat
+        return when {
+            f != null && f.height > 0 -> "Auto (${f.height}p)"
+            currentSource?.quality?.isNotBlank() == true -> currentSource!!.quality
+            else -> "Auto"
+        }
+    }
+
+    private fun currentAudioDisplay(): String {
+        val owner = player
+        if (owner != null) {
+            val groups = owner.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+            var idx = 0
+            for (g in groups) {
+                for (i in 0 until g.length) {
+                    if (g.isTrackSelected(i)) return formatVodAudioLabel(g.getTrackFormat(i), idx).substringBefore("  ·  ")
+                    idx++
+                }
+            }
+        }
+        return currentSource?.language?.takeIf { it.isNotBlank() } ?: "Auto"
+    }
+
+    private fun currentSubtitleDisplay(): String {
+        val owner = player ?: return "Off"
+        val groups = owner.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+        for (g in groups) {
+            for (i in 0 until g.length) {
+                if (g.isTrackSelected(i)) {
+                    val fmt = g.getTrackFormat(i)
+                    return fmt.label?.takeIf { it.isNotBlank() } ?: fmt.language ?: "On"
+                }
+            }
+        }
+        return "Off"
+    }
+
+    private fun settingsPanelCard(strokeColor: Int = 0xFF243248.toInt(), fillColor: Int = 0xF50B111E.toInt(), radiusDp: Float = 16f) =
+        GradientDrawable().apply {
+            setColor(fillColor)
+            cornerRadius = radiusDp * dp
+            setStroke((1 * dp).toInt().coerceAtLeast(1), strokeColor)
+        }
+
+    /** VidEmbed-style Stream Settings panel (Servers, Quality, Audio, Subtitle, Playback speed, Aspect, Crop, Loop). */
+    private fun showStreamSettings() {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = settingsPanelCard()
+            setPadding(px(20), px(18), px(20), px(18))
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, px(12))
+        }
+        header.addView(TextView(this).apply {
+            text = "Stream Settings"; textSize = 18f; setTextColor(Color.WHITE)
+            typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_bold)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(TextView(this).apply {
+            text = "✕"; textSize = 16f; setTextColor(0xFF94A3B8.toInt())
+            isFocusable = true; isClickable = true; setPadding(px(10), px(4), px(6), px(4))
+            setOnClickListener { dialog?.dismiss() }
+        })
+        panel.addView(header)
+        panel.addView(View(this).apply { setBackgroundColor(0xFF1E293B.toInt()) }, LinearLayout.LayoutParams(-1, px(1).coerceAtLeast(1)))
+
+        fun sectionHeader(label: String) = TextView(this).apply {
+            text = label; textSize = 11f; letterSpacing = 0.08f; setTextColor(0xFF64748B.toInt())
+            typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
+            setPadding(px(4), px(14), px(4), px(6))
+        }
+
+        fun settingRow(titleText: String, valueText: String, onClick: () -> Unit): LinearLayout {
+            val rowView = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                isFocusable = true; isClickable = true
+                setPadding(px(10), px(11), px(10), px(11))
+                background = GradientDrawable().apply { cornerRadius = 10f * dp; setColor(Color.TRANSPARENT) }
+                setOnFocusChangeListener { v, focused ->
+                    (v.background as? GradientDrawable)?.setColor(if (focused) 0xFF162236.toInt() else Color.TRANSPARENT)
+                }
+                setOnClickListener { onClick() }
+            }
+            rowView.addView(TextView(this).apply {
+                text = titleText; textSize = 15f; setTextColor(Color.WHITE)
+                typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            rowView.addView(TextView(this).apply {
+                text = "$valueText  ›"; textSize = 14f; setTextColor(0xFF94A3B8.toInt())
+            })
+            return rowView
+        }
+
+        fun toggleRow(titleText: String, enabled: Boolean, onToggle: (Boolean) -> Unit): LinearLayout {
+            var state = enabled
+            val rowView = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                isFocusable = true; isClickable = true
+                setPadding(px(10), px(11), px(10), px(11))
+                background = GradientDrawable().apply { cornerRadius = 10f * dp; setColor(Color.TRANSPARENT) }
+                setOnFocusChangeListener { v, focused ->
+                    (v.background as? GradientDrawable)?.setColor(if (focused) 0xFF162236.toInt() else Color.TRANSPARENT)
+                }
+            }
+            rowView.addView(TextView(this).apply {
+                text = titleText; textSize = 15f; setTextColor(Color.WHITE)
+                typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            val pill = TextView(this).apply {
+                text = if (state) "ON" else "OFF"
+                textSize = 12f
+                setTextColor(if (state) 0xFF04131C.toInt() else 0xFF94A3B8.toInt())
+                setPadding(px(12), px(4), px(12), px(4))
+                background = GradientDrawable().apply {
+                    cornerRadius = 12f * dp
+                    setColor(if (state) 0xFF06B6D4.toInt() else 0xFF1E293B.toInt())
+                }
+            }
+            rowView.addView(pill)
+            rowView.setOnClickListener {
+                state = !state
+                pill.text = if (state) "ON" else "OFF"
+                pill.setTextColor(if (state) 0xFF04131C.toInt() else 0xFF94A3B8.toInt())
+                (pill.background as? GradientDrawable)?.setColor(if (state) 0xFF06B6D4.toInt() else 0xFF1E293B.toInt())
+                onToggle(state)
+            }
+            return rowView
+        }
+
+        panel.addView(sectionHeader("STREAM & SERVERS"))
+        panel.addView(settingRow("Servers", currentServerDisplay()) { showServersPanel() })
+        panel.addView(settingRow("Quality", currentQualityDisplay()) {
+            val owner = player
+            if (owner == null || owner.currentTracks.groups.none { it.type == C.TRACK_TYPE_VIDEO }) {
+                Toast.makeText(this, "No selectable video quality tracks yet.", Toast.LENGTH_SHORT).show()
+            } else {
+                showDialog(TrackSelectionDialogBuilder(this, "Video quality", owner, C.TRACK_TYPE_VIDEO)
+                    .setAllowAdaptiveSelections(true).build())
+            }
+        })
+        panel.addView(settingRow("Audio", currentAudioDisplay()) { showQuickAudioMenu() })
+        panel.addView(settingRow("Subtitle", currentSubtitleDisplay()) {
+            val owner = player
+            if (owner == null || owner.currentTracks.groups.none { it.type == C.TRACK_TYPE_TEXT }) {
+                Toast.makeText(this, "No subtitles available on this stream.", Toast.LENGTH_SHORT).show()
+            } else {
+                showDialog(TrackSelectionDialogBuilder(this, "Subtitles", owner, C.TRACK_TYPE_TEXT)
+                    .setShowDisableOption(true).build())
+            }
+        })
+
+        panel.addView(sectionHeader("PLAYBACK"))
+        val speedLabel = if (playbackSpeed == 1.0f) "1x" else "${playbackSpeed}x"
+        panel.addView(settingRow("Playback speed", speedLabel) { showSpeedMenu() })
+        panel.addView(settingRow("Aspect", vodAspectLabel().removePrefix("Screen: ")) {
+            cycleVodAspect()
+            showStreamSettings()
+        })
+
+        panel.addView(sectionHeader("ENHANCEMENTS"))
+        panel.addView(toggleRow("Crop black bars", cropBlackBars) { on ->
+            cropBlackBars = on
+            applyAspectOrCrop()
+        })
+        panel.addView(toggleRow("Loop", loopPlayback) { on ->
+            loopPlayback = on
+            player?.repeatMode = if (on) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        })
+
+        val scroll = ScrollView(this).apply { addView(panel) }
+        val d = Dialog(this)
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        d.setContentView(scroll)
+        d.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        showDialog(d)
+        d.window?.setLayout(minOf(px(440), (resources.displayMetrics.widthPixels * 0.88f).toInt()), -2)
+    }
+
+    private fun showSpeedMenu() {
+        val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+        val labels = speeds.map { s ->
+            val tag = if (s == 1.0f) "1x (Normal)" else "${s}x"
+            if (kotlin.math.abs(playbackSpeed - s) < 0.01f) "✓  $tag" else tag
+        }.toTypedArray()
+        showDialog(AlertDialog.Builder(this).setTitle("Playback speed")
+            .setItems(labels) { _, idx ->
+                playbackSpeed = speeds[idx]
+                player?.setPlaybackSpeed(playbackSpeed)
+                Toast.makeText(this, "Speed: ${if (playbackSpeed == 1.0f) "1x" else "${playbackSpeed}x"}", Toast.LENGTH_SHORT).show()
+            }.setNegativeButton("Close", null).create())
+    }
+
+    /** VidEmbed-style Servers list (Citadel, MovieBox, Knight, Toulouse, Nantes, Montpellier, Bordeaux, Nice, Rennes, Lyon, Paris, Lille + Test Servers). */
+    private fun showServersPanel() {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = settingsPanelCard()
+            setPadding(px(18), px(16), px(18), px(16))
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, px(12))
+        }
+        header.addView(TextView(this).apply {
+            text = "Servers"; textSize = 18f; setTextColor(Color.WHITE)
+            typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_bold)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        val testBtn = TextView(this).apply {
+            text = "Test Servers"; textSize = 12f; setTextColor(0xFF04131C.toInt())
+            typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
+            setPadding(px(12), px(6), px(12), px(6))
+            isFocusable = true; isClickable = true
+            background = GradientDrawable().apply { cornerRadius = 10f * dp; setColor(0xFF06B6D4.toInt()) }
+        }
+        header.addView(testBtn, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = px(10) })
+        header.addView(TextView(this).apply {
+            text = "✕"; textSize = 16f; setTextColor(0xFF94A3B8.toInt())
+            isFocusable = true; isClickable = true; setPadding(px(8), px(4), px(4), px(4))
+            setOnClickListener { dialog?.dismiss() }
+        })
+        container.addView(header)
+
+        val listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        container.addView(ScrollView(this).apply { addView(listBox) }, LinearLayout.LayoutParams(-1, minOf(px(440), (resources.displayMetrics.heightPixels * 0.65f).toInt())))
+
+        fun renderDirectory(entries: List<VidEmbedClient.ServerEntry>, health: Map<String, VidEmbedClient.HealthResult>) {
+            listBox.removeAllViews()
+            val activeName = currentServerDisplay()
+            for (entry in entries) {
+                val active = activeName.equals(entry.name, true)
+                val h = health[entry.id]
+                val statusText = when {
+                    h == null -> "${entry.protocol}  ·  Online"
+                    !h.reachable -> "${entry.protocol}  ·  Offline"
+                    h.latencyMs != null -> "${entry.protocol}  ·  ${h.latencyMs}ms"
+                    else -> "${entry.protocol}  ·  Online"
+                }
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    isFocusable = true; isClickable = true
+                    setPadding(px(14), px(12), px(14), px(12))
+                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8) }
+                    background = settingsPanelCard(
+                        strokeColor = if (active) 0xFF06B6D4.toInt() else 0xFF223047.toInt(),
+                        fillColor = if (active) 0xFF0C2233.toInt() else 0xFF101826.toInt(),
+                        radiusDp = 12f
+                    )
+                    setOnFocusChangeListener { v, focused ->
+                        (v.background as? GradientDrawable)?.setStroke(px(1).coerceAtLeast(2),
+                            if (focused) 0xFF06B6D4.toInt() else if (active) 0xFF06B6D4.toInt() else 0xFF223047.toInt())
+                    }
+                    setOnClickListener {
+                        dialog?.dismiss()
+                        desiredPlay = true
+                        pinnedOg = true
+                        val matched = (ogCache + sources).firstOrNull { it.scraperName.contains(entry.name, true) }
+                        if (matched != null) {
+                            begin(FrostProvider.OG, matched)
+                        } else {
+                            message("Connecting ${entry.name}…", true)
+                            io.submit {
+                                val resolved = VidEmbedClient.resolveEmbedServer(entry, title)
+                                ui.post {
+                                    if (!this@MoviePlayerActivity.foreground || isDestroyed) return@post
+                                    if (resolved.isNotEmpty()) {
+                                        ogCache = (resolved + ogCache).distinctBy { it.identity }
+                                        begin(FrostProvider.OG, resolved.first())
+                                    } else {
+                                        spinner.visibility = View.GONE
+                                        if (!failed && player != null) {
+                                            status.text = "${entry.name} has no direct stream on this title."
+                                            setOverlayVisible(false)
+                                        }
+                                        Toast.makeText(this@MoviePlayerActivity, "${entry.name} has no direct native stream for this title.", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                left.addView(TextView(this).apply {
+                    text = entry.name; textSize = 15f
+                    setTextColor(if (active) 0xFF22D3EE.toInt() else Color.WHITE)
+                    typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
+                })
+                left.addView(TextView(this).apply {
+                    text = statusText; textSize = 12f; typeface = Typeface.MONOSPACE
+                    setTextColor(if (h?.reachable == false) 0xFFEF4444.toInt() else 0xFF94A3B8.toInt())
+                })
+                card.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
+                if (active) {
+                    card.addView(TextView(this).apply { text = "✓"; textSize = 16f; setTextColor(0xFF06B6D4.toInt()) })
+                }
+                listBox.addView(card)
+            }
+            for ((label, prov) in listOf("TG FROST (Native Fallback)" to FrostProvider.FROST, "TG OUT (Native Fallback)" to FrostProvider.OUT)) {
+                val active = provider == prov && currentSource?.scraperName?.startsWith("VidEmbed") != true
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    isFocusable = true; isClickable = true
+                    setPadding(px(14), px(12), px(14), px(12))
+                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8) }
+                    background = settingsPanelCard(
+                        strokeColor = if (active) 0xFF06B6D4.toInt() else 0xFF223047.toInt(),
+                        fillColor = 0xFF101826.toInt(), radiusDp = 12f
+                    )
+                    setOnClickListener {
+                        dialog?.dismiss(); desiredPlay = true; pinnedOg = false; begin(prov, fresh = true)
+                    }
+                }
+                card.addView(TextView(this).apply {
+                    text = label; textSize = 14f; setTextColor(Color.WHITE)
+                    typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                if (active) card.addView(TextView(this).apply { text = "✓"; textSize = 16f; setTextColor(0xFF06B6D4.toInt()) })
+                listBox.addView(card)
+            }
+        }
+
+        if (vidEmbedDirectory.isNotEmpty()) {
+            renderDirectory(vidEmbedDirectory, vidEmbedHealth)
+        } else {
+            listBox.addView(TextView(this).apply {
+                text = "Loading VidEmbed servers…"; textSize = 13f; setTextColor(0xFF94A3B8.toInt())
+                setPadding(px(8), px(16), px(8), px(16))
+            })
+            io.submit {
+                val dir = VidEmbedClient.fetchServerDirectory(title)
+                ui.post {
+                    if (!foreground || isDestroyed) return@post
+                    vidEmbedDirectory = dir
+                    renderDirectory(dir, vidEmbedHealth)
+                }
+            }
+        }
+
+        testBtn.setOnClickListener {
+            testBtn.text = "Testing…"
+            io.submit {
+                val dir = vidEmbedDirectory.ifEmpty { VidEmbedClient.fetchServerDirectory(title) }
+                val health = VidEmbedClient.fetchHealth(title)
+                ui.post {
+                    if (!foreground || isDestroyed) return@post
+                    vidEmbedDirectory = dir
+                    vidEmbedHealth = health
+                    testBtn.text = "Test Servers"
+                    renderDirectory(dir, health)
+                }
+            }
+        }
+
+        val d = Dialog(this)
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        d.setContentView(container)
+        d.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        showDialog(d)
+        d.window?.setLayout(minOf(px(440), (resources.displayMetrics.widthPixels * 0.88f).toInt()), -2)
+    }
+
     private fun showSources() {
-        val labels = mutableListOf("Reload TG FROST (native)", "Try TG OUT (native)")
-        labels.addAll(sources.mapIndexed { index, source -> "${index + 1}. ${source.label}" })
-        val snapshot = sources
+        if (directSources.isNotEmpty()) {
+            val items = directSources.mapIndexed { idx, s ->
+                val active = if (currentSource?.identity == s.identity) "Now playing · " else ""
+                "$active${idx + 1}. ${s.label}"
+            }.toTypedArray()
+            showDialog(AlertDialog.Builder(this).setTitle("StarShare stream format")
+                .setItems(items) { _, index ->
+                    directSources.getOrNull(index)?.let { chosen ->
+                        desiredPlay = true
+                        begin(FrostProvider.OG, chosen)
+                    }
+                }.setNegativeButton("Close", null).create())
+            return
+        }
+        val labels = mutableListOf(
+            "Reload VidEmbed · Citadel / Velvet (#1 · Hindi & Multi-Audio)",
+            "Try TG FROST (native)",
+            "Try TG OUT (native)"
+        )
+        // The OG sources this title already produced stay listable: picking another provider used to replace
+        // the list, so the only OG entry disappeared exactly when it was needed again.
+        val ogFound = (ogCache.ifEmpty { OgNative.cached(title) }).distinctBy { it.identity }
+        val firstFound = labels.size
+        labels.addAll(ogFound.mapIndexed { index, source -> "${index + 1}. ${source.label}" })
+        val firstSource = labels.size
+        val listed = sources.filter { source -> ogFound.none { it.identity == source.identity } }
+        labels.addAll(listed.mapIndexed { index, source -> "${index + 1}. ${source.label}" })
+        // Native only. The site-server entries and the browser-engine switch were removed with the engine: on a
+        // television that engine is what took the app down, so every entry here plays in this player.
         val request = title
-        showDialog(AlertDialog.Builder(this).setTitle("Movie source / quality / language")
+        showDialog(AlertDialog.Builder(this).setTitle("Movie source / server")
             .setItems(labels.toTypedArray()) { _, index ->
                 if (title != request) return@setItems
                 desiredPlay = true
-                when (index) { 0 -> begin(FrostProvider.FROST); 1 -> begin(FrostProvider.OUT)
-                    else -> snapshot.getOrNull(index - 2)?.let { begin(it.provider, it) } }
+                when {
+                    index == 0 -> { pinnedOg = true; begin(FrostProvider.OG, fresh = true) }
+                    index == 1 -> { pinnedOg = false; begin(FrostProvider.FROST, fresh = true) }
+                    index == 2 -> { pinnedOg = false; begin(FrostProvider.OUT, fresh = true) }
+                    index >= firstSource -> listed.getOrNull(index - firstSource)?.let {
+                        pinnedOg = (it.provider == FrostProvider.OG)
+                        begin(it.provider, it)
+                    }
+                    else -> ogFound.getOrNull(index - firstFound)?.let {
+                        pinnedOg = true
+                        begin(it.provider, it)
+                    }
+                }
             }.setNegativeButton("Close", null).create())
     }
+
+    private fun formatVodAudioLabel(format: Format, fallbackIndex: Int): String {
+        val rawLang = format.language?.trim().orEmpty()
+        val langName = when {
+            rawLang.isBlank() || rawLang.equals("und", true) -> ""
+            rawLang.equals("hi", true) || rawLang.equals("hin", true) -> "Hindi"
+            rawLang.equals("en", true) || rawLang.equals("eng", true) -> "English"
+            else -> runCatching {
+                Locale.forLanguageTag(rawLang).getDisplayLanguage(Locale.ENGLISH)
+                    .takeIf { it.isNotBlank() && !it.equals(rawLang, true) }
+            }.getOrNull() ?: rawLang.uppercase(Locale.ROOT)
+        }
+        val titleLabel = format.label?.trim().orEmpty()
+        val primary = when {
+            langName.isNotBlank() && titleLabel.isNotBlank() && !titleLabel.equals(langName, true) -> "$langName ($titleLabel)"
+            langName.isNotBlank() -> langName
+            titleLabel.isNotBlank() -> titleLabel
+            else -> "Track ${fallbackIndex + 1}"
+        }
+        val channels = when (format.channelCount) {
+            1 -> "Mono"; 2 -> "Stereo"; 6 -> "5.1"; 8 -> "7.1"
+            else -> if (format.channelCount > 0) "${format.channelCount}ch" else ""
+        }
+        val codec = NativePlaybackPolicy.audioCodecLabel(format.sampleMimeType.orEmpty())
+        val details = listOf(codec, channels).filter { it.isNotBlank() }.joinToString(" · ")
+        return if (details.isNotBlank()) "$primary  ·  $details" else primary
+    }
+
+    private fun showQuickAudioMenu() {
+        val owner = player
+        val audioGroups = owner?.currentTracks?.groups?.filter { it.type == C.TRACK_TYPE_AUDIO }.orEmpty()
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        var counter = 0
+        for (group in audioGroups) {
+            for (i in 0 until group.length) {
+                if (!group.isTrackSupported(i)) { counter++; continue }
+                val fmt = group.getTrackFormat(i)
+                val selected = group.isTrackSelected(i)
+                val label = "${if (selected) "✓  " else ""}${formatVodAudioLabel(fmt, counter)}"
+                val mediaGroup = group.mediaTrackGroup
+                val trackIdx = i
+                items += label to {
+                    if (owner != null && player === owner) {
+                        val langCode = fmt.language?.trim()?.lowercase(Locale.ROOT).orEmpty()
+                        if (langCode.startsWith("hi")) prefs.edit().putString("preferred_audio_lang", "hi").apply()
+                        else if (langCode.startsWith("en")) prefs.edit().putString("preferred_audio_lang", "en").apply()
+                        owner.trackSelectionParameters = owner.trackSelectionParameters.buildUpon()
+                            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                            .addOverride(TrackSelectionOverride(mediaGroup, listOf(trackIdx)))
+                            .build()
+                        Toast.makeText(this, "Audio: ${formatVodAudioLabel(fmt, trackIdx).substringBefore("  ·  ")}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                counter++
+            }
+        }
+        // Separate-URL language streams (e.g. VidEmbed Citadel/Toulouse Hindi, English, Tamil, Telugu).
+        val langStreams = sources.filter { it.language.isNotBlank() }.distinctBy { "${it.language}|${it.scraperName}" }
+        for (src in langStreams) {
+            val active = currentSource?.identity == src.identity
+            val prefix = if (active) "✓  " else ""
+            items += "$prefix${src.language}  ·  ${src.scraperName}" to {
+                if (!active) {
+                    desiredPlay = true
+                    begin(src.provider, src)
+                }
+            }
+        }
+        if (items.isEmpty()) {
+            Toast.makeText(this, "No selectable audio tracks yet.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        showDialog(AlertDialog.Builder(this).setTitle("Audio track / language")
+            .setItems(items.map { it.first }.toTypedArray()) { _, idx -> items[idx].second() }
+            .setNegativeButton("Close", null).create())
+    }
+
     private fun showTracks() {
         val owner = player ?: run { showSources(); return }
         showDialog(AlertDialog.Builder(this).setTitle("Native track controls")
@@ -647,6 +1600,20 @@ class MoviePlayerActivity : Activity() {
                     .setAllowAdaptiveSelections(type == C.TRACK_TYPE_VIDEO).setShowDisableOption(type == C.TRACK_TYPE_TEXT).build())
             }.setNegativeButton("Close", null).create())
     }
+    private fun startDownloadCurrent() {
+        val src = currentSource ?: (ogCache + sources).firstOrNull()
+        if (src == null) {
+            Toast.makeText(this, "Wait for stream to load before downloading.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val entry = VodDownloads.enqueue(this, titleName.ifBlank { "Video" }, title, "", src)
+        if (entry != null) {
+            Toast.makeText(this, "Downloading ${entry.name} (check Downloads section)", Toast.LENGTH_LONG).show()
+        } else {
+            Toast.makeText(this, "Download manager unavailable on this device.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun showDetails() {
         val text = TextView(this).apply {
             setTextColor(Color.WHITE); textSize = 13f; typeface = Typeface.MONOSPACE
@@ -656,7 +1623,9 @@ class MoviePlayerActivity : Activity() {
                 "App process: ${if (android.os.Process.is64Bit()) "64-bit" else "32-bit"}\n" +
                 "TMDB ${title.id} · ${title.type} · S${title.season} E${title.episode}\n" +
                 "TV reported codec-limit fallback: $television\n" +
-                "No Gecko, live offsets or Jio authentication is used.\n\n${diagnostics.report()}"
+                "No Gecko, live offsets or Jio authentication is used.\n" +
+                (if (OgNative.lastReport().isNotBlank()) "\nOG servers:\n${OgNative.lastReport()}\n" else "") +
+                "\n${diagnostics.report()}"
         }
         showDialog(AlertDialog.Builder(this).setTitle("Movie playback details")
             .setView(ScrollView(this).apply { addView(text) }).setPositiveButton("Close", null).create())
@@ -693,7 +1662,7 @@ class MoviePlayerActivity : Activity() {
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_BACK -> { finish(); return true }
-                KeyEvent.KEYCODE_MENU -> { showSources(); return true }
+                KeyEvent.KEYCODE_MENU -> { showStreamSettings(); return true }
                 KeyEvent.KEYCODE_INFO -> { showDetails(); return true }
                 KeyEvent.KEYCODE_MEDIA_PLAY -> { desiredPlay = true; player?.play(); return true }
                 KeyEvent.KEYCODE_MEDIA_PAUSE -> { desiredPlay = false; player?.pause(); return true }
@@ -703,7 +1672,10 @@ class MoviePlayerActivity : Activity() {
                 KeyEvent.KEYCODE_MEDIA_NEXT -> { if (title.isSeries) nextEpisode(); return true }
                 KeyEvent.KEYCODE_MEDIA_REWIND -> { player?.seekBack(); view.showController(); return true }
                 KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { player?.seekForward(); view.showController(); return true }
-                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (!view.isControllerFullyVisible) {
+                // Netflix transport: left/right always steps ∓10s, whether the controller is up or not,
+                // so seeking never means climbing to the ±10s buttons. A focused action button or an
+                // open dialog still owns the keys via the guards above; up/down still moves focus.
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
                     if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) player?.seekBack() else player?.seekForward()
                     view.showController(); return true
                 }
@@ -718,15 +1690,19 @@ class MoviePlayerActivity : Activity() {
     private fun hideSystemUi() = ImmersiveUi.hide(window)
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideSystemUi() }
     override fun onSaveInstanceState(out: Bundle) {
-        if (initialized) { captureProgress(); out.putInt("season", title.season); out.putInt("episode", title.episode)
-            out.putLong("position", lastPosition); out.putBoolean("play", desiredPlay) }
+        if (initialized) {
+            captureProgress()
+            out.putInt("season", title.season); out.putInt("episode", title.episode)
+            out.putInt("runtime", expectedRuntimeMinutes); out.putBoolean("pinned_og", pinnedOg)
+            out.putLong("position", lastPosition); out.putBoolean("play", desiredPlay); out.putString("provider", provider.id)
+        }
         super.onSaveInstanceState(out)
     }
     override fun finish() {
         // Detach the SurfaceView before revealing the detail screen, including on older TV firmware.
         if (initialized) {
             captureProgress(); foreground = false; generation++
-            lookup?.cancel(true); resolver.cancel(); dialog?.dismiss(); releasePlayer()
+            lookup?.cancel(true); runtimeLookup?.cancel(true); runtimeLookup = null; resolver.cancel(); dialog?.dismiss(); releasePlayer()
             ui.removeCallbacksAndMessages(null)
         }
         super.finish()
@@ -735,7 +1711,8 @@ class MoviePlayerActivity : Activity() {
     override fun onStop() {
         foreground = false; generation++
         if (initialized) captureProgress()
-        lookup?.cancel(true); episodeLookup?.cancel(true); episodesLoading = false; resolver.cancel()
+        lookup?.cancel(true); episodeLookup?.cancel(true); runtimeLookup?.cancel(true); runtimeLookup = null
+        episodesLoading = false; resolver.cancel()
         dialog?.dismiss(); releasePlayer(); ui.removeCallbacksAndMessages(null)
         super.onStop()
     }

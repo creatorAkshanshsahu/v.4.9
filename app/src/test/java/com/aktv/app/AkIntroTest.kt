@@ -46,8 +46,27 @@ class AkIntroTest {
         var done = 0; view.onDone = { done++ }
         view.start()
         val beforeDetach = done // Reduced-motion environments may legitimately finish immediately.
-        view.javaClass.getDeclaredMethod("onDetachedFromWindow").apply { isAccessible = true }.invoke(view)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+        AkIntroView::class.java.getDeclaredMethod("onDetachedFromWindow").apply { isAccessible = true }.invoke(view)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(8))
         assertEquals(beforeDetach, done)
+    }
+
+    @Test fun `the boot sequence credits the operator and types every line before the reveal`() {
+        assertTrue("the entrance must keep the creator's name", CyberBoot.LINES.any { "AKSHANSH SAHU" in it })
+        assertTrue(CyberBoot.LINES.first().contains("STREAMR"))
+        CyberBoot.LINES.indices.forEach { i ->
+            assertEquals("line $i hidden at the start", 0, CyberBoot.typed(i, 0f))
+            // The home is revealed at 3.6 s of 4.4 s; every line has finished typing by then.
+            assertEquals("line $i fully typed before the reveal", CyberBoot.LINES[i].length, CyberBoot.typed(i, 3_600f / 4_400f))
+        }
+        assertEquals(0, CyberBoot.typed(99, 0.5f))
+    }
+
+    @Test fun `entrance plays on cold starts and skips on warm returns`() {
+        assertTrue(IntroPolicy.shouldPlay(0, 1_000_000))
+        assertTrue(IntroPolicy.shouldPlay(1_000_000, 1_000_000 + IntroPolicy.WARM_WINDOW_MS))
+        assertTrue(IntroPolicy.shouldPlay(1_000_000, 1_000_000 + IntroPolicy.WARM_WINDOW_MS + 1))
+        assertFalse(IntroPolicy.shouldPlay(1_000_000, 1_000_000 + IntroPolicy.WARM_WINDOW_MS - 1))
+        assertFalse(IntroPolicy.shouldPlay(1_000_000, 1_000_001))
     }
 }
