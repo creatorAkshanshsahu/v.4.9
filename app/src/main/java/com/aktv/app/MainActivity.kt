@@ -647,6 +647,7 @@ class MainActivity : AppCompatActivity() {
         phoneSearchBtn.background = phoneSegBgs[phoneSegs.size]
         phoneSearchBtn.setOnClickListener { openSearch() }
         phoneSearchBtn.setOnFocusChangeListener { _, _ -> styleSegs() }
+        setupLumaTvChrome()
 
         home = findViewById(R.id.home); homeFocusMode = home.descendantFocusability
         guide = findViewById(R.id.guide); guideScrim = findViewById(R.id.guideScrim); guideDivider = findViewById(R.id.guideDivider)
@@ -1180,8 +1181,156 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<TextView>(R.id.librarySummary).text = if (count > 0) "$count ${if (channelsTab) "channels" else "titles"}  ·  Native playback" else "LIVE + ON DEMAND"
         styleFlixView()
+        styleLumaSidebar()
         findViewById<View>(R.id.heroMedia)?.nextFocusUpId = segs[posOf(tab)].id
         heroCard2.nextFocusUpId = segs[posOf(tab)].id
+    }
+
+    private data class SidebarEntry(val row: LinearLayout, val label: TextView, val indicator: View, val tabId: Int?)
+    private val lumaSidebarEntries = mutableListOf<SidebarEntry>()
+    private var lumaSideBrandText: View? = null
+
+    private fun setupLumaTvChrome() {
+        // 1. Luma Cinematic Entrance Overlay
+        val intro = findViewById<FrameLayout>(R.id.lumaIntroLayer)
+        if (intro != null && !safeMode && !crashScreen) {
+            intro.visibility = View.VISIBLE
+            intro.alpha = 1f
+            var dismissed = false
+            val dismissIntro = {
+                if (!dismissed) {
+                    dismissed = true
+                    intro.animate().alpha(0f).setDuration(380).withEndAction {
+                        intro.visibility = View.GONE
+                    }.start()
+                }
+            }
+            intro.setOnClickListener { dismissIntro() }
+            intro.setOnKeyListener { _, _, _ -> dismissIntro(); true }
+            ui.postDelayed({ if (!isFinishing && !isDestroyed) dismissIntro() }, 1650L)
+        }
+
+        // 2. TV Floating Left Glass Sidebar (keeps mobile layout untouched)
+        val sideNav = findViewById<LinearLayout>(R.id.lumaSideNav) ?: return
+        if (BuildConfig.MOBILE) {
+            sideNav.visibility = View.GONE
+            return
+        }
+        findViewById<View>(R.id.navRail)?.visibility = View.GONE
+        sideNav.visibility = View.VISIBLE
+        sideNav.background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = 22f * dp
+            setColor(0xEB0B111A.toInt())
+            setStroke((1f * dp).toInt().coerceAtLeast(1), 0x29FFFFFF)
+        }
+        val leftPad = (94f * dp).toInt()
+        heroText.setPadding(leftPad, heroText.paddingTop, (24f * dp).toInt(), heroText.paddingBottom)
+        findViewById<View>(R.id.flixChipScroll)?.setPadding(leftPad, (3f * dp).toInt(), (24f * dp).toInt(), (3f * dp).toInt())
+        findViewById<View>(R.id.sectionHeader)?.setPadding(leftPad, 0, (24f * dp).toInt(), 0)
+        rowsView.setPadding(leftPad, rowsView.paddingTop, (18f * dp).toInt(), rowsView.paddingBottom)
+
+        sideNav.removeAllViews()
+        lumaSidebarEntries.clear()
+
+        // Brand lockup at top
+        val brandRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding((10f * dp).toInt(), (4f * dp).toInt(), (8f * dp).toInt(), (14f * dp).toInt())
+        }
+        brandRow.addView(ImageView(this).apply {
+            setImageResource(R.drawable.streamr_icon_fg_vector); scaleType = ImageView.ScaleType.FIT_CENTER
+        }, LinearLayout.LayoutParams((30f * dp).toInt(), (30f * dp).toInt()))
+        val brandTxt = TextView(this).apply {
+            text = "STREAMR"; textSize = 15f; setTextColor(Color.WHITE); letterSpacing = 0.14f
+            typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MainActivity, R.font.rajdhani_bold)
+            setPadding((12f * dp).toInt(), 0, 0, 0)
+            visibility = View.GONE
+        }
+        lumaSideBrandText = brandTxt
+        brandRow.addView(brandTxt)
+        sideNav.addView(brandRow)
+
+        fun setExpanded(expanded: Boolean) {
+            val targetW = ((if (expanded) 204f else 68f) * dp).toInt()
+            if (sideNav.layoutParams.width != targetW) {
+                sideNav.layoutParams = (sideNav.layoutParams as FrameLayout.LayoutParams).apply { width = targetW }
+            }
+            lumaSideBrandText?.visibility = if (expanded) View.VISIBLE else View.GONE
+            lumaSidebarEntries.forEach { it.label.visibility = if (expanded) View.VISIBLE else View.GONE }
+        }
+
+        fun addNavItem(iconGlyph: String, labelText: String, tabId: Int?, onClick: () -> Unit) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                isFocusable = true; isClickable = true
+                setPadding((8f * dp).toInt(), (9f * dp).toInt(), (10f * dp).toInt(), (9f * dp).toInt())
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = (4f * dp).toInt() }
+                nextFocusRightId = R.id.heroMedia
+            }
+            val indicator = View(this).apply {
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 3f * dp; setColor(0xFFFFFFFF.toInt())
+                }
+                visibility = View.INVISIBLE
+            }
+            row.addView(indicator, LinearLayout.LayoutParams((3f * dp).toInt(), (18f * dp).toInt()).apply { marginEnd = (10f * dp).toInt() })
+            row.addView(TextView(this).apply {
+                text = iconGlyph; textSize = 16f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            }, LinearLayout.LayoutParams((26f * dp).toInt(), -2))
+            val label = TextView(this).apply {
+                text = labelText; textSize = 13f; setTextColor(0xFFE2E8F0.toInt())
+                typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MainActivity, R.font.sora_semibold)
+                setPadding((10f * dp).toInt(), 0, 0, 0)
+                visibility = View.GONE
+                maxLines = 1
+            }
+            row.addView(label)
+            val entry = SidebarEntry(row, label, indicator, tabId)
+            lumaSidebarEntries += entry
+            row.setOnClickListener { onClick() }
+            row.setOnFocusChangeListener { _, hasFocus ->
+                val anyFocused = hasFocus || lumaSidebarEntries.any { it.row.isFocused }
+                setExpanded(anyFocused)
+                styleLumaSidebar()
+            }
+            sideNav.addView(row)
+        }
+
+        val items = listOf(
+            Triple("◉", "Live TV", tabIds[0]),
+            Triple("◈", "JioTV", tabIds[1]),
+            Triple("▣", "maxTV", tabIds[2]),
+            Triple("◆", "Fusion", tabIds[3]),
+            Triple("▶", "Movies", tabIds[4]),
+            Triple("▤", "Series", tabIds[5]),
+            Triple("★", "StarShare", tabIds[6])
+        )
+        for ((glyph, title, id) in items) {
+            addNavItem(glyph, title, id) { switchTab(id) }
+        }
+        sideNav.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        addNavItem("⌕", "Search", null) { openSearch() }
+        addNavItem("↻", "Updates", null) { checkForUpdates(interactive = true, force = true) }
+        addNavItem("AS", "Akshansh · v$appVersion", null) { showAboutSheet() }
+        styleLumaSidebar()
+    }
+
+    private fun styleLumaSidebar() {
+        for (entry in lumaSidebarEntries) {
+            val active = entry.tabId != null && entry.tabId == tab
+            val focused = entry.row.isFocused
+            entry.indicator.visibility = if (active || focused) View.VISIBLE else View.INVISIBLE
+            entry.row.background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 12f * dp
+                setColor(when {
+                    focused -> 0x38FFFFFF
+                    active -> 0x1FFFFFFF
+                    else -> Color.TRANSPARENT
+                })
+                if (focused) setStroke((1f * dp).toInt().coerceAtLeast(1), 0x80FFFFFF.toInt())
+            }
+            entry.label.setTextColor(if (active || focused) Color.WHITE else 0xFF94A3B8.toInt())
+        }
     }
 
     /** A restrained scale lift and bright focus ring, with no blur pass on low-memory TV hardware. */
