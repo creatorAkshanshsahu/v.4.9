@@ -116,16 +116,17 @@ internal object OgNative {
             val raw = runCatching { ElfuraClient.resolve(title) }.getOrDefault(emptyList())
             FrostPreflight.keep(raw)
         })
-        val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(9_000L)
-        fun <T> awaitBounded(f: Future<T>, fallback: T): T {
-            val rem = (deadlineNs - System.nanoTime()).coerceAtLeast(100_000_000L)
+        val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(4_500L)
+        fun <T> awaitBounded(f: Future<T>, fallback: T, maxWaitMs: Long = 4_500L): T {
+            val rem = minOf((deadlineNs - System.nanoTime()).coerceAtLeast(300_000_000L), TimeUnit.MILLISECONDS.toNanos(maxWaitMs))
             return try { f.get(rem, TimeUnit.NANOSECONDS) } catch (_: Exception) { f.cancel(true); fallback }
         }
-        val vidrift = awaitBounded(vidriftTask, emptyList())
-        val autoembed = awaitBounded(autoembedTask, emptyList())
-        val vidembed = awaitBounded(vidembedTask, emptyList())
-        val vidlink = awaitBounded(vidlinkTask, emptyList())
-        val elfura = awaitBounded(elfuraTask, emptyList())
+        // Await primary native resolvers (VidRift + VidEmbed) first so they are never starved by slower mirrors.
+        val vidrift = awaitBounded(vidriftTask, emptyList(), 4_000L)
+        val vidembed = awaitBounded(vidembedTask, emptyList(), 4_000L)
+        val autoembed = awaitBounded(autoembedTask, emptyList(), 1_500L)
+        val vidlink = awaitBounded(vidlinkTask, emptyList(), 1_200L)
+        val elfura = awaitBounded(elfuraTask, emptyList(), 1_200L)
         pool.shutdownNow()
         notes += "VidRift (${VidRiftClient.SITE}): " + if (vidrift.isEmpty()) "no source" else "${vidrift.size} source(s)"
         notes += "AutoEmbed (${AutoEmbedClient.PLAYER_SITE}): " + if (autoembed.isEmpty()) "no source" else "${autoembed.size} source(s)"

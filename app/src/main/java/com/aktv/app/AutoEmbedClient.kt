@@ -23,13 +23,13 @@ internal object AutoEmbedClient {
     const val DRAMA_SITE = "https://drama.autoembed.cc"
     private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-    private val SERVERS = listOf(1, 2, 3, 4, 5, 6)
+    private val SERVERS = listOf(2, 1, 3, 4)
 
     private val http = OkHttpClient.Builder()
         .dns(CatalogDns(fallbackDns = GoogleDohDns()))
-        .connectTimeout(6, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
-        .callTimeout(10, TimeUnit.SECONDS)
+        .connectTimeout(2500, TimeUnit.MILLISECONDS)
+        .readTimeout(2500, TimeUnit.MILLISECONDS)
+        .callTimeout(3000, TimeUnit.MILLISECONDS)
         .followRedirects(true)
         .build()
 
@@ -69,7 +69,7 @@ internal object AutoEmbedClient {
             val tasks = SERVERS.map { serverNum ->
                 Callable<List<FrostSource>> { fetchServer(title, serverNum) }
             }
-            val futures = pool.invokeAll(tasks, 8, TimeUnit.SECONDS)
+            val futures = pool.invokeAll(tasks, 2500, TimeUnit.MILLISECONDS)
             for (future in futures) {
                 if (!future.isDone || future.isCancelled) continue
                 val list = runCatching { future.get() }.getOrNull().orEmpty()
