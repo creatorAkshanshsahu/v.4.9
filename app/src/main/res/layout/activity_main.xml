@@ -94,7 +94,7 @@
                     android:orientation="horizontal" android:gravity="center_vertical">
                     <!-- The site's eyebrow: "Now playing", brand crimson, bold, widely tracked. No badge. -->
                     <TextView android:id="@+id/infoKicker" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:text="//  NOW PLAYING" android:textColor="#FFFCEE0A" android:textSize="13sp"
+                        android:text="//  NOW PLAYING" android:textColor="@color/brand" android:textSize="13sp"
                         android:fontFamily="@font/rajdhani_bold" android:letterSpacing="0.26" android:includeFontPadding="false"/>
                     <TextView android:id="@+id/infoCat" android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:layout_marginStart="10dp" android:textColor="@color/text_dim" android:textSize="13sp"
@@ -143,11 +143,11 @@
         <!-- Cyber HUD telemetry under the clock: resolution, frame rate, codec, server, dropped frames. -->
         <TextView android:id="@+id/playerHud" android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:layout_gravity="top|end" android:layout_marginTop="74dp" android:layout_marginEnd="36dp"
-            android:alpha="0" android:textColor="#FFFCEE0A" android:textSize="12sp" android:fontFamily="@font/rajdhani_bold"
+            android:alpha="0" android:textColor="@color/brand" android:textSize="12sp" android:fontFamily="@font/rajdhani_bold"
             android:letterSpacing="0.14" android:shadowColor="#CC000000" android:shadowRadius="8" android:text="LINKING…"/>
         <!-- programme guide: dedicated EPG panel, separate from the channel-zap drawer -->
         <View android:id="@+id/programmeGuideScrim" android:layout_width="match_parent" android:layout_height="match_parent"
-            android:background="#CC04020C" android:visibility="gone" android:clickable="true" android:focusable="false"/>
+            android:background="#CC07090C" android:visibility="gone" android:clickable="true" android:focusable="false"/>
         <LinearLayout android:id="@+id/programmeGuidePanel" android:layout_width="440dp" android:layout_height="match_parent"
             android:layout_gravity="end" android:layout_margin="16dp" android:orientation="vertical" android:padding="24dp"
             android:background="@drawable/guide_panel" android:visibility="gone" android:clickable="true" android:focusable="true">

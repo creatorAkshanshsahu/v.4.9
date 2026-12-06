@@ -4648,7 +4648,9 @@ class MainActivity : AppCompatActivity() {
         val prefLang = prefs.getString("preferred_audio_lang", "hi").orEmpty().ifBlank { "hi" }
         val preferHindi = prefLang.startsWith("hi", true) || channel?.name?.contains("Hindi", true) == true
         val ts = NativePlaybackPolicy.tracks(this, profile, preferHindi)
-        if (!preferHindi && prefLang.isNotBlank()) {
+        if (preferHindi) {
+            ts.setParameters(ts.buildUponParameters().setPreferredAudioLanguages("hi", "hin", "en", "eng"))
+        } else if (prefLang.isNotBlank()) {
             ts.setParameters(ts.buildUponParameters().setPreferredAudioLanguage(prefLang))
         }
         val bw = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(this)
@@ -7084,6 +7086,13 @@ class MainActivity : AppCompatActivity() {
                     val watchers = captionLive.getOrPut(t.c.key) { mutableListOf() }
                     watchers.removeAll { it.get() == null || it.get() == nowCaption }
                     watchers.add(WeakReference(nowCaption))
+                    if (!t.c.v2 && t.c.page == null && Epg.cached(t.c.id) == null) {
+                        fetchGuide(t.c) { guide ->
+                            if (nowCaption.tag == t.c.key) {
+                                Epg.captionFor(guide?.now)?.let { nowCaption.text = it }
+                            }
+                        }
+                    }
                     val logo = chh.logo; val mono = chh.mono
                     val fallbackLogo = ExternalEpg.logoFor(t.c.id, t.c.name)
                     val tileLogo = t.c.logo.trim().ifBlank { fallbackLogo }

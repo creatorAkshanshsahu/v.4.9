@@ -105,15 +105,36 @@ class MobileHomeActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             background = Glass.ground()
         }
-        // The real STREAMR wordmark (with the "by Akshansh Sahu" credit), not plain text.
-        val header = android.widget.ImageView(this).apply {
-            setImageResource(R.drawable.streamr_logo_full)
-            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-            adjustViewBounds = true
-            contentDescription = "STREAMR"
-            setPadding(dp(48), dp(14), dp(48), dp(6))
+        // Luma TV header: orbital icon + crisp white STREAMR wordmark + ice-blue TELEVISION eyebrow.
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(12), dp(16), dp(8))
         }
-        root.addView(header, LinearLayout.LayoutParams(-1, dp(68)))
+        header.addView(android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.streamr_icon_fg_vector)
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            contentDescription = "STREAMR"
+        }, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(10) })
+        val wordLockup = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        wordLockup.addView(TextView(this).apply {
+            text = "STREAMR"
+            textSize = 16f
+            letterSpacing = 0.22f
+            setTextColor(Color.parseColor(Glass.TEXT))
+            typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.sora_bold) ?: Typeface.DEFAULT_BOLD
+            includeFontPadding = false
+        })
+        wordLockup.addView(TextView(this).apply {
+            text = "TELEVISION"
+            textSize = 8.5f
+            letterSpacing = 0.26f
+            setTextColor(Color.parseColor(Glass.ACCENT))
+            typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.sora_semibold) ?: Typeface.DEFAULT
+            includeFontPadding = false
+        })
+        header.addView(wordLockup)
+        root.addView(header, LinearLayout.LayoutParams(-1, dp(58)))
         val body = ScrollView(this).apply { isFillViewport = true }
         this.body = body
         root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -178,12 +199,15 @@ class MobileHomeActivity : AppCompatActivity() {
             val selected = i == tab
             val button = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
                 text = name
-                textSize = 11f
-                setLineSpacing(0f, 0.9f)
+                isAllCaps = false
+                textSize = 10f
+                maxLines = 2
+                setPadding(dp(2), dp(6), dp(2), dp(6))
+                setLineSpacing(0f, 1.05f)
                 gravity = Gravity.CENTER
                 setTextColor(Color.parseColor(if (selected) Glass.ACCENT else Glass.SUB))
                 typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                background = if (selected) Glass.card(20, 0x30) else null
+                background = if (selected) Glass.card(18, 0x26) else null
                 stateListAnimator = android.animation.AnimatorInflater.loadStateListAnimator(context, R.animator.glass_lift)
             }
             button.setOnClickListener { if (tab != i) { tab = i; buildTabs(); showTab() } }

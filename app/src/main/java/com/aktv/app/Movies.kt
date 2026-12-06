@@ -38,26 +38,35 @@ object Movies {
     val MOVIE_SHELVES: List<Shelf> = listOf(
         Shelf("Trending movies", "movie", "top", null),
         Shelf("New Releases", "movie", "now_playing", null, "&sort_by=release_date.desc&vote_count.gte=15"),
+        Shelf("Popular Worldwide", "movie", "popular_mv", null, "&sort_by=popularity.desc&vote_count.gte=50"),
         Shelf("Top rated movies", "movie", "imdbRating", null),
         Shelf("Netflix · Movies", "movie", "og_netflix_mv", null, "&with_watch_providers=8&watch_region=US&sort_by=popularity.desc"),
         Shelf("Prime Video · Movies", "movie", "og_prime_mv", null, "&with_watch_providers=9|119&watch_region=IN&sort_by=popularity.desc"),
         Shelf("Disney+ Hotstar", "movie", "og_hotstar_mv", null, "&with_watch_providers=2336|122|337&watch_region=IN&sort_by=popularity.desc"),
         Shelf("Apple TV+ · Movies", "movie", "og_apple_mv", null, "&with_watch_providers=350&watch_region=US&sort_by=popularity.desc"),
         Shelf("Max · HBO Movies", "movie", "og_max_mv", null, "&with_watch_providers=1899&watch_region=US&sort_by=popularity.desc"),
-        Shelf("Indian Cinema", "movie", "og_regional_hi_mv", null, "&with_original_language=hi&sort_by=popularity.desc&vote_count.gte=5")
+        Shelf("ZEE5 · Movies", "movie", "og_zee5_mv", null, "&with_watch_providers=232&watch_region=IN&sort_by=popularity.desc"),
+        Shelf("Paramount+ · Movies", "movie", "og_paramount_mv", null, "&with_watch_providers=531&watch_region=US&sort_by=popularity.desc"),
+        Shelf("Indian Cinema", "movie", "og_regional_hi_mv", null, "&with_original_language=hi&sort_by=popularity.desc&vote_count.gte=5"),
+        Shelf("South Indian Hits", "movie", "og_regional_ta_te_mv", null, "&with_original_language=ta|te&sort_by=popularity.desc&vote_count.gte=10"),
+        Shelf("Korean Cinema", "movie", "og_regional_ko_mv", null, "&with_original_language=ko&sort_by=popularity.desc&vote_count.gte=20")
     ) + listOf("Action", "Comedy", "Thriller", "Sci-Fi", "Horror", "Romance", "Animation", "Crime", "Drama", "Family", "Fantasy", "Mystery", "Adventure", "Documentary")
         .map { Shelf("$it movies", "movie", "top", it) }
 
     val SERIES_SHELVES: List<Shelf> = listOf(
         Shelf("Trending series", "series", "top", null),
         Shelf("New Episodes & Releases", "series", "on_the_air", null, "&sort_by=first_air_date.desc&vote_count.gte=15"),
+        Shelf("Popular Series", "series", "popular_tv", null, "&sort_by=popularity.desc&vote_count.gte=50"),
         Shelf("Top rated series", "series", "imdbRating", null),
         Shelf("Netflix · Series", "series", "og_netflix_tv", null, "&with_watch_providers=8&watch_region=US&sort_by=popularity.desc"),
         Shelf("Prime Video · Series", "series", "og_prime_tv", null, "&with_watch_providers=9|119&watch_region=IN&sort_by=popularity.desc"),
         Shelf("Disney+ Hotstar · Series", "series", "og_hotstar_tv", null, "&with_watch_providers=2336|122|337&watch_region=IN&sort_by=popularity.desc"),
         Shelf("Apple TV+", "series", "og_apple_tv", null, "&with_watch_providers=350&watch_region=US&sort_by=popularity.desc"),
         Shelf("Max · HBO", "series", "og_max_tv", null, "&with_watch_providers=1899&watch_region=US&sort_by=popularity.desc"),
+        Shelf("SonyLIV · Series", "series", "og_sonyliv_tv", null, "&with_watch_providers=237&watch_region=IN&sort_by=popularity.desc"),
+        Shelf("Hulu · Series", "series", "og_hulu_tv", null, "&with_watch_providers=15&watch_region=US&sort_by=popularity.desc"),
         Shelf("Crunchyroll · Anime", "series", "og_crunchyroll_tv", null, "&with_watch_providers=283&watch_region=US&sort_by=popularity.desc"),
+        Shelf("Indian Web Series", "series", "og_regional_hi_tv", null, "&with_original_language=hi&sort_by=popularity.desc&vote_count.gte=5"),
         Shelf("Korean Dramas", "series", "og_regional_ko_tv", null, "&with_original_language=ko&sort_by=popularity.desc&vote_count.gte=10")
     ) + listOf("Action", "Comedy", "Crime", "Drama", "Sci-Fi", "Animation", "Mystery", "Reality-TV")
         .map { Shelf("$it series", "series", "top", it) }
@@ -207,9 +216,13 @@ object Movies {
             // an empty tab on slower Android TV/network combinations.
             val arr = JSONObject(http(tm(path, "$extra&page=1"))).optJSONArray("results")
                 ?: throw java.io.IOException("TMDB response missing results")
-            val firstPage = org.json.JSONArray()
-            for (i in 0 until arr.length()) firstPage.put(arr.get(i))
-            JSONObject().put("results", firstPage).toString()
+            val merged = org.json.JSONArray()
+            for (i in 0 until arr.length()) merged.put(arr.get(i))
+            runCatching {
+                val arr2 = JSONObject(http(tm(path, "$extra&page=2"))).optJSONArray("results")
+                if (arr2 != null) for (i in 0 until arr2.length()) merged.put(arr2.get(i))
+            }
+            JSONObject().put("results", merged).toString()
         } catch (e: Exception) {
             val stale = try { f?.takeIf { it.exists() }?.readText()?.let { results(it, sh.type).distinctBy { title -> title.imdb } } }
                 catch (_: Exception) { null }
