@@ -2,8 +2,8 @@
     android:layout_width="216dp" android:layout_height="122dp" android:layout_margin="10dp"
     android:focusable="true" android:clickable="true" android:clipToOutline="true"
     android:foreground="@drawable/flix_ring" android:background="@drawable/poster_round">
-    <ImageView android:id="@+id/logo" android:layout_width="62dp" android:layout_height="62dp"
-        android:layout_gravity="center_horizontal|top" android:layout_marginTop="18dp" android:scaleType="fitCenter"/>
+    <ImageView android:id="@+id/logo" android:layout_width="72dp" android:layout_height="72dp"
+        android:layout_gravity="center_horizontal|top" android:layout_marginTop="12dp" android:scaleType="fitCenter"/>
     <TextView android:id="@+id/mono" android:layout_width="56dp" android:layout_height="56dp"
         android:layout_gravity="center_horizontal|top" android:layout_marginTop="21dp" android:gravity="center"
         android:textColor="#FFFFFF" android:textSize="19sp" android:fontFamily="@font/sora_bold"
@@ -30,7 +30,7 @@
             android:layout_marginTop="4dp" android:maxLines="1" android:ellipsize="end" android:textColor="@color/text"
             android:textSize="13sp" android:fontFamily="@font/sora_bold" android:includeFontPadding="false"/>
         <TextView android:id="@+id/nowCaption" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="1dp" android:maxLines="1" android:ellipsize="end" android:textColor="@color/text_dim"
-            android:textSize="9sp" android:fontFamily="@font/manrope"/>
+            android:layout_marginTop="2dp" android:maxLines="1" android:ellipsize="end" android:textColor="#CBD5E1"
+            android:textSize="11sp" android:fontFamily="@font/manrope"/>
     </LinearLayout>
 </FrameLayout>

@@ -1,14 +1,14 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/home" android:layout_width="match_parent" android:layout_height="match_parent"
     android:background="@drawable/flix_screen">
-    <!-- Living aurora in STREAMR neon: slow colour fields drifting behind the glass container. -->
+    <!-- Subtle living aurora in STREAMR neon: low alpha for smooth 60fps scrolling. -->
     <com.aktv.app.AuroraView android:id="@+id/aurora" android:layout_width="match_parent" android:layout_height="match_parent"
-        android:alpha="0.85" android:importantForAccessibility="no"/>
-    <!-- The whole screen sits in one big rounded glass container, as in the reference design. -->
+        android:alpha="0.30" android:importantForAccessibility="no"/>
+    <!-- Edge-to-edge dark glass canvas (no outer gap). -->
     <LinearLayout android:id="@+id/flixContainer" android:layout_width="match_parent" android:layout_height="match_parent"
-        android:layout_marginStart="20dp" android:layout_marginEnd="20dp" android:layout_marginTop="12dp" android:layout_marginBottom="12dp"
+        android:layout_marginStart="0dp" android:layout_marginEnd="0dp" android:layout_marginTop="0dp" android:layout_marginBottom="0dp"
         android:orientation="vertical" android:background="@drawable/flix_container"
-        android:paddingStart="24dp" android:paddingEnd="24dp" android:paddingTop="6dp" android:paddingBottom="6dp" clipChildren="false">
+        android:paddingStart="18dp" android:paddingEnd="18dp" android:paddingTop="8dp" android:paddingBottom="4dp" clipChildren="false">
         <!-- Top bar: wordmark left, dark tab pill centred, bell and profile right. -->
         <LinearLayout android:id="@+id/navRail" android:layout_width="match_parent" android:layout_height="76dp"
             android:orientation="horizontal" android:gravity="center_vertical">
@@ -107,14 +107,15 @@
                     <TextView android:id="@+id/phoneSearch" style="@style/Widget.AKTV.PhonePill" android:text="Search"/>
                 </LinearLayout>
             </HorizontalScrollView>
-            <!-- Two hero cards: the feature narrow left, the next one wide right. -->
-            <LinearLayout android:id="@+id/heroArea" android:layout_width="match_parent" android:layout_height="190dp"
-                android:layout_marginTop="6dp" android:orientation="horizontal" clipChildren="false">
+            <!-- Full-width Luma-style cinematic hero banner. -->
+            <LinearLayout android:id="@+id/heroArea" android:layout_width="match_parent" android:layout_height="210dp"
+                android:layout_marginTop="6dp" android:paddingTop="2dp" android:paddingBottom="2dp"
+                android:orientation="horizontal" clipChildren="false" clipToPadding="false">
                 <FrameLayout android:id="@+id/heroMedia" android:layout_width="0dp" android:layout_height="match_parent"
-                    android:layout_weight="38" android:layout_marginEnd="7dp" android:clipToOutline="true"
+                    android:layout_weight="1" android:layout_marginEnd="0dp" android:clipToOutline="true"
                     android:background="@drawable/flix_hero_card" android:foreground="@drawable/flix_ring"
                     android:focusable="true" android:clickable="true"
-                    android:nextFocusRight="@id/heroCard2" android:nextFocusDown="@id/flixChips">
+                    android:nextFocusDown="@id/flixChips">
                     <FrameLayout android:id="@+id/heroOrb" android:layout_width="match_parent" android:layout_height="match_parent"/>
                     <View android:id="@+id/heroGlow" android:layout_width="480dp" android:layout_height="480dp"
                         android:layout_gravity="top|end" android:layout_marginTop="-150dp" android:layout_marginEnd="100dp"
@@ -129,14 +130,15 @@
                     </FrameLayout>
                     <View android:id="@+id/heroTreatment" android:layout_width="match_parent" android:layout_height="match_parent"
                         android:background="@drawable/flix_hero_scrim" android:importantForAccessibility="no"/>
-                    <ImageView android:id="@+id/heroLogo" android:layout_width="56dp" android:layout_height="56dp"
-                        android:layout_gravity="top|end" android:layout_marginTop="14dp" android:layout_marginEnd="16dp"
+                    <ImageView android:id="@+id/heroLogo" android:layout_width="96dp" android:layout_height="96dp"
+                        android:layout_gravity="top|end" android:layout_marginTop="16dp" android:layout_marginEnd="20dp"
                         android:scaleType="fitCenter"/>
                     <TextView android:id="@+id/heroLogoCaption" android:layout_width="170dp" android:layout_height="wrap_content"
                         android:layout_gravity="top|end" android:gravity="center" android:text="STREAMR"
                         android:visibility="gone"/>
                     <TextView android:id="@+id/heroMono" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:layout_gravity="top|end" android:textColor="#FFFFFF" android:textSize="48sp"
+                        android:layout_gravity="top|end" android:layout_marginTop="16dp" android:layout_marginEnd="24dp"
+                        android:textColor="#FFFFFF" android:textSize="52sp"
                         android:fontFamily="@font/sora_bold" android:includeFontPadding="false" android:visibility="gone"/>
                     <TextView android:id="@+id/heroTagline" android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:layout_gravity="top|end" android:visibility="gone" android:text=""/>
@@ -175,7 +177,7 @@
                 <FrameLayout android:id="@+id/heroCard2" android:layout_width="0dp" android:layout_height="match_parent"
                     android:layout_weight="62" android:layout_marginStart="7dp" android:clipToOutline="true"
                     android:background="@drawable/flix_hero_card" android:foreground="@drawable/flix_ring"
-                    android:focusable="true" android:clickable="true"
+                    android:focusable="true" android:clickable="true" android:visibility="gone"
                     android:nextFocusLeft="@id/heroMedia" android:nextFocusDown="@id/flixChips">
                     <ImageView android:id="@+id/hero2Backdrop" android:layout_width="match_parent" android:layout_height="match_parent"
                         android:scaleType="centerCrop"/>
