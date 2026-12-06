@@ -2064,20 +2064,28 @@ class MoviePlayerActivity : Activity() {
         if (!initialized) return super.dispatchKeyEvent(event)
         // Dialogs own Back/DPAD while open; otherwise Back on a TV remote closes the whole player.
         if (dialog?.isShowing == true) return super.dispatchKeyEvent(event)
+        if (embedMode) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
+                closeAutoEmbed(); return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
         if (VodPlayerRemoteKeyPolicy.focusedActionOwns(event.keyCode, actionHasFocus()))
             return super.dispatchKeyEvent(event)
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
-                KeyEvent.KEYCODE_BACK -> {
-                    if (embedMode) { closeAutoEmbed(); return true }
-                    finish(); return true
-                }
+                KeyEvent.KEYCODE_BACK -> { finish(); return true }
                 KeyEvent.KEYCODE_MENU -> { showStreamSettings(); return true }
                 KeyEvent.KEYCODE_INFO -> { showDetails(); return true }
                 KeyEvent.KEYCODE_MEDIA_PLAY -> { desiredPlay = true; player?.play(); return true }
                 KeyEvent.KEYCODE_MEDIA_PAUSE -> { desiredPlay = false; player?.pause(); return true }
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> {
-                    player?.let { it.playWhenReady = !it.playWhenReady }; view.showController(); return true
+                    player?.let {
+                        val next = !it.playWhenReady
+                        desiredPlay = next
+                        it.playWhenReady = next
+                    }
+                    view.showController(); return true
                 }
                 KeyEvent.KEYCODE_MEDIA_NEXT -> { if (title.isSeries) nextEpisode(); return true }
                 KeyEvent.KEYCODE_MEDIA_REWIND -> { player?.seekBack(); view.showController(); return true }
@@ -2089,8 +2097,20 @@ class MoviePlayerActivity : Activity() {
                     if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) player?.seekBack() else player?.seekForward()
                     view.showController(); return true
                 }
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (!view.isControllerFullyVisible) {
-                    player?.let { it.playWhenReady = !it.playWhenReady }; view.showController(); return true
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                    val focusedId = currentFocus?.id ?: View.NO_ID
+                    val onExoSub = focusedId == androidx.media3.ui.R.id.exo_subtitle ||
+                        focusedId == androidx.media3.ui.R.id.exo_settings ||
+                        focusedId == androidx.media3.ui.R.id.exo_fullscreen
+                    if (!onExoSub) {
+                        player?.let {
+                            val next = !it.playWhenReady
+                            desiredPlay = next
+                            it.playWhenReady = next
+                        }
+                        view.showController()
+                        return true
+                    }
                 }
             }
         }
