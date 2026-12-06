@@ -164,6 +164,12 @@ class MoviePlayerActivity : Activity() {
 
     private lateinit var view: PlayerView
     private lateinit var overlay: FrameLayout
+    private lateinit var rootLayout: FrameLayout
+    private var embedLayer: FrameLayout? = null
+    private var embedWebView: android.webkit.WebView? = null
+    private var embedCustomView: View? = null
+    private var embedCustomCallback: android.webkit.WebChromeClient.CustomViewCallback? = null
+    private var embedMode = false
     private lateinit var heading: TextView
     private lateinit var episodeLine: TextView
     private lateinit var timeLine: TextView
@@ -240,6 +246,7 @@ class MoviePlayerActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideSystemUi()
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        rootLayout = root
         view = PlayerView(this).apply {
             useController = true
             controllerShowTimeoutMs = 5200
@@ -300,9 +307,13 @@ class MoviePlayerActivity : Activity() {
         }
         val qualityPill = button("Quality") { showQualityDialog() }
         val subsPill = button("Audio & Subtitles") { showTracks() }
+        val autoEmbedPill = button("AutoEmbed") {
+            openAutoEmbed(AutoEmbedClient.embedUrlFor(title, server = 2), "AutoEmbed · Hindi / Multi")
+        }
         val dlPill = button("Download") { startDownloadCurrent() }
         topRight.addView(qualityPill)
         topRight.addView(subsPill)
+        topRight.addView(autoEmbedPill)
         topRight.addView(dlPill)
         overlay.addView(topRight, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
             rightMargin = px(28); topMargin = px(24)
@@ -529,7 +540,7 @@ class MoviePlayerActivity : Activity() {
         val duration = owner?.duration?.takeIf { it > 0 } ?: 0L
         val position = owner?.currentPosition?.coerceAtLeast(0) ?: 0L
         timeLine.text = if (duration > 0) watchTime(position, duration) else watchTime(position, lastDuration)
-        timeLine.visibility = if (failed || title.isSeries) View.GONE else View.VISIBLE
+        timeLine.visibility = if (failed) View.GONE else View.VISIBLE
         if (::hud.isInitialized) hud.text = owner?.let { p ->
             val f = p.videoFormat
             listOfNotNull(
@@ -1494,6 +1505,38 @@ class MoviePlayerActivity : Activity() {
 
         fun renderDirectory(entries: List<VidEmbedClient.ServerEntry>, health: Map<String, VidEmbedClient.HealthResult>) {
             listBox.removeAllViews()
+            // AutoEmbed Web Player options (exact AutoEmbed UI with Hindi / Tamil / Telugu / Multi-Lang servers)
+            addServerCard(
+                "AutoEmbed · Hindi / Multi-Lang (Server 2)",
+                "Movie & TV Embed  ·  Hindi, Multi-Lang, 4K/1080p",
+                embedMode,
+                false
+            ) {
+                dialog?.dismiss()
+                openAutoEmbed(AutoEmbedClient.embedUrlFor(title, server = 2), "AutoEmbed · Hindi / Multi")
+            }
+            addServerCard(
+                "AutoEmbed · Default (Server 1)",
+                "2Embed, Cinemaos, Prime, Netflix, Mahalala, Nitro",
+                false,
+                false
+            ) {
+                dialog?.dismiss()
+                openAutoEmbed(AutoEmbedClient.embedUrlFor(title, server = 1), "AutoEmbed · Server 1")
+            }
+            if (title.isSeries || titleName.isNotBlank()) {
+                addServerCard(
+                    "AutoEmbed · Anime / Drama Embed",
+                    "anime.autoembed.cc / drama.autoembed.cc",
+                    false,
+                    false
+                ) {
+                    dialog?.dismiss()
+                    val slug = titleName.ifBlank { title.id.toString() }
+                    val ep = title.episode.coerceAtLeast(1)
+                    openAutoEmbed(AutoEmbedClient.animeEmbedUrl(slug, ep, server = 3), "AutoEmbed · Anime/Drama")
+                }
+            }
             val resolved = (ogCache + sources).distinctBy { it.identity }
             for (src in resolved) {
                 val active = currentSource?.identity == src.identity
@@ -1914,6 +1957,101 @@ class MoviePlayerActivity : Activity() {
         setOverlayVisible(true)
         sourcesButton.requestFocus()
     }
+    @android.annotation.SuppressLint("SetJavaScriptEnabled")
+    private fun openAutoEmbed(url: String, label: String) {
+        if (!::rootLayout.isInitialized) return
+        embedMode = true
+        player?.pause()
+        view.visibility = View.GONE
+        overlay.visibility = View.GONE
+        dialog?.dismiss()
+
+        val layer = embedLayer ?: FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            val wv = android.webkit.WebView(this@MoviePlayerActivity).apply {
+                setBackgroundColor(Color.BLACK)
+                settings.apply {
+                    javaScriptEnabled = true
+                    domStorageEnabled = true
+                    databaseEnabled = true
+                    mediaPlaybackRequiresUserGesture = false
+                    allowFileAccess = false
+                    loadWithOverviewMode = true
+                    useWideViewPort = true
+                    mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                    userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+                }
+                webViewClient = object : android.webkit.WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: android.webkit.WebView?,
+                        request: android.webkit.WebResourceRequest?
+                    ): Boolean {
+                        val u = request?.url?.toString().orEmpty()
+                        // Keep embed/player hosts in-app; block popup ad redirects.
+                        val host = request?.url?.host?.lowercase().orEmpty()
+                        val allowed = host.contains("autoembed") || host.contains("vidrift") ||
+                            host.contains("vidembed") || host.contains("2embed") ||
+                            host.contains("vidlink") || host.contains("cloudflare") ||
+                            host.contains("bunny") || u.startsWith("blob:")
+                        return !allowed
+                    }
+                }
+                webChromeClient = object : android.webkit.WebChromeClient() {
+                    override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                        if (view == null) return
+                        embedCustomView?.let { (this@apply.parent as? FrameLayout)?.removeView(it) }
+                        embedCustomView = view
+                        embedCustomCallback = callback
+                        embedLayer?.addView(view, FrameLayout.LayoutParams(-1, -1))
+                    }
+                    override fun onHideCustomView() {
+                        embedCustomView?.let { embedLayer?.removeView(it) }
+                        embedCustomView = null
+                        embedCustomCallback?.onCustomViewHidden()
+                        embedCustomCallback = null
+                    }
+                }
+            }
+            embedWebView = wv
+            addView(wv, FrameLayout.LayoutParams(-1, -1))
+
+            val backBtn = TextView(this@MoviePlayerActivity).apply {
+                text = "← Native Player"
+                textSize = 12f
+                setTextColor(Color.WHITE)
+                typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
+                setPadding(px(14), px(7), px(14), px(7))
+                background = settingsPanelCard(0xFF334155.toInt(), 0xCC0F172A.toInt(), 18f)
+                isFocusable = true
+                isClickable = true
+                setOnClickListener { closeAutoEmbed() }
+            }
+            addView(backBtn, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
+                leftMargin = px(18); topMargin = px(18)
+            })
+        }.also {
+            embedLayer = it
+            rootLayout.addView(it, FrameLayout.LayoutParams(-1, -1))
+        }
+
+        layer.visibility = View.VISIBLE
+        embedWebView?.loadUrl(url)
+        Toast.makeText(this, "Loading $label…", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun closeAutoEmbed() {
+        embedMode = false
+        embedCustomView?.let { embedLayer?.removeView(it) }
+        embedCustomView = null
+        embedCustomCallback?.onCustomViewHidden()
+        embedCustomCallback = null
+        embedWebView?.loadUrl("about:blank")
+        embedLayer?.visibility = View.GONE
+        view.visibility = View.VISIBLE
+        overlay.visibility = View.VISIBLE
+        if (desiredPlay) player?.play()
+    }
+
     private fun releasePlayer() {
         surfaceWait?.let { (holder, callback) -> holder.removeCallback(callback) }; surfaceWait = null
         val old = player; player = null
@@ -1930,7 +2068,10 @@ class MoviePlayerActivity : Activity() {
             return super.dispatchKeyEvent(event)
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
-                KeyEvent.KEYCODE_BACK -> { finish(); return true }
+                KeyEvent.KEYCODE_BACK -> {
+                    if (embedMode) { closeAutoEmbed(); return true }
+                    finish(); return true
+                }
                 KeyEvent.KEYCODE_MENU -> { showStreamSettings(); return true }
                 KeyEvent.KEYCODE_INFO -> { showDetails(); return true }
                 KeyEvent.KEYCODE_MEDIA_PLAY -> { desiredPlay = true; player?.play(); return true }
@@ -1972,6 +2113,7 @@ class MoviePlayerActivity : Activity() {
         if (initialized) {
             captureProgress(); foreground = false; generation++
             lookup?.cancel(true); runtimeLookup?.cancel(true); runtimeLookup = null; resolver.cancel(); dialog?.dismiss(); releasePlayer()
+            embedWebView?.destroy(); embedWebView = null; embedLayer = null
             ui.removeCallbacksAndMessages(null)
         }
         super.finish()
