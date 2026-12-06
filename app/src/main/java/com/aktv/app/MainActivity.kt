@@ -7086,13 +7086,6 @@ class MainActivity : AppCompatActivity() {
                     val watchers = captionLive.getOrPut(t.c.key) { mutableListOf() }
                     watchers.removeAll { it.get() == null || it.get() == nowCaption }
                     watchers.add(WeakReference(nowCaption))
-                    if (!t.c.v2 && t.c.page == null && Epg.cached(t.c.id) == null) {
-                        fetchGuide(t.c) { guide ->
-                            if (nowCaption.tag == t.c.key) {
-                                Epg.captionFor(guide?.now)?.let { nowCaption.text = it }
-                            }
-                        }
-                    }
                     val logo = chh.logo; val mono = chh.mono
                     val fallbackLogo = ExternalEpg.logoFor(t.c.id, t.c.name)
                     val tileLogo = t.c.logo.trim().ifBlank { fallbackLogo }

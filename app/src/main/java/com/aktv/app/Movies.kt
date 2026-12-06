@@ -216,13 +216,9 @@ object Movies {
             // an empty tab on slower Android TV/network combinations.
             val arr = JSONObject(http(tm(path, "$extra&page=1"))).optJSONArray("results")
                 ?: throw java.io.IOException("TMDB response missing results")
-            val merged = org.json.JSONArray()
-            for (i in 0 until arr.length()) merged.put(arr.get(i))
-            runCatching {
-                val arr2 = JSONObject(http(tm(path, "$extra&page=2"))).optJSONArray("results")
-                if (arr2 != null) for (i in 0 until arr2.length()) merged.put(arr2.get(i))
-            }
-            JSONObject().put("results", merged).toString()
+            val firstPage = org.json.JSONArray()
+            for (i in 0 until arr.length()) firstPage.put(arr.get(i))
+            JSONObject().put("results", firstPage).toString()
         } catch (e: Exception) {
             val stale = try { f?.takeIf { it.exists() }?.readText()?.let { results(it, sh.type).distinctBy { title -> title.imdb } } }
                 catch (_: Exception) { null }

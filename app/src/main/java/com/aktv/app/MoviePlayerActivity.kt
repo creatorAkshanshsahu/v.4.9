@@ -130,6 +130,7 @@ class MoviePlayerActivity : Activity() {
     private var sources = emptyList<FrostSource>()
     /** OG sources found for this title in this session: they stay in the menu even after another provider runs. */
     private var ogCache = emptyList<FrostSource>()
+    private val downSourceIdentities = HashSet<String>()
     private var currentSource: FrostSource? = null
     private var playbackSpeed = 1.0f
     private var cropBlackBars = false
@@ -297,7 +298,7 @@ class MoviePlayerActivity : Activity() {
         val topRight = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         }
-        val qualityPill = button("Quality") { showServersPanel() }
+        val qualityPill = button("Quality") { showQualityDialog() }
         val subsPill = button("Audio & Subtitles") { showTracks() }
         val dlPill = button("Download") { startDownloadCurrent() }
         topRight.addView(qualityPill)
@@ -684,6 +685,7 @@ class MoviePlayerActivity : Activity() {
     }
 
     private fun forgetFailedSource(source: FrostSource) {
+        downSourceIdentities += source.identity
         val key = "vod_source_${title.progressKey}"
         if (prefs.getString(key, null) == source.identity) {
             prefs.edit().remove(key).remove("vod_provider_${title.progressKey}").apply()
@@ -1291,6 +1293,124 @@ class MoviePlayerActivity : Activity() {
     }
 
     /** VidEmbed-style Servers list (Citadel, MovieBox, Knight, Toulouse, Nantes, Montpellier, Bordeaux, Nice, Rennes, Lyon, Paris, Lille + Test Servers). */
+    private fun showQualityDialog() {
+        val owner = player
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = settingsPanelCard()
+            setPadding(px(18), px(16), px(18), px(16))
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, px(12))
+        }
+        header.addView(TextView(this).apply {
+            text = "Quality & Playback"; textSize = 18f; setTextColor(Color.WHITE)
+            typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_bold)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(TextView(this).apply {
+            text = "✕"; textSize = 16f; setTextColor(0xFF94A3B8.toInt())
+            isFocusable = true; isClickable = true; setPadding(px(8), px(4), px(4), px(4))
+            setOnClickListener { dialog?.dismiss() }
+        })
+        container.addView(header)
+
+        val currentMaxH = owner?.trackSelectionParameters?.maxVideoHeight ?: Int.MAX_VALUE
+        val heights = LinkedHashSet<Int>()
+        owner?.currentTracks?.groups?.filter { it.type == C.TRACK_TYPE_VIDEO }?.forEach { g ->
+            for (i in 0 until g.length) {
+                val h = g.getTrackFormat(i).height
+                if (h >= 240) heights += h
+            }
+        }
+        val qualityOptions = mutableListOf<Pair<String, Int>>("Auto (Best)" to Int.MAX_VALUE)
+        val sortedHeights = if (heights.isNotEmpty()) heights.sortedDescending() else listOf(1080, 720, 480, 360)
+        for (h in sortedHeights) {
+            val label = when {
+                h >= 2160 -> "4K (${h}p)"
+                h == 360 -> "360p · Data saver"
+                else -> "${h}p"
+            }
+            qualityOptions += label to h
+        }
+
+        val listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        for ((label, maxH) in qualityOptions) {
+            val active = if (maxH == Int.MAX_VALUE) currentMaxH == Int.MAX_VALUE else currentMaxH == maxH
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                isFocusable = true; isClickable = true
+                setPadding(px(14), px(11), px(14), px(11))
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(6) }
+                background = settingsPanelCard(
+                    strokeColor = if (active) 0xFF06B6D4.toInt() else 0xFF223047.toInt(),
+                    fillColor = if (active) 0xFF0C2233.toInt() else 0xFF101826.toInt(),
+                    radiusDp = 10f
+                )
+                setOnClickListener {
+                    if (owner != null && player === owner) {
+                        val b = owner.trackSelectionParameters.buildUpon()
+                        if (maxH == Int.MAX_VALUE) {
+                            b.clearVideoSizeConstraints()
+                        } else {
+                            b.setMaxVideoSize(Int.MAX_VALUE, maxH)
+                        }
+                        owner.trackSelectionParameters = b.build()
+                    }
+                    dialog?.dismiss()
+                    Toast.makeText(this@MoviePlayerActivity, "Quality: $label", Toast.LENGTH_SHORT).show()
+                }
+            }
+            row.addView(TextView(this).apply {
+                text = label; textSize = 14f
+                setTextColor(if (active) 0xFF22D3EE.toInt() else Color.WHITE)
+                typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            if (active) row.addView(TextView(this).apply { text = "✓"; textSize = 15f; setTextColor(0xFF06B6D4.toInt()) })
+            listBox.addView(row)
+        }
+
+        // Speed & Aspect quick row
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, px(8), 0, 0)
+        }
+        val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+        val speedBtn = TextView(this).apply {
+            text = "Speed: ${playbackSpeed}x"; textSize = 13f; setTextColor(Color.WHITE)
+            isFocusable = true; isClickable = true; setPadding(px(12), px(8), px(12), px(8))
+            background = settingsPanelCard(0xFF223047.toInt(), 0xFF101826.toInt(), 10f)
+            setOnClickListener {
+                val next = speeds[(speeds.indexOf(playbackSpeed) + 1) % speeds.size]
+                playbackSpeed = next
+                player?.setPlaybackSpeed(next)
+                text = "Speed: ${next}x"
+            }
+        }
+        val aspectBtn = TextView(this).apply {
+            text = if (cropBlackBars) "Aspect: Fill" else "Aspect: Fit"
+            textSize = 13f; setTextColor(Color.WHITE)
+            isFocusable = true; isClickable = true; setPadding(px(12), px(8), px(12), px(8))
+            background = settingsPanelCard(0xFF223047.toInt(), 0xFF101826.toInt(), 10f)
+            setOnClickListener {
+                cropBlackBars = !cropBlackBars
+                applyAspectOrCrop()
+                text = if (cropBlackBars) "Aspect: Fill" else "Aspect: Fit"
+            }
+        }
+        footer.addView(speedBtn, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = px(8) })
+        footer.addView(aspectBtn, LinearLayout.LayoutParams(0, -2, 1f))
+
+        container.addView(ScrollView(this).apply { addView(listBox) }, LinearLayout.LayoutParams(-1, minOf(px(360), (resources.displayMetrics.heightPixels * 0.55f).toInt())))
+        container.addView(footer)
+
+        val d = Dialog(this)
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        d.setContentView(container)
+        d.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        showDialog(d)
+    }
+
     private fun showServersPanel() {
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1302,11 +1422,11 @@ class MoviePlayerActivity : Activity() {
             setPadding(0, 0, 0, px(12))
         }
         header.addView(TextView(this).apply {
-            text = "Servers"; textSize = 18f; setTextColor(Color.WHITE)
+            text = "Servers  ·  Quality & Audio"; textSize = 18f; setTextColor(Color.WHITE)
             typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_bold)
         }, LinearLayout.LayoutParams(0, -2, 1f))
         val testBtn = TextView(this).apply {
-            text = "Test Servers"; textSize = 12f; setTextColor(0xFF04131C.toInt())
+            text = "Refresh"; textSize = 12f; setTextColor(0xFF04131C.toInt())
             typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
             setPadding(px(12), px(6), px(12), px(6))
             isFocusable = true; isClickable = true
@@ -1323,108 +1443,118 @@ class MoviePlayerActivity : Activity() {
         val listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         container.addView(ScrollView(this).apply { addView(listBox) }, LinearLayout.LayoutParams(-1, minOf(px(440), (resources.displayMetrics.heightPixels * 0.65f).toInt())))
 
+        fun addServerCard(
+            titleText: String,
+            subText: String,
+            active: Boolean,
+            isDown: Boolean,
+            onClick: () -> Unit
+        ) {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                isFocusable = true; isClickable = true
+                setPadding(px(14), px(12), px(14), px(12))
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8) }
+                background = settingsPanelCard(
+                    strokeColor = if (active) 0xFF06B6D4.toInt() else if (isDown) 0xFF7F1D1D.toInt() else 0xFF223047.toInt(),
+                    fillColor = if (active) 0xFF0C2233.toInt() else 0xFF101826.toInt(),
+                    radiusDp = 12f
+                )
+                setOnFocusChangeListener { v, focused ->
+                    (v.background as? GradientDrawable)?.setStroke(px(1).coerceAtLeast(2),
+                        if (focused) 0xFF06B6D4.toInt() else if (active) 0xFF06B6D4.toInt() else if (isDown) 0xFF7F1D1D.toInt() else 0xFF223047.toInt())
+                }
+                setOnClickListener { onClick() }
+            }
+            val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            left.addView(TextView(this).apply {
+                text = titleText; textSize = 15f
+                setTextColor(if (active) 0xFF22D3EE.toInt() else if (isDown) 0xFF94A3B8.toInt() else Color.WHITE)
+                typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
+            })
+            left.addView(TextView(this).apply {
+                text = subText; textSize = 12f; typeface = Typeface.MONOSPACE
+                setTextColor(if (isDown) 0xFFF87171.toInt() else 0xFF94A3B8.toInt())
+            })
+            card.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
+            when {
+                active -> card.addView(TextView(this).apply { text = "✓ Active"; textSize = 12f; setTextColor(0xFF06B6D4.toInt()) })
+                isDown -> card.addView(TextView(this).apply {
+                    text = "Down"; textSize = 11f; setTextColor(0xFFFCA5A5.toInt())
+                    setPadding(px(8), px(3), px(8), px(3))
+                    background = GradientDrawable().apply {
+                        cornerRadius = 6f * dp; setColor(0xFF450A0A.toInt())
+                        setStroke(px(1), 0xFF991B1B.toInt())
+                    }
+                })
+                else -> card.addView(TextView(this).apply { text = "Online"; textSize = 11f; setTextColor(0xFF34D399.toInt()) })
+            }
+            listBox.addView(card)
+        }
+
         fun renderDirectory(entries: List<VidEmbedClient.ServerEntry>, health: Map<String, VidEmbedClient.HealthResult>) {
             listBox.removeAllViews()
+            val resolved = (ogCache + sources).distinctBy { it.identity }
+            for (src in resolved) {
+                val active = currentSource?.identity == src.identity
+                val isDown = downSourceIdentities.contains(src.identity)
+                val name = src.scraperName.removePrefix("VidEmbed · ").ifBlank { src.provider.label }
+                val audio = src.language.ifBlank { "Multi / Original" }
+                val qual = src.quality.ifBlank { "Auto" }
+                val proto = src.format.name
+                val detail = "$audio  ·  $qual  ·  $proto" + if (isDown) "  ·  Failed" else ""
+                addServerCard(name, detail, active, isDown) {
+                    dialog?.dismiss()
+                    desiredPlay = true
+                    pinnedOg = src.provider == FrostProvider.OG
+                    begin(src.provider, src)
+                }
+            }
+
+            val resolvedNames = resolved.map { it.scraperName.lowercase() }
             val activeName = currentServerDisplay()
             for (entry in entries) {
+                if (resolvedNames.any { it.contains(entry.name.lowercase()) }) continue
                 val active = activeName.equals(entry.name, true)
                 val h = health[entry.id]
+                val isDown = h?.reachable == false
                 val statusText = when {
-                    h == null -> "${entry.protocol}  ·  Online"
-                    !h.reachable -> "${entry.protocol}  ·  Offline"
-                    h.latencyMs != null -> "${entry.protocol}  ·  ${h.latencyMs}ms"
-                    else -> "${entry.protocol}  ·  Online"
+                    h == null -> "Original  ·  ${entry.protocol}  ·  Tap to load"
+                    !h.reachable -> "Offline  ·  ${entry.protocol}"
+                    h.latencyMs != null -> "Original  ·  ${entry.protocol}  ·  ${h.latencyMs}ms"
+                    else -> "Original  ·  ${entry.protocol}"
                 }
-                val card = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    isFocusable = true; isClickable = true
-                    setPadding(px(14), px(12), px(14), px(12))
-                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8) }
-                    background = settingsPanelCard(
-                        strokeColor = if (active) 0xFF06B6D4.toInt() else 0xFF223047.toInt(),
-                        fillColor = if (active) 0xFF0C2233.toInt() else 0xFF101826.toInt(),
-                        radiusDp = 12f
-                    )
-                    setOnFocusChangeListener { v, focused ->
-                        (v.background as? GradientDrawable)?.setStroke(px(1).coerceAtLeast(2),
-                            if (focused) 0xFF06B6D4.toInt() else if (active) 0xFF06B6D4.toInt() else 0xFF223047.toInt())
-                    }
-                    setOnClickListener {
-                        dialog?.dismiss()
-                        desiredPlay = true
-                        pinnedOg = true
-                        val matched = (ogCache + sources).firstOrNull { it.scraperName.contains(entry.name, true) }
-                        if (matched != null) {
-                            begin(FrostProvider.OG, matched)
-                        } else {
-                            message("Connecting ${entry.name}…", true)
-                            io.submit {
-                                val resolved = VidEmbedClient.resolveEmbedServer(entry, title)
-                                ui.post {
-                                    if (!this@MoviePlayerActivity.foreground || isDestroyed) return@post
-                                    if (resolved.isNotEmpty()) {
-                                        ogCache = (resolved + ogCache).distinctBy { it.identity }
-                                        begin(FrostProvider.OG, resolved.first())
-                                    } else {
-                                        spinner.visibility = View.GONE
-                                        if (!failed && player != null) {
-                                            status.text = "${entry.name} has no direct stream on this title."
-                                            setOverlayVisible(false)
-                                        }
-                                        Toast.makeText(this@MoviePlayerActivity, "${entry.name} has no direct native stream for this title.", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
+                addServerCard(entry.name, statusText, active, isDown) {
+                    dialog?.dismiss()
+                    desiredPlay = true
+                    pinnedOg = true
+                    message("Connecting ${entry.name}…", true)
+                    io.submit {
+                        val fetched = VidEmbedClient.resolveEmbedServer(entry, title)
+                        ui.post {
+                            if (!this@MoviePlayerActivity.foreground || isDestroyed) return@post
+                            if (fetched.isNotEmpty()) {
+                                ogCache = (fetched + ogCache).distinctBy { it.identity }
+                                begin(FrostProvider.OG, fetched.first())
+                            } else {
+                                spinner.visibility = View.GONE
+                                Toast.makeText(this@MoviePlayerActivity, "${entry.name} has no stream for this title.", Toast.LENGTH_SHORT).show()
                             }
                         }
                     }
                 }
-                val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                left.addView(TextView(this).apply {
-                    text = entry.name; textSize = 15f
-                    setTextColor(if (active) 0xFF22D3EE.toInt() else Color.WHITE)
-                    typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
-                })
-                left.addView(TextView(this).apply {
-                    text = statusText; textSize = 12f; typeface = Typeface.MONOSPACE
-                    setTextColor(if (h?.reachable == false) 0xFFEF4444.toInt() else 0xFF94A3B8.toInt())
-                })
-                card.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
-                if (active) {
-                    card.addView(TextView(this).apply { text = "✓"; textSize = 16f; setTextColor(0xFF06B6D4.toInt()) })
-                }
-                listBox.addView(card)
             }
+
             for ((label, prov) in listOf("TG FROST (Native Fallback)" to FrostProvider.FROST, "TG OUT (Native Fallback)" to FrostProvider.OUT)) {
-                val active = provider == prov && currentSource?.scraperName?.startsWith("VidEmbed") != true
-                val card = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    isFocusable = true; isClickable = true
-                    setPadding(px(14), px(12), px(14), px(12))
-                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8) }
-                    background = settingsPanelCard(
-                        strokeColor = if (active) 0xFF06B6D4.toInt() else 0xFF223047.toInt(),
-                        fillColor = 0xFF101826.toInt(), radiusDp = 12f
-                    )
-                    setOnClickListener {
-                        dialog?.dismiss(); desiredPlay = true; pinnedOg = false; begin(prov, fresh = true)
-                    }
+                val active = provider == prov && currentSource?.provider == prov
+                addServerCard(label, "Original  ·  Auto  ·  Native Fallback", active, false) {
+                    dialog?.dismiss(); desiredPlay = true; pinnedOg = false; begin(prov, fresh = true)
                 }
-                card.addView(TextView(this).apply {
-                    text = label; textSize = 14f; setTextColor(Color.WHITE)
-                    typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
-                }, LinearLayout.LayoutParams(0, -2, 1f))
-                if (active) card.addView(TextView(this).apply { text = "✓"; textSize = 16f; setTextColor(0xFF06B6D4.toInt()) })
-                listBox.addView(card)
             }
         }
 
-        if (vidEmbedDirectory.isNotEmpty()) {
-            renderDirectory(vidEmbedDirectory, vidEmbedHealth)
-        } else {
-            listBox.addView(TextView(this).apply {
-                text = "Loading VidEmbed servers…"; textSize = 13f; setTextColor(0xFF94A3B8.toInt())
-                setPadding(px(8), px(16), px(8), px(16))
-            })
+        renderDirectory(vidEmbedDirectory, vidEmbedHealth)
+        if (vidEmbedDirectory.isEmpty()) {
             io.submit {
                 val dir = VidEmbedClient.fetchServerDirectory(title)
                 ui.post {
@@ -1436,15 +1566,20 @@ class MoviePlayerActivity : Activity() {
         }
 
         testBtn.setOnClickListener {
-            testBtn.text = "Testing…"
+            testBtn.text = "Refreshing…"
             io.submit {
+                val freshOg = OgNative.resolve(title, fresh = true)
                 val dir = vidEmbedDirectory.ifEmpty { VidEmbedClient.fetchServerDirectory(title) }
                 val health = VidEmbedClient.fetchHealth(title)
                 ui.post {
                     if (!foreground || isDestroyed) return@post
+                    if (freshOg.isNotEmpty()) {
+                        ogCache = (freshOg + ogCache).distinctBy { it.identity }
+                        downSourceIdentities.clear()
+                    }
                     vidEmbedDirectory = dir
                     vidEmbedHealth = health
-                    testBtn.text = "Test Servers"
+                    testBtn.text = "Refresh"
                     renderDirectory(dir, health)
                 }
             }
@@ -1564,14 +1699,16 @@ class MoviePlayerActivity : Activity() {
                 counter++
             }
         }
-        // Separate-URL language streams (e.g. VidEmbed Citadel/Toulouse Hindi, English, Tamil, Telugu).
-        val langStreams = sources.filter { it.language.isNotBlank() }.distinctBy { "${it.language}|${it.scraperName}" }
+        // Separate-URL language streams (e.g. AutoEmbed Hindi, VidEmbed Hindi, English, Tamil, Telugu).
+        val langStreams = (ogCache + sources).filter { it.language.isNotBlank() }
+            .distinctBy { "${it.language}|${it.scraperName}" }
         for (src in langStreams) {
             val active = currentSource?.identity == src.identity
             val prefix = if (active) "✓  " else ""
             items += "$prefix${src.language}  ·  ${src.scraperName}" to {
                 if (!active) {
                     desiredPlay = true
+                    pinnedOg = src.provider == FrostProvider.OG
                     begin(src.provider, src)
                 }
             }
@@ -1586,19 +1723,151 @@ class MoviePlayerActivity : Activity() {
     }
 
     private fun showTracks() {
-        val owner = player ?: run { showSources(); return }
-        showDialog(AlertDialog.Builder(this).setTitle("Native track controls")
-            .setItems(arrayOf("Video quality (adaptive stream)", "Audio tracks", "Subtitles", "Other source / language")) { _, index ->
-                if (player !== owner) return@setItems
-                if (index == 3) { showSources(); return@setItems }
-                val type = when (index) { 0 -> C.TRACK_TYPE_VIDEO; 1 -> C.TRACK_TYPE_AUDIO; else -> C.TRACK_TYPE_TEXT }
-                if (owner.currentTracks.groups.none { it.type == type }) {
-                    Toast.makeText(this, "No selectable tracks of this type in this source.", Toast.LENGTH_LONG).show(); return@setItems
+        val owner = player ?: run { showServersPanel(); return }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = settingsPanelCard()
+            setPadding(px(18), px(16), px(18), px(16))
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, px(12))
+        }
+        header.addView(TextView(this).apply {
+            text = "Audio & Subtitles"; textSize = 18f; setTextColor(Color.WHITE)
+            typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_bold)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(TextView(this).apply {
+            text = "✕"; textSize = 16f; setTextColor(0xFF94A3B8.toInt())
+            isFocusable = true; isClickable = true; setPadding(px(8), px(4), px(4), px(4))
+            setOnClickListener { dialog?.dismiss() }
+        })
+        container.addView(header)
+
+        val listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun addSectionTitle(titleTxt: String) {
+            listBox.addView(TextView(this).apply {
+                text = titleTxt; textSize = 12f; setTextColor(0xFF94A3B8.toInt())
+                typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
+                setPadding(px(4), px(6), px(4), px(6))
+            })
+        }
+        fun addOptionRow(label: String, sub: String?, active: Boolean, onClick: () -> Unit) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                isFocusable = true; isClickable = true
+                setPadding(px(14), px(10), px(14), px(10))
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(6) }
+                background = settingsPanelCard(
+                    strokeColor = if (active) 0xFF06B6D4.toInt() else 0xFF223047.toInt(),
+                    fillColor = if (active) 0xFF0C2233.toInt() else 0xFF101826.toInt(),
+                    radiusDp = 10f
+                )
+                setOnClickListener { dialog?.dismiss(); onClick() }
+            }
+            val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            left.addView(TextView(this).apply {
+                text = label; textSize = 14f
+                setTextColor(if (active) 0xFF22D3EE.toInt() else Color.WHITE)
+                typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
+            })
+            if (!sub.isNullOrBlank()) {
+                left.addView(TextView(this).apply {
+                    text = sub; textSize = 11f; typeface = Typeface.MONOSPACE; setTextColor(0xFF94A3B8.toInt())
+                })
+            }
+            row.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
+            if (active) row.addView(TextView(this).apply { text = "✓"; textSize = 15f; setTextColor(0xFF06B6D4.toInt()) })
+            listBox.addView(row)
+        }
+
+        // 1. Audio Tracks (in-stream + alternate language servers)
+        addSectionTitle("AUDIO")
+        val audioGroups = owner.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        var audioCount = 0
+        for (group in audioGroups) {
+            for (i in 0 until group.length) {
+                if (!group.isTrackSupported(i)) { audioCount++; continue }
+                val fmt = group.getTrackFormat(i)
+                val selected = group.isTrackSelected(i)
+                val label = formatVodAudioLabel(fmt, audioCount)
+                val mediaGroup = group.mediaTrackGroup
+                val trackIdx = i
+                addOptionRow(label.substringBefore("  ·  "), label.substringAfter("  ·  ", ""), selected) {
+                    if (player === owner) {
+                        val langCode = fmt.language?.trim()?.lowercase(Locale.ROOT).orEmpty()
+                        if (langCode.startsWith("hi")) prefs.edit().putString("preferred_audio_lang", "hi").apply()
+                        else if (langCode.startsWith("en")) prefs.edit().putString("preferred_audio_lang", "en").apply()
+                        owner.trackSelectionParameters = owner.trackSelectionParameters.buildUpon()
+                            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                            .addOverride(TrackSelectionOverride(mediaGroup, listOf(trackIdx)))
+                            .build()
+                    }
                 }
-                val label = when (index) { 0 -> "Video quality"; 1 -> "Audio"; else -> "Subtitles" }
-                showDialog(TrackSelectionDialogBuilder(this, label, owner, type)
-                    .setAllowAdaptiveSelections(type == C.TRACK_TYPE_VIDEO).setShowDisableOption(type == C.TRACK_TYPE_TEXT).build())
-            }.setNegativeButton("Close", null).create())
+                audioCount++
+            }
+        }
+        val langServers = (ogCache + sources)
+            .filter { it.language.isNotBlank() && !downSourceIdentities.contains(it.identity) }
+            .distinctBy { "${it.language}|${it.scraperName}" }
+        for (src in langServers) {
+            val active = currentSource?.identity == src.identity
+            val sName = src.scraperName.removePrefix("VidEmbed · ").ifBlank { src.provider.label }
+            addOptionRow("${src.language} (Server)", "$sName  ·  ${src.quality.ifBlank { "Auto" }}", active) {
+                if (!active) {
+                    desiredPlay = true
+                    pinnedOg = src.provider == FrostProvider.OG
+                    begin(src.provider, src)
+                }
+            }
+        }
+        if (audioCount == 0 && langServers.isEmpty()) {
+            addOptionRow("Default Audio", currentAudioDisplay(), true) {}
+        }
+
+        // 2. Subtitles
+        addSectionTitle("SUBTITLES")
+        val textGroups = owner.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+        val anySubSelected = textGroups.any { g -> (0 until g.length).any { g.isTrackSelected(it) } }
+        val subsDisabled = owner.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT) || !anySubSelected
+        addOptionRow("Off", null, subsDisabled) {
+            if (player === owner) {
+                owner.trackSelectionParameters = owner.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .build()
+            }
+        }
+        var subIdx = 0
+        for (group in textGroups) {
+            for (i in 0 until group.length) {
+                val fmt = group.getTrackFormat(i)
+                val selected = !subsDisabled && group.isTrackSelected(i)
+                val subLabel = listOfNotNull(
+                    fmt.label?.takeIf { it.isNotBlank() },
+                    fmt.language?.takeIf { it.isNotBlank() }?.uppercase(Locale.ROOT)
+                ).distinct().joinToString(" · ").ifBlank { "Subtitle ${subIdx + 1}" }
+                val mediaGroup = group.mediaTrackGroup
+                val trackIdx = i
+                addOptionRow(subLabel, null, selected) {
+                    if (player === owner) {
+                        owner.trackSelectionParameters = owner.trackSelectionParameters.buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                            .addOverride(TrackSelectionOverride(mediaGroup, listOf(trackIdx)))
+                            .build()
+                    }
+                }
+                subIdx++
+            }
+        }
+
+        container.addView(ScrollView(this).apply { addView(listBox) }, LinearLayout.LayoutParams(-1, minOf(px(420), (resources.displayMetrics.heightPixels * 0.62f).toInt())))
+        val d = Dialog(this)
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        d.setContentView(container)
+        d.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        showDialog(d)
     }
     private fun startDownloadCurrent() {
         val src = currentSource ?: (ogCache + sources).firstOrNull()
