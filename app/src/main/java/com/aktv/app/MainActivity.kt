@@ -1189,6 +1189,18 @@ class MainActivity : AppCompatActivity() {
     private data class SidebarEntry(val row: LinearLayout, val label: TextView, val indicator: View, val tabId: Int?)
     private val lumaSidebarEntries = mutableListOf<SidebarEntry>()
     private var lumaSideBrandText: View? = null
+    private var lumaHeroExpanded = true
+
+    private fun setLumaHeroExpanded(expanded: Boolean) {
+        if (BuildConfig.MOBILE || lumaHeroExpanded == expanded) return
+        lumaHeroExpanded = expanded
+        val heroArea = findViewById<View>(R.id.heroArea) ?: return
+        val fullH = (resources.displayMetrics.heightPixels * 0.78f).toInt().coerceAtLeast((320f * dp).toInt())
+        val compactH = (165f * dp).toInt()
+        val lp = heroArea.layoutParams
+        lp.height = if (expanded) fullH else compactH
+        heroArea.layoutParams = lp
+    }
 
     private fun setupLumaTvChrome() {
         // 1. Luma Cinematic Entrance Overlay
@@ -1210,10 +1222,11 @@ class MainActivity : AppCompatActivity() {
             ui.postDelayed({ if (!isFinishing && !isDestroyed) dismissIntro() }, 1650L)
         }
 
-        // 2. TV Floating Left Glass Sidebar (keeps mobile layout untouched)
+        // 2. TV Floating Left Glass Sidebar & Full-Bleed Hero Overlay (keeps mobile layout untouched)
         val sideNav = findViewById<LinearLayout>(R.id.lumaSideNav) ?: return
         if (BuildConfig.MOBILE) {
             sideNav.visibility = View.GONE
+            findViewById<View>(R.id.lumaHeroTopOverlay)?.visibility = View.GONE
             return
         }
         findViewById<View>(R.id.navRail)?.visibility = View.GONE
@@ -1223,11 +1236,72 @@ class MainActivity : AppCompatActivity() {
             setColor(0xEB0B111A.toInt())
             setStroke((1f * dp).toInt().coerceAtLeast(1), 0x29FFFFFF)
         }
-        val leftPad = (94f * dp).toInt()
-        heroText.setPadding(leftPad, heroText.paddingTop, (24f * dp).toInt(), heroText.paddingBottom)
+
+        // Full-bleed edge-to-edge hero on TV (78% of viewport height when hero is focused)
+        findViewById<View>(R.id.heroArea)?.let { ha ->
+            ha.layoutParams = ha.layoutParams.apply {
+                height = (resources.displayMetrics.heightPixels * 0.78f).toInt().coerceAtLeast((320f * dp).toInt())
+            }
+        }
+        val leftPad = (98f * dp).toInt()
+        heroText.setPadding(leftPad, heroText.paddingTop, (28f * dp).toInt(), (24f * dp).toInt())
         findViewById<View>(R.id.flixChipScroll)?.setPadding(leftPad, (3f * dp).toInt(), (24f * dp).toInt(), (3f * dp).toInt())
         findViewById<View>(R.id.sectionHeader)?.setPadding(leftPad, 0, (24f * dp).toInt(), 0)
         rowsView.setPadding(leftPad, rowsView.paddingTop, (18f * dp).toInt(), rowsView.paddingBottom)
+
+        // Floating top-over-hero greeting + glass action buttons
+        findViewById<View>(R.id.lumaHeroTopOverlay)?.visibility = View.VISIBLE
+        findViewById<TextView>(R.id.lumaDateText)?.text =
+            java.text.SimpleDateFormat("EEE, MMM d", java.util.Locale.ENGLISH).format(java.util.Date()).uppercase(java.util.Locale.ENGLISH)
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val part = when {
+            hour < 12 -> "Good morning"
+            hour < 17 -> "Good afternoon"
+            else -> "Good evening"
+        }
+        findViewById<TextView>(R.id.lumaGreetingText)?.text = "$part, Akshansh"
+        fun styleGlassIcon(v: View?, onClick: () -> Unit) {
+            v ?: return
+            v.background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 12f * dp; setColor(0x26FFFFFF); setStroke((1f * dp).toInt().coerceAtLeast(1), 0x38FFFFFF)
+            }
+            v.setOnClickListener { onClick() }
+            v.setOnFocusChangeListener { view, f ->
+                (view.background as? android.graphics.drawable.GradientDrawable)?.setColor(if (f) 0x55FFFFFF else 0x26FFFFFF)
+                focusAnim(view, f)
+            }
+        }
+        styleGlassIcon(findViewById(R.id.lumaHeroDlBtn)) { switchTab(8) }
+        styleGlassIcon(findViewById(R.id.lumaHeroSearchBtn)) { openSearch() }
+        styleGlassIcon(findViewById(R.id.lumaHeroBellBtn)) { checkForUpdates(interactive = true, force = true) }
+
+        findViewById<TextView>(R.id.heroMyListBtn)?.apply {
+            visibility = View.VISIBLE
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 20f * dp; setColor(0x24FFFFFF); setStroke((1f * dp).toInt().coerceAtLeast(1), 0x45FFFFFF)
+            }
+            setOnClickListener {
+                heroTile?.let { t ->
+                    when (t) {
+                        is Tile.Ch -> { toggleFav(t.c); Toast.makeText(this@MainActivity, "Updated My List", Toast.LENGTH_SHORT).show() }
+                        is Tile.Mv -> { Movies.saveTitle(prefs, t.m); Toast.makeText(this@MainActivity, "Saved ${t.m.name}", Toast.LENGTH_SHORT).show() }
+                        else -> Unit
+                    }
+                }
+            }
+            setOnFocusChangeListener { v, f -> focusAnim(v, f) }
+        }
+
+        // Collapse hero smoothly when browsing rows below, expand when returning to hero
+        findViewById<View>(R.id.heroMedia)?.setOnFocusChangeListener { v, f ->
+            if (f) setLumaHeroExpanded(true)
+            focusAnim(v, f)
+        }
+        rowsView.addOnChildAttachStateChangeListener(object : RecyclerView.OnChildAttachStateChangeListener {
+            override fun onChildViewAttachedToWindow(view: View) {}
+            override fun onChildViewDetachedFromWindow(view: View) {}
+        })
+        rowsView.setOnFocusChangeListener { _, f -> if (f) setLumaHeroExpanded(false) }
 
         sideNav.removeAllViews()
         lumaSidebarEntries.clear()
@@ -1235,7 +1309,7 @@ class MainActivity : AppCompatActivity() {
         // Brand lockup at top
         val brandRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding((10f * dp).toInt(), (4f * dp).toInt(), (8f * dp).toInt(), (14f * dp).toInt())
+            setPadding((10f * dp).toInt(), (4f * dp).toInt(), (8f * dp).toInt(), (18f * dp).toInt())
         }
         brandRow.addView(ImageView(this).apply {
             setImageResource(R.drawable.streamr_icon_fg_vector); scaleType = ImageView.ScaleType.FIT_CENTER
@@ -1259,12 +1333,12 @@ class MainActivity : AppCompatActivity() {
             lumaSidebarEntries.forEach { it.label.visibility = if (expanded) View.VISIBLE else View.GONE }
         }
 
-        fun addNavItem(iconGlyph: String, labelText: String, tabId: Int?, onClick: () -> Unit) {
+        fun addNavVectorItem(iconRes: Int, labelText: String, tabId: Int?, onClick: () -> Unit) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 isFocusable = true; isClickable = true
-                setPadding((8f * dp).toInt(), (9f * dp).toInt(), (10f * dp).toInt(), (9f * dp).toInt())
-                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = (4f * dp).toInt() }
+                setPadding((6f * dp).toInt(), (10f * dp).toInt(), (10f * dp).toInt(), (10f * dp).toInt())
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = (6f * dp).toInt() }
                 nextFocusRightId = R.id.heroMedia
             }
             val indicator = View(this).apply {
@@ -1273,14 +1347,14 @@ class MainActivity : AppCompatActivity() {
                 }
                 visibility = View.INVISIBLE
             }
-            row.addView(indicator, LinearLayout.LayoutParams((3f * dp).toInt(), (18f * dp).toInt()).apply { marginEnd = (10f * dp).toInt() })
-            row.addView(TextView(this).apply {
-                text = iconGlyph; textSize = 16f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
-            }, LinearLayout.LayoutParams((26f * dp).toInt(), -2))
+            row.addView(indicator, LinearLayout.LayoutParams((3f * dp).toInt(), (20f * dp).toInt()).apply { marginEnd = (10f * dp).toInt() })
+            row.addView(ImageView(this).apply {
+                setImageResource(iconRes); scaleType = ImageView.ScaleType.FIT_CENTER
+            }, LinearLayout.LayoutParams((22f * dp).toInt(), (22f * dp).toInt()))
             val label = TextView(this).apply {
                 text = labelText; textSize = 13f; setTextColor(0xFFE2E8F0.toInt())
                 typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MainActivity, R.font.sora_semibold)
-                setPadding((10f * dp).toInt(), 0, 0, 0)
+                setPadding((12f * dp).toInt(), 0, 0, 0)
                 visibility = View.GONE
                 maxLines = 1
             }
@@ -1291,27 +1365,57 @@ class MainActivity : AppCompatActivity() {
             row.setOnFocusChangeListener { _, hasFocus ->
                 val anyFocused = hasFocus || lumaSidebarEntries.any { it.row.isFocused }
                 setExpanded(anyFocused)
+                if (anyFocused) setLumaHeroExpanded(true)
                 styleLumaSidebar()
             }
             sideNav.addView(row)
         }
 
-        val items = listOf(
-            Triple("◉", "Live TV", tabIds[0]),
-            Triple("◈", "JioTV", tabIds[1]),
-            Triple("▣", "maxTV", tabIds[2]),
-            Triple("◆", "Fusion", tabIds[3]),
-            Triple("▶", "Movies", tabIds[4]),
-            Triple("▤", "Series", tabIds[5]),
-            Triple("★", "StarShare", tabIds[6])
-        )
-        for ((glyph, title, id) in items) {
-            addNavItem(glyph, title, id) { switchTab(id) }
+        // Clean 4-icon main Browse rail matching the Luma screenshot + Portal switcher dialog
+        addNavVectorItem(R.drawable.ic_luma_home, "Home · Live TV", tabIds[0]) { switchTab(tabIds[0]) }
+        addNavVectorItem(R.drawable.ic_luma_live, "Live Sources", tabIds[1]) {
+            val portalNames = arrayOf("Live TV", "JioTV", "maxTV", "Fusion", "StarShare")
+            val portalTabs = intArrayOf(tabIds[0], tabIds[1], tabIds[2], tabIds[3], tabIds[6])
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Live TV Source")
+                .setItems(portalNames) { _, idx -> switchTab(portalTabs[idx]) }
+                .show()
         }
+        addNavVectorItem(R.drawable.ic_luma_movies, "Movies", tabIds[4]) { switchTab(tabIds[4]) }
+        addNavVectorItem(R.drawable.ic_luma_series, "Series", tabIds[5]) { switchTab(tabIds[5]) }
+
         sideNav.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        addNavItem("⌕", "Search", null) { openSearch() }
-        addNavItem("↻", "Updates", null) { checkForUpdates(interactive = true, force = true) }
-        addNavItem("AS", "Akshansh · v$appVersion", null) { showAboutSheet() }
+        addNavVectorItem(R.drawable.ic_luma_bookmark, "My List", null) { switchTab(8) }
+        addNavVectorItem(R.drawable.ic_luma_search, "Search", null) { openSearch() }
+
+        // Bottom AS Avatar row
+        val avatarRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            isFocusable = true; isClickable = true
+            setPadding((10f * dp).toInt(), (8f * dp).toInt(), (10f * dp).toInt(), (8f * dp).toInt())
+            nextFocusRightId = R.id.heroMedia
+        }
+        avatarRow.addView(TextView(this).apply {
+            text = "AS"; textSize = 11f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MainActivity, R.font.sora_bold)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(0xFF1E293B.toInt())
+                setStroke((1f * dp).toInt().coerceAtLeast(1), 0x45FFFFFF)
+            }
+        }, LinearLayout.LayoutParams((32f * dp).toInt(), (32f * dp).toInt()))
+        val avatarLabel = TextView(this).apply {
+            text = "Akshansh · v$appVersion"; textSize = 12f; setTextColor(0xFFE2E8F0.toInt())
+            typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MainActivity, R.font.sora_semibold)
+            setPadding((10f * dp).toInt(), 0, 0, 0); visibility = View.GONE; maxLines = 1
+        }
+        avatarRow.addView(avatarLabel)
+        lumaSidebarEntries += SidebarEntry(avatarRow, avatarLabel, View(this), null)
+        avatarRow.setOnClickListener { showAboutSheet() }
+        avatarRow.setOnFocusChangeListener { _, hasFocus ->
+            setExpanded(hasFocus || lumaSidebarEntries.any { it.row.isFocused })
+            styleLumaSidebar()
+        }
+        sideNav.addView(avatarRow)
         styleLumaSidebar()
     }
 

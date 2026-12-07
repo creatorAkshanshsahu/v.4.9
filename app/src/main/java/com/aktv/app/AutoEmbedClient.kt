@@ -25,6 +25,44 @@ internal object AutoEmbedClient {
 
     private val SERVERS = listOf(2, 1, 3, 4)
 
+    data class AutoServerEntry(
+        val id: String,
+        val name: String,
+        val language: String,
+        val serverNum: Int
+    )
+
+    val SERVER_DIRECTORY = listOf(
+        AutoServerEntry("ae_hindi", "AutoEmbed · Hindi", "Hindi", 2),
+        AutoServerEntry("ae_mahalala", "AutoEmbed · Mahalala", "Multi-Lang", 1),
+        AutoServerEntry("ae_nitro", "AutoEmbed · Nitro", "Multi-Lang", 3),
+        AutoServerEntry("ae_awsply", "AutoEmbed · AwsPly", "Multi-Lang", 4),
+        AutoServerEntry("ae_vidhindi", "AutoEmbed · VidHindi", "Hindi", 2),
+        AutoServerEntry("ae_2embed", "AutoEmbed · 2Embed", "Original", 1),
+        AutoServerEntry("ae_cinemaos", "AutoEmbed · Cinemaos", "Original", 5),
+        AutoServerEntry("ae_castvid", "AutoEmbed · CastVid", "Original", 6),
+        AutoServerEntry("ae_videmd", "AutoEmbed · VidEmd", "Original", 7),
+        AutoServerEntry("ae_tamil", "AutoEmbed · Tamil", "Tamil", 8),
+        AutoServerEntry("ae_telugu", "AutoEmbed · Telugu", "Telugu", 9)
+    )
+
+    fun resolveServerEntry(title: FrostTitle, entry: AutoServerEntry): List<FrostSource> =
+        fetchServer(title, entry.serverNum).map { src ->
+            FrostSource(
+                provider = src.provider,
+                identity = "${entry.id}_${src.quality.lowercase()}",
+                url = src.url,
+                format = src.format,
+                quality = src.quality,
+                language = src.language.ifBlank { entry.language },
+                hevc = src.hevc,
+                headers = src.headers,
+                subtitles = src.subtitles,
+                credentialOrigin = src.credentialOrigin,
+                scraperName = entry.name
+            )
+        }
+
     private val http = OkHttpClient.Builder()
         .dns(CatalogDns(fallbackDns = GoogleDohDns()))
         .connectTimeout(2500, TimeUnit.MILLISECONDS)

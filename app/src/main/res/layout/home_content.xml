@@ -130,6 +130,29 @@
                     </FrameLayout>
                     <View android:id="@+id/heroTreatment" android:layout_width="match_parent" android:layout_height="match_parent"
                         android:background="@drawable/flix_hero_scrim" android:importantForAccessibility="no"/>
+                    <!-- Floating Luma TV header over the full-bleed hero (no opaque top bar) -->
+                    <LinearLayout android:id="@+id/lumaHeroTopOverlay" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:layout_gravity="top" android:orientation="horizontal" android:gravity="center_vertical"
+                        android:paddingStart="98dp" android:paddingEnd="28dp" android:paddingTop="22dp" android:visibility="gone">
+                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                            android:orientation="vertical">
+                            <TextView android:id="@+id/lumaDateText" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                                android:text="TODAY" android:textColor="#94A3B8" android:textSize="10sp"
+                                android:letterSpacing="0.16" android:fontFamily="@font/sora_semibold" android:includeFontPadding="false"/>
+                            <TextView android:id="@+id/lumaGreetingText" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp" android:text="Good evening, Akshansh" android:textColor="#FFFFFF"
+                                android:textSize="20sp" android:fontFamily="@font/sora_semibold" android:includeFontPadding="false"/>
+                        </LinearLayout>
+                        <ImageView android:id="@+id/lumaHeroDlBtn" android:layout_width="38dp" android:layout_height="38dp"
+                            android:layout_marginEnd="10dp" android:padding="9dp" android:src="@drawable/ic_luma_download"
+                            android:scaleType="fitCenter" android:focusable="true" android:clickable="true" android:contentDescription="Saved &amp; Downloads"/>
+                        <ImageView android:id="@+id/lumaHeroSearchBtn" android:layout_width="38dp" android:layout_height="38dp"
+                            android:layout_marginEnd="10dp" android:padding="9dp" android:src="@drawable/ic_luma_search"
+                            android:scaleType="fitCenter" android:focusable="true" android:clickable="true" android:contentDescription="Search"/>
+                        <ImageView android:id="@+id/lumaHeroBellBtn" android:layout_width="38dp" android:layout_height="38dp"
+                            android:padding="9dp" android:src="@drawable/ic_luma_bell"
+                            android:scaleType="fitCenter" android:focusable="true" android:clickable="true" android:contentDescription="Updates"/>
+                    </LinearLayout>
                     <ImageView android:id="@+id/heroLogo" android:layout_width="96dp" android:layout_height="96dp"
                         android:layout_gravity="top|end" android:layout_marginTop="16dp" android:layout_marginEnd="20dp"
                         android:scaleType="fitCenter"/>
@@ -166,10 +189,18 @@
                             android:textSize="13sp" android:fontFamily="@font/manrope" android:visibility="visible"/>
                         <TextView android:id="@+id/heroNext" android:layout_width="match_parent" android:layout_height="wrap_content"
                             android:layout_marginTop="6dp" android:maxLines="1" android:ellipsize="end" android:textColor="@color/flix_caption" android:textSize="10sp" android:visibility="gone"/>
-                        <TextView android:id="@+id/heroPlayLabel" android:layout_width="wrap_content" android:layout_height="38dp"
-                            android:layout_marginTop="12dp" android:gravity="center" android:paddingStart="20dp" android:paddingEnd="20dp"
-                            android:background="@drawable/luma_play_pill" android:maxLines="1" android:text="▶   Play now" android:textColor="#0B1013"
-                            android:textSize="13sp" android:fontFamily="@font/sora_bold" android:includeFontPadding="false"/>
+                        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp" android:orientation="horizontal" android:gravity="center_vertical">
+                            <TextView android:id="@+id/heroPlayLabel" android:layout_width="wrap_content" android:layout_height="38dp"
+                                android:gravity="center" android:paddingStart="20dp" android:paddingEnd="20dp"
+                                android:background="@drawable/luma_play_pill" android:maxLines="1" android:text="▶   Play now" android:textColor="#0B1013"
+                                android:textSize="13sp" android:fontFamily="@font/sora_bold" android:includeFontPadding="false"/>
+                            <TextView android:id="@+id/heroMyListBtn" android:layout_width="wrap_content" android:layout_height="38dp"
+                                android:layout_marginStart="10dp" android:gravity="center" android:paddingStart="18dp" android:paddingEnd="18dp"
+                                android:maxLines="1" android:text="+   My list" android:textColor="#FFFFFF"
+                                android:textSize="13sp" android:fontFamily="@font/sora_semibold" android:includeFontPadding="false"
+                                android:focusable="true" android:clickable="true" android:visibility="gone"/>
+                        </LinearLayout>
                         <LinearLayout android:id="@+id/heroChips" android:layout_width="wrap_content" android:layout_height="wrap_content"
                             android:layout_marginTop="8dp" android:orientation="horizontal" android:visibility="gone"/>
                     </LinearLayout>

@@ -1513,6 +1513,44 @@ class MoviePlayerActivity : Activity() {
 
             val resolvedNames = resolved.map { it.scraperName.lowercase() }
             val activeName = currentServerDisplay()
+
+            // AutoEmbed server directory (Hindi, Mahalala, Nitro, AwsPly, VidHindi, 2Embed, Cinemaos, Tamil, Telugu)
+            for (ae in AutoEmbedClient.SERVER_DIRECTORY) {
+                if (resolvedNames.any { it.contains(ae.name.lowercase()) }) continue
+                val active = activeName.equals(ae.name, true)
+                val isDown = downSourceIdentities.contains(ae.id)
+                addServerCard(
+                    ae.name,
+                    "${ae.language}  ·  Auto / 1080p  ·  Native",
+                    active,
+                    isDown
+                ) {
+                    dialog?.dismiss()
+                    desiredPlay = true
+                    pinnedOg = true
+                    val langMatch = (ogCache + sources).firstOrNull {
+                        it.language.contains(ae.language, true) && !downSourceIdentities.contains(it.identity)
+                    }
+                    message("Connecting ${ae.name}…", true)
+                    io.submit {
+                        val fetched = AutoEmbedClient.resolveServerEntry(title, ae)
+                        ui.post {
+                            if (!this@MoviePlayerActivity.foreground || isDestroyed) return@post
+                            if (fetched.isNotEmpty()) {
+                                ogCache = (fetched + ogCache).distinctBy { it.identity }
+                                begin(FrostProvider.OG, fetched.first())
+                            } else if (langMatch != null) {
+                                begin(langMatch.provider, langMatch)
+                            } else {
+                                downSourceIdentities += ae.id
+                                spinner.visibility = View.GONE
+                                Toast.makeText(this@MoviePlayerActivity, "${ae.name} has no native stream for this title.", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                }
+            }
+
             for (entry in entries) {
                 if (resolvedNames.any { it.contains(entry.name.lowercase()) }) continue
                 val active = activeName.equals(entry.name, true)
