@@ -113,7 +113,7 @@
                 android:orientation="horizontal" clipChildren="false" clipToPadding="false">
                 <FrameLayout android:id="@+id/heroMedia" android:layout_width="0dp" android:layout_height="match_parent"
                     android:layout_weight="1" android:layout_marginEnd="0dp" android:clipToOutline="false"
-                    android:background="@drawable/flix_hero_card"
+                    android:background="@android:color/transparent"
                     android:focusable="true" android:clickable="true"
                     android:nextFocusDown="@id/flixChips">
                     <FrameLayout android:id="@+id/heroOrb" android:layout_width="match_parent" android:layout_height="match_parent"/>

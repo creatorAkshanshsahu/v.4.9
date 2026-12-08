@@ -616,7 +616,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         findViewById<View>(R.id.heroMedia)?.apply {
-            outlineProvider = heroClip; clipToOutline = true
+            clipToOutline = false
             setOnFocusChangeListener { v, f -> focusAnim(v, f) }
             setOnClickListener { heroTile?.let { performHeroPrimary(it) } }
         }
@@ -1230,17 +1230,15 @@ class MainActivity : AppCompatActivity() {
             return
         }
         findViewById<View>(R.id.navRail)?.visibility = View.GONE
+        findViewById<View>(R.id.phoneNavScroll)?.visibility = View.GONE
+        findViewById<View>(R.id.topBar)?.visibility = View.GONE
         sideNav.visibility = View.VISIBLE
-        sideNav.background = android.graphics.drawable.GradientDrawable().apply {
-            cornerRadius = 22f * dp
-            setColor(0xEB0B111A.toInt())
-            setStroke((1f * dp).toInt().coerceAtLeast(1), 0x29FFFFFF)
-        }
+        sideNav.background = GlassKit.panel(dp, 24f, density = 0.24f)
 
-        // Full-bleed edge-to-edge hero on TV (78% of viewport height when hero is focused)
+        // Full-bleed edge-to-edge hero on TV (88% of viewport height; folds cleanly via setHeroCollapsed when scrolling down)
         findViewById<View>(R.id.heroArea)?.let { ha ->
             ha.layoutParams = ha.layoutParams.apply {
-                height = (resources.displayMetrics.heightPixels * 0.78f).toInt().coerceAtLeast((320f * dp).toInt())
+                height = (resources.displayMetrics.heightPixels * 0.88f).toInt().coerceAtLeast((380f * dp).toInt())
             }
         }
         val leftPad = (98f * dp).toInt()
@@ -1292,16 +1290,10 @@ class MainActivity : AppCompatActivity() {
             setOnFocusChangeListener { v, f -> focusAnim(v, f) }
         }
 
-        // Collapse hero smoothly when browsing rows below, expand when returning to hero
+        // Keep full edge-to-edge hero height; setHeroCollapsed handles folding when scrolling down rows.
         findViewById<View>(R.id.heroMedia)?.setOnFocusChangeListener { v, f ->
-            if (f) setLumaHeroExpanded(true)
             focusAnim(v, f)
         }
-        rowsView.addOnChildAttachStateChangeListener(object : RecyclerView.OnChildAttachStateChangeListener {
-            override fun onChildViewAttachedToWindow(view: View) {}
-            override fun onChildViewDetachedFromWindow(view: View) {}
-        })
-        rowsView.setOnFocusChangeListener { _, f -> if (f) setLumaHeroExpanded(false) }
 
         sideNav.removeAllViews()
         lumaSidebarEntries.clear()
