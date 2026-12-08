@@ -101,10 +101,9 @@ class MobileHomeActivity : AppCompatActivity() {
         Glass.density = resources.displayMetrics.density
         MobileImage.init(this)
         runCatching { TgServers.init(this) }
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = Glass.ground()
-        }
+        // Overlay root: the scroll body fills the whole screen so the hero can run edge-to-edge.
+        // The header and the bottom tab shell float over it instead of consuming layout space.
+        val root = FrameLayout(this).apply { background = Glass.ground() }
         val header = TextView(this).apply {
             text = "STREAMR"
             setTextColor(Color.parseColor(Glass.TEXT))
@@ -113,11 +112,20 @@ class MobileHomeActivity : AppCompatActivity() {
             letterSpacing = 0.12f
             gravity = Gravity.CENTER
             setPadding(0, dp(14), 0, dp(4))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                // Transparent bar: the hero shows straight through it, edge to edge.
+                setColor(Color.TRANSPARENT)
+            }
+            elevation = dp(2).toFloat()
         }
-        root.addView(header, LinearLayout.LayoutParams(-1, -2))
-        val body = ScrollView(this).apply { isFillViewport = true }
+        root.addView(header, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+        val body = ScrollView(this).apply {
+            isFillViewport = true
+            // Room for the floating bottom tab shell: content scrolls above it, never behind it.
+            setPadding(0, 0, 0, dp(96))
+        }
         this.body = body
-        root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(body, FrameLayout.LayoutParams(-1, -1))
         val tabShell = FrameLayout(this).apply {
             setPadding(dp(12), dp(4), dp(12), dp(12))
             background = null
@@ -128,7 +136,7 @@ class MobileHomeActivity : AppCompatActivity() {
         }
         this.tabRow = tabRow
         tabShell.addView(Glass.frostPanel(tabRow, 26, 0x2E), FrameLayout.LayoutParams(-1, -2))
-        root.addView(tabShell, LinearLayout.LayoutParams(-1, -2))
+        root.addView(tabShell, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         setContentView(root)
         buildTabs()
         showTab()
@@ -300,12 +308,13 @@ class MobileHomeActivity : AppCompatActivity() {
     private fun showHome(body: ScrollView) {
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(column)
+        // Full-bleed hero: spans the screen width edge to edge, starts at the very top, and is
+        // not clipped into a rounded box — the two floating bars (header, tab shell) ride over it.
         val frame = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(-1, dp(430)).apply {
-                leftMargin = dp(12); rightMargin = dp(12); topMargin = dp(4)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(460)).apply {
+                topMargin = dp(0)
             }
         }
-        Glass.round(frame, 22)
         heroFrame = frame
         column.addView(frame)
         if (heroTitles.isNotEmpty()) {
@@ -372,14 +381,17 @@ class MobileHomeActivity : AppCompatActivity() {
         buttons.addView(play); buttons.addView(save); buttons.addView(tv); buttons.addView(more)
         info.addView(buttons)
         frame.addView(Glass.frostPanel(info, 20, 0x30), FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
-            leftMargin = dp(12); rightMargin = dp(12); bottomMargin = dp(12)
+            leftMargin = dp(0); rightMargin = dp(0); bottomMargin = dp(12)
         })
         if (heroTitles.size > 1) {
             val dots = TextView(this).apply {
                 text = heroTitles.indices.joinToString(" ") { if (it == heroIndex) "●" else "○" }
                 setTextColor(Color.parseColor(Glass.ACCENT)); textSize = 9f
                 gravity = Gravity.CENTER
-                layoutParams = FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { topMargin = dp(8) }
+                // Bottom-right so it never sits under the floating header bar.
+                layoutParams = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply {
+                    bottomMargin = dp(14); rightMargin = dp(16)
+                }
             }
             frame.addView(dots)
         }

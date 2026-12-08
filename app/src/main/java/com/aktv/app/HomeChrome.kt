@@ -34,11 +34,11 @@ internal object HomeChrome {
         val nav = if (m.compact) 64 else 76
         val side = if (m.compact) 12 else 24
 
-        // The screen is the light gradient with one big rounded glass container holding everything.
+        // Full-bleed edge-to-edge obsidian glass container (no outer box gap): the hero reaches
+        // the screen edges instead of sitting inside an inset rounded box.
         root.findViewById<View>(R.id.flixContainer).apply {
             (layoutParams as ViewGroup.MarginLayoutParams).apply {
-                val mx = px(if (m.compact) 8 else 20); val my = px(if (m.compact) 6 else 12)
-                setMargins(mx, my, mx, my)
+                setMargins(0, 0, 0, 0)
             }
             setPadding(px(side), px(6), px(side), px(6))
         }
