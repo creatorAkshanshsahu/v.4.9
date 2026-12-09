@@ -138,6 +138,7 @@ class MoviePlayerActivity : Activity() {
     private var vidEmbedDirectory = emptyList<VidEmbedClient.ServerEntry>()
     private var vidEmbedHealth = emptyMap<String, VidEmbedClient.HealthResult>()
     private val recovery = VodRecovery()
+    private val spatialAudio by lazy { SpatialAudioEngine(this) }
     private val sourceRecovery = VodStartupPolicy()
     /** One probe per provider per playback session; retries reuse the order it produced. */
     private val probed = HashSet<FrostProvider>()
@@ -724,7 +725,7 @@ class MoviePlayerActivity : Activity() {
                 .setTrackSelector(selector).setLoadControl(FrostMedia.buffers(profile))
                 .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build()
             player = owner; view.player = owner
-            owner.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+            spatialAudio.attach(owner)
             owner.setHandleAudioBecomingNoisy(true)
             if (playbackSpeed != 1.0f) owner.setPlaybackSpeed(playbackSpeed)
             owner.repeatMode = if (loopPlayback) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
@@ -1387,6 +1388,18 @@ class MoviePlayerActivity : Activity() {
                 text = "Speed: ${next}x"
             }
         }
+        val atmosBtn = TextView(this).apply {
+            text = if (spatialAudio.enabled) "Atmos: On" else "Atmos: Off"
+            textSize = 13f; setTextColor(if (spatialAudio.enabled) 0xFF22D3EE.toInt() else Color.WHITE)
+            isFocusable = true; isClickable = true; setPadding(px(12), px(8), px(12), px(8))
+            background = settingsPanelCard(0xFF223047.toInt(), 0xFF101826.toInt(), 10f)
+            setOnClickListener {
+                spatialAudio.enabled = !spatialAudio.enabled
+                text = if (spatialAudio.enabled) "Atmos: On" else "Atmos: Off"
+                setTextColor(if (spatialAudio.enabled) 0xFF22D3EE.toInt() else Color.WHITE)
+                Toast.makeText(this@MoviePlayerActivity, spatialAudio.statusLabel(player), Toast.LENGTH_SHORT).show()
+            }
+        }
         val aspectBtn = TextView(this).apply {
             text = if (cropBlackBars) "Aspect: Fill" else "Aspect: Fit"
             textSize = 13f; setTextColor(Color.WHITE)
@@ -1398,7 +1411,8 @@ class MoviePlayerActivity : Activity() {
                 text = if (cropBlackBars) "Aspect: Fill" else "Aspect: Fit"
             }
         }
-        footer.addView(speedBtn, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = px(8) })
+        footer.addView(speedBtn, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = px(6) })
+        footer.addView(atmosBtn, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = px(6) })
         footer.addView(aspectBtn, LinearLayout.LayoutParams(0, -2, 1f))
 
         container.addView(ScrollView(this).apply { addView(listBox) }, LinearLayout.LayoutParams(-1, minOf(px(360), (resources.displayMetrics.heightPixels * 0.55f).toInt())))
@@ -1953,6 +1967,7 @@ class MoviePlayerActivity : Activity() {
         sourcesButton.requestFocus()
     }
     private fun releasePlayer() {
+        spatialAudio.detach()
         surfaceWait?.let { (holder, callback) -> holder.removeCallback(callback) }; surfaceWait = null
         val old = player; player = null
         if (::view.isInitialized) view.player = null

@@ -223,6 +223,7 @@ class MainActivity : AppCompatActivity() {
     private var favs = setOf<String>(); private var heroTile: Tile? = null
     private val accents = ConcurrentHashMap<String, Int>()
     private var tab = 0; private var current = -1
+    private val spatialAudio by lazy { SpatialAudioEngine(this) }
     private var player: ExoPlayer? = null
     private var lastRefresh = 0L; private var v1Msg = "Loading channels…"; private var jioMsg = "Loading JioTV channels…"
 
@@ -4939,6 +4940,7 @@ class MainActivity : AppCompatActivity() {
         p.setVideoFrameMetadataListener { _, _, _, _ -> health.videoProgress(SystemClock.elapsedRealtime()) }
         p.setMediaSource(ms); p.playWhenReady = true; p.addListener(listenerFor(p, trace))
         pv.player = p; player = p
+        spatialAudio.attach(p)
         applyChannelAspect()
         prepareOnSurface(p)
         showInfo()
@@ -6159,6 +6161,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun releasePlayer() {
+        spatialAudio.detach()
         surfaceWait?.let { (holder, callback) -> holder.removeCallback(callback) }; surfaceWait = null
         playbackHealth = null; activeAttempt = null
         val old = player; player = null; trackSel = null
