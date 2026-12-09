@@ -5,7 +5,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -71,8 +70,19 @@ class PlayerPreviewTest {
                 contentDescription = "Sample sports still"
             }, 0, FrameLayout.LayoutParams(-1, -1))
             layer.findViewById<PlayerView>(R.id.playerView).visibility = View.INVISIBLE
-            layer.findViewById<View>(R.id.playerScrim).alpha = 0.72f
-            layer.findViewById<View>(R.id.playerBrand).alpha = 1f
+            // Same scrim + CRT scanlines production installs.
+            layer.findViewById<View>(R.id.playerScrim).apply {
+                alpha = 0.72f
+                background = android.graphics.drawable.LayerDrawable(arrayOf(
+                    activity.getDrawable(R.drawable.scrim_player)!!, Cyber.scanlines(activity.resources, 38)))
+            }
+            layer.findViewById<TextView>(R.id.playerHud).apply { alpha = 1f; text = "1080P  ·  50 FPS  ·  H.264  ·  SRV 1" }
+            layer.findViewById<TextView>(R.id.playerLive).apply {
+                setCompoundDrawablesRelativeWithIntrinsicBounds(PulseDotDrawable(1f, Accent.ABYSS, 8f), null, null, null)
+                compoundDrawablePadding = 4
+            }
+            layer.findViewById<View>(R.id.playerTopBar).alpha = 1f
+            layer.findViewById<TextView>(R.id.playerTopTitle).text = "1 · AK Sport HD"
             layer.findViewById<View>(R.id.playerClock).alpha = 1f
             val dock = layer.findViewById<View>(R.id.playerInfoDock)
             (dock.layoutParams as FrameLayout.LayoutParams).apply {
@@ -82,29 +92,36 @@ class PlayerPreviewTest {
             layer.findViewById<View>(R.id.infoActions).visibility = View.VISIBLE
             val card = layer.findViewById<LinearLayout>(R.id.infoCard)
             card.alpha = 1f
-            // Same wine gradient the player uses in production (0xF0120810 / 0xE00C0710).
-            // The earlier 0xE5080B11 / 0xD90D121A decoded to RGB (8,11,17)/(13,18,26) - dark
-            // cyan, not wine - which is where the live-player preview's teal came from.
-            card.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(0xF0120810.toInt(), 0xE00C0710.toInt())).apply {
-                cornerRadius = 16f; setStroke(1, 0x59FF3448)
-            }
-            layer.findViewById<ImageView>(R.id.infoLogo).setImageResource(R.drawable.aktv_logo_cinematic)
+            // The cyberpunk HUD slab production installs behind the channel block.
+            card.background = HudPanelDrawable(1f)
+            layer.findViewById<ImageView>(R.id.infoLogo).setImageResource(R.drawable.streamr_mark)
             layer.findViewById<TextView>(R.id.infoCat).text = "SPORTS  ·  LIVE   1 OF 18"
             layer.findViewById<TextView>(R.id.infoName).text = "AK Sport HD"
             layer.findViewById<TextView>(R.id.infoNow).apply {
-                text = "NOW  ·  India v Australia  ·  2nd innings"
+                text = "India v Australia   14:00 – 18:00"
                 visibility = View.VISIBLE
             }
-            layer.findViewById<View>(R.id.infoProgress).apply { visibility = View.VISIBLE }
+            // Production's segmented neon programme bar, part-way through the show.
+            layer.findViewById<View>(R.id.infoProgressRow).visibility = View.VISIBLE
+            layer.findViewById<TextView>(R.id.infoStart).text = "14:00"
+            layer.findViewById<TextView>(R.id.infoEnd).text = "18:00"
+            layer.findViewById<android.widget.ProgressBar>(R.id.infoProgress).apply {
+                visibility = View.VISIBLE
+                progressDrawable = SegmentedBarDrawable(1f); progressTintList = null; progressBackgroundTintList = null
+                progress = 430
+            }
             layer.findViewById<TextView>(R.id.infoScheduleNext).apply {
-                text = "NEXT  ·  Post-match coverage"
+                text = "Up next:  Post-match coverage"
                 visibility = View.VISIBLE
             }
             layer.findViewById<View>(R.id.infoHint).visibility = View.GONE
             val primary = layer.findViewById<TextView>(R.id.infoGuideAction)
-            primary.background = Ui.pill(1f, Color.WHITE, 16f)
-            primary.setTextColor(Color.BLACK)
+            // The real player_action selector, shown in its focused (aurora) state.
+            primary.background = primary.context.getDrawable(R.drawable.player_action)!!.apply {
+                state = intArrayOf(android.R.attr.state_focused); jumpToCurrentState()
+            }
+            primary.scaleX = 1.07f; primary.scaleY = 1.07f
+            primary.setTextColor(Accent.TEXT)
             capture(root, 960, 540, file)
         } finally { controller.destroy() }
     }

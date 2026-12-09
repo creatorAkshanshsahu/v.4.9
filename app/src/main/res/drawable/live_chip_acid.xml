@@ -1,0 +1,5 @@
+<!-- Luma TV Frost-White Play CTA pill: crisp #EEF7FB pill with dark ink. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#FFEEF7FB"/>
+    <corners android:radius="999dp"/>
+</shape>
