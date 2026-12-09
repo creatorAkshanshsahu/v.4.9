@@ -34,18 +34,18 @@ internal object HomeChrome {
         val nav = if (m.compact) 64 else 76
         val side = if (m.compact) 12 else 24
 
-        // Full-bleed edge-to-edge obsidian glass container (no outer box gap).
+        // Full-bleed edge-to-edge obsidian cinema canvas (no outer box gap, no top bar on TV).
         root.findViewById<View>(R.id.flixContainer).apply {
             (layoutParams as ViewGroup.MarginLayoutParams).apply {
                 setMargins(0, 0, 0, 0)
             }
-            setPadding(px(side), px(6), px(side), px(6))
+            setPadding(if (m.phone) px(side) else 0, 0, if (m.phone) px(side) else 0, 0)
         }
 
-        // The bar: plain white wordmark left, dark tab pill centred, bell and profile right.
+        // Top bar removed on TV (replaced by the left liquid-glass sidebar).
         root.findViewById<View>(R.id.navRail).apply {
-            visibility = if (m.phone) View.GONE else View.VISIBLE
-            layoutParams.height = px(nav)
+            visibility = View.GONE
+            layoutParams.height = 0
         }
         root.findViewById<View>(R.id.brandMark).visibility = View.GONE
         root.findViewById<TextView>(R.id.akText).apply {
@@ -121,39 +121,38 @@ internal object HomeChrome {
         root.findViewById<View>(R.id.topBar).visibility = View.GONE
         root.findViewById<View>(R.id.librarySummary).visibility = View.GONE
 
-        // Two hero cards: the feature narrow left, the next one wide right. Phones keep one card so
-        // the shelves stay on screen.
-        val singleHero = m.phone
+        // Single full edge-to-edge hero banner on both TV and phone (no second hero card, no box).
         val heroHeight = (screenHeight * when {
             m.phone && m.compact -> 0.37f
             m.phone -> 0.33f
-            m.compact -> 0.38f
-            else -> 0.36f
-        }).toInt().coerceAtLeast(px(132))
+            m.compact -> 0.56f
+            else -> 0.66f
+        }).toInt().coerceAtLeast(px(160))
         root.findViewById<View>(R.id.heroArea).apply {
             layoutParams.height = heroHeight
             (this as LinearLayout).orientation = LinearLayout.HORIZONTAL
         }
         root.findViewById<View>(R.id.heroMedia).apply {
             val lp = layoutParams as LinearLayout.LayoutParams
-            lp.weight = if (singleHero) 1f else 0.38f
+            lp.weight = 1f
             lp.width = 0
-            (lp as ViewGroup.MarginLayoutParams).marginEnd = px(if (singleHero) 0 else 7)
+            (lp as ViewGroup.MarginLayoutParams).marginEnd = 0
         }
         root.findViewById<View>(R.id.heroCard2).apply {
-            visibility = if (singleHero) View.GONE else View.VISIBLE
-            val lp = layoutParams as LinearLayout.LayoutParams
-            lp.weight = 0.62f
-            lp.width = 0
-            (lp as ViewGroup.MarginLayoutParams).marginStart = px(7)
+            visibility = View.GONE
         }
         root.findViewById<View>(R.id.heroGlow).visibility = View.GONE
         root.findViewById<View>(R.id.heroTagline).visibility = View.GONE
         root.findViewById<View>(R.id.heroLogoCaption).visibility = View.GONE
         root.findViewById<View>(R.id.heroChips).visibility = View.GONE
-        // The cards carry the card: the trim in MainActivity re-hides these after every hero bind.
-        for (id in listOf(R.id.heroDot, R.id.heroSubheading, R.id.heroProg, R.id.heroProgress, R.id.heroDesc, R.id.heroNext, R.id.heroMono)) {
+        for (id in listOf(R.id.heroDot, R.id.heroSubheading, R.id.heroProg, R.id.heroProgress, R.id.heroNext, R.id.heroMono)) {
             root.findViewById<View>(id)?.visibility = View.GONE
+        }
+        root.findViewById<View>(R.id.heroDesc)?.visibility = if (m.compact) View.GONE else View.VISIBLE
+        if (!m.phone) {
+            root.findViewById<View>(R.id.sectionHeader)?.visibility = View.GONE
+            (root.findViewById<View>(R.id.flixChipScroll)?.layoutParams as? ViewGroup.MarginLayoutParams)?.marginStart = px(88)
+            (root.findViewById<View>(R.id.rows)?.layoutParams as? ViewGroup.MarginLayoutParams)?.marginStart = px(88)
         }
         // The hero logo sits prominently on the right side of the card.
         root.findViewById<View>(R.id.heroLogo).apply {

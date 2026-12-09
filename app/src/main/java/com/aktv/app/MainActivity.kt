@@ -1244,10 +1244,16 @@ class MainActivity : AppCompatActivity() {
                 height = (resources.displayMetrics.heightPixels * 0.78f).toInt().coerceAtLeast((360f * dp).toInt())
             }
         }
-        val leftPad = (98f * dp).toInt()
+        val leftPad = (96f * dp).toInt()
         heroText.setPadding(leftPad, heroText.paddingTop, (28f * dp).toInt(), (24f * dp).toInt())
-        findViewById<View>(R.id.flixChipScroll)?.setPadding(leftPad, (3f * dp).toInt(), (24f * dp).toInt(), (3f * dp).toInt())
-        rowsView.setPadding(leftPad, rowsView.paddingTop, (18f * dp).toInt(), rowsView.paddingBottom)
+        findViewById<View>(R.id.flixChipScroll)?.apply {
+            (layoutParams as? ViewGroup.MarginLayoutParams)?.marginStart = (88f * dp).toInt()
+            setPadding((8f * dp).toInt(), (3f * dp).toInt(), (24f * dp).toInt(), (3f * dp).toInt())
+        }
+        rowsView.apply {
+            (layoutParams as? ViewGroup.MarginLayoutParams)?.marginStart = (88f * dp).toInt()
+            setPadding((8f * dp).toInt(), rowsView.paddingTop, (18f * dp).toInt(), rowsView.paddingBottom)
+        }
 
         findViewById<TextView>(R.id.heroMyListBtn)?.apply {
             visibility = View.VISIBLE

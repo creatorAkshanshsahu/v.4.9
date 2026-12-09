@@ -180,9 +180,11 @@ internal object UpdateManifest {
 /** Network/installation side of the updater. One download at a time; no credential is involved. */
 internal object Updater {
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .callTimeout(60, TimeUnit.SECONDS)
+        .dns(CatalogDns(fallbackDns = GoogleDohDns()))
+        .retryOnConnectionFailure(true)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .callTimeout(45, TimeUnit.SECONDS)
         .build()
 
     /**
@@ -191,6 +193,8 @@ internal object Updater {
      * flowing and lets the retry loop below resume instead of restarting.
      */
     private val downloadClient: OkHttpClient = OkHttpClient.Builder()
+        .dns(CatalogDns(fallbackDns = GoogleDohDns()))
+        .retryOnConnectionFailure(true)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
