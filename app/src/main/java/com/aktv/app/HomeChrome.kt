@@ -116,7 +116,7 @@ internal object HomeChrome {
             setPadding(px(9), 0, 0, 0)
             setTextColor(0xFFFFFFFF.toInt())
         }
-        root.findViewById<View>(R.id.phoneNavScroll).visibility = if (m.phone) View.VISIBLE else View.GONE
+        root.findViewById<View>(R.id.phoneNavScroll).visibility = if (m.phone && BuildConfig.MOBILE) View.VISIBLE else View.GONE
 
         root.findViewById<View>(R.id.topBar).visibility = View.GONE
         root.findViewById<View>(R.id.librarySummary).visibility = View.GONE

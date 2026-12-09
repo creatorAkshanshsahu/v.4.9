@@ -1562,8 +1562,8 @@ class MoviePlayerActivity : Activity() {
             val activeName = currentServerDisplay()
 
             for ((srvNum, srvTitle, srvLang) in listOf(
-                Triple(2, "AutoEmbed · Hindi (Server 2)", "Hindi / Multi"),
-                Triple(1, "AutoEmbed · Default (Server 1)", "Multi / Original")
+                Triple(2, "Nxsha / AutoEmbed · Hindi (S2)", "Hindi / Multi"),
+                Triple(1, "Nxsha / AutoEmbed · Multi-Lang (S1)", "Multi / Original")
             )) {
                 if (resolvedNames.any { it.contains("autoembed · s$srvNum") || it.equals(srvTitle, true) }) continue
                 addServerCard(srvTitle, "$srvLang  ·  Native ExoPlayer", false, false) {

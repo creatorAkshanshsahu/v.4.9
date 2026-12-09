@@ -54,14 +54,17 @@ class HomeChromeTest {
     @Test @Config(qualifiers = "w800dp-h360dp-land-mdpi")
     fun `short landscape phone keeps horizontal section pills and one hero card`() = screen(800, 360) { root ->
         assertEquals(View.GONE, root.findViewById<View>(R.id.navRail).visibility)
-        assertEquals(View.VISIBLE, root.findViewById<View>(R.id.phoneNavScroll).visibility)
+        val expectedPhoneNav = if (BuildConfig.MOBILE) View.VISIBLE else View.GONE
+        assertEquals(expectedPhoneNav, root.findViewById<View>(R.id.phoneNavScroll).visibility)
         assertNull("OG phone pill must be merged into Movies", root.findViewById<View?>(root.resources.getIdentifier("phoneOg", "id", root.context.packageName)))
-        val phoneStar = root.findViewById<TextView>(R.id.phoneStar)
-        assertEquals(View.VISIBLE, phoneStar.visibility)
-        assertEquals("StarShare", phoneStar.text.toString())
-        assertTrue("StarShare pill must fit on-screen without scrolling on mobile (right=${phoneStar.right})", phoneStar.right in 1..800)
-        val search = root.findViewById<View>(R.id.phoneSearch)
-        assertTrue(search.top >= 0); assertTrue(search.bottom <= 360)
+        if (BuildConfig.MOBILE) {
+            val phoneStar = root.findViewById<TextView>(R.id.phoneStar)
+            assertEquals(View.VISIBLE, phoneStar.visibility)
+            assertEquals("StarShare", phoneStar.text.toString())
+            assertTrue("StarShare pill must fit on-screen without scrolling on mobile (right=${phoneStar.right})", phoneStar.right in 1..800)
+            val search = root.findViewById<View>(R.id.phoneSearch)
+            assertTrue(search.top >= 0); assertTrue(search.bottom <= 360)
+        }
         assertEquals("phones keep one hero so the shelves stay on screen", View.GONE, root.findViewById<View>(R.id.heroCard2).visibility)
         assertEquals(View.VISIBLE, root.findViewById<View>(R.id.heroMedia).visibility)
         assertTrue(root.findViewById<View>(R.id.rows).height >= 50)

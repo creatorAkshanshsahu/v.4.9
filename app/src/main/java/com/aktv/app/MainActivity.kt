@@ -1308,11 +1308,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         fun addNavVectorItem(iconRes: Int, labelText: String, tabId: Int?, onClick: () -> Unit) {
+            val compactVert = resources.displayMetrics.heightPixels / dp < 440f
+            val vPad = ((if (compactVert) 5f else 10f) * dp).toInt()
+            val bMargin = ((if (compactVert) 2f else 6f) * dp).toInt()
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 isFocusable = true; isClickable = true
-                setPadding((6f * dp).toInt(), (10f * dp).toInt(), (10f * dp).toInt(), (10f * dp).toInt())
-                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = (6f * dp).toInt() }
+                setPadding((6f * dp).toInt(), vPad, (10f * dp).toInt(), vPad)
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = bMargin }
                 nextFocusRightId = R.id.heroMedia
             }
             val indicator = View(this).apply {

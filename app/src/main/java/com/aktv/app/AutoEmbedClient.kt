@@ -18,7 +18,8 @@ import java.util.concurrent.TimeUnit
  * Uses CatalogDns (DoH fallback) and bounded timeouts so an unreachable host never stalls playback.
  */
 internal object AutoEmbedClient {
-    const val PLAYER_SITE = "https://player.autoembed.app"
+    const val PLAYER_SITE = "https://nxsha.space"
+    const val AUTOEMBED_FALLBACK_SITE = "https://player.autoembed.app"
     const val ANIME_SITE = "https://anime.autoembed.cc"
     const val DRAMA_SITE = "https://drama.autoembed.cc"
     private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
