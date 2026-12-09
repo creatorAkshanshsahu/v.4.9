@@ -1991,7 +1991,7 @@ class MoviePlayerActivity : Activity() {
     }
     private var snifferWebView: android.webkit.WebView? = null
 
-    @android.annotation.SuppressLint("SetJavaScriptEnabled")
+    @android.annotation.SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
     private fun sniffAutoEmbedIntoNative(
         embedUrl: String,
         serverId: String,
@@ -2004,8 +2004,106 @@ class MoviePlayerActivity : Activity() {
         var captured = false
         ui.post {
             if (!foreground || isDestroyed) return@post
-            runCatching { snifferWebView?.destroy() }
-            val wv = android.webkit.WebView(this).apply {
+            val contentRoot = findViewById<android.view.ViewGroup>(android.R.id.content)
+            runCatching {
+                snifferWebView?.let { old -> (old.parent as? android.view.ViewGroup)?.removeView(old); old.destroy() }
+            }
+            lateinit var wv: android.webkit.WebView
+
+            fun deliverUrl(rawUrl: String, hdrsInput: Map<String, String>? = null, foundLang: String = lang, foundQual: String = quality) {
+                val u = rawUrl.trim()
+                val lower = u.lowercase()
+                if (!lower.startsWith("http://") && !lower.startsWith("https://")) return
+                if (lower.endsWith(".ts") || lower.endsWith(".m4s") || lower.contains(".vtt") ||
+                    lower.endsWith(".js") || lower.endsWith(".css") || lower.endsWith(".png") || lower.endsWith(".jpg")
+                ) return
+                if (captured) return
+                captured = true
+                val hdrs = hdrsInput?.toMutableMap() ?: mutableMapOf()
+                hdrs.putIfAbsent("User-Agent", ua)
+                hdrs.putIfAbsent("Referer", embedUrl)
+                hdrs.putIfAbsent("Origin", AutoEmbedClient.PLAYER_SITE)
+                val fmt = if (lower.contains(".mp4") && !lower.contains(".m3u8")) VodFormat.MP4 else VodFormat.HLS
+                val src = FrostSource(
+                    provider = FrostProvider.OG,
+                    identity = "${serverId}_${u.hashCode()}",
+                    url = u,
+                    format = fmt,
+                    quality = foundQual.ifBlank { "Auto" },
+                    language = foundLang.ifBlank { lang },
+                    hevc = false,
+                    headers = hdrs,
+                    subtitles = emptyList(),
+                    credentialOrigin = AutoEmbedClient.PLAYER_SITE,
+                    scraperName = label
+                )
+                ui.post {
+                    if (!this@MoviePlayerActivity.foreground || isDestroyed) return@post
+                    ogCache = (listOf(src) + ogCache).distinctBy { it.identity }
+                    runCatching {
+                        (wv.parent as? android.view.ViewGroup)?.removeView(wv)
+                        wv.destroy()
+                    }
+                    if (snifferWebView === wv) snifferWebView = null
+                    if (autoPlay) begin(FrostProvider.OG, src)
+                }
+            }
+
+            val hookJs = """
+                (function() {
+                    if (window.__aktvHooked) return;
+                    window.__aktvHooked = true;
+                    function scanText(txt) {
+                        if (!txt || typeof txt !== 'string') return;
+                        try {
+                            var j = JSON.parse(txt);
+                            var arr = j.sources || j.streams || (j.data && j.data.sources);
+                            if (Array.isArray(arr)) {
+                                for (var i = 0; i < arr.length; i++) {
+                                    var it = arr[i];
+                                    var u = (it && (it.url || it.file || it.src)) || '';
+                                    if (u.indexOf('http') === 0) {
+                                        window.AktvSniffer.onStream(u, (it.label || it.lang || it.language || '') + '', (it.quality || '') + '');
+                                        return;
+                                    }
+                                }
+                            }
+                        } catch(e) {}
+                        var m = txt.match(/https?:\/\/[^\s"'<>\\]+?\.(?:m3u8|mp4)(?:\?[^\s"'<>\\]*)?/i);
+                        if (m && m[0]) window.AktvSniffer.onStream(m[0], '', '');
+                    }
+                    var origFetch = window.fetch;
+                    if (origFetch) {
+                        window.fetch = function() {
+                            return origFetch.apply(this, arguments).then(function(resp) {
+                                try {
+                                    var c = resp.clone();
+                                    c.text().then(scanText).catch(function(){});
+                                } catch(e) {}
+                                return resp;
+                            });
+                        };
+                    }
+                    var origOpen = XMLHttpRequest.prototype.open;
+                    XMLHttpRequest.prototype.open = function() {
+                        this.addEventListener('load', function() {
+                            try { scanText(this.responseText); } catch(e) {}
+                        });
+                        return origOpen.apply(this, arguments);
+                    };
+                    setInterval(function() {
+                        try {
+                            var v = document.querySelector('video');
+                            if (v && (v.currentSrc || v.src)) {
+                                var s = v.currentSrc || v.src;
+                                if (s.indexOf('http') === 0) window.AktvSniffer.onStream(s, '', '');
+                            }
+                        } catch(e) {}
+                    }, 800);
+                })();
+            """.trimIndent()
+
+            wv = android.webkit.WebView(this).apply {
                 alpha = 0f
                 settings.apply {
                     javaScriptEnabled = true
@@ -2014,7 +2112,19 @@ class MoviePlayerActivity : Activity() {
                     mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                     userAgentString = ua
                 }
+                addJavascriptInterface(object {
+                    @android.webkit.JavascriptInterface
+                    fun onStream(url: String, sLang: String, sQual: String) {
+                        deliverUrl(url, null, sLang.ifBlank { lang }, sQual.ifBlank { quality })
+                    }
+                }, "AktvSniffer")
                 webViewClient = object : android.webkit.WebViewClient() {
+                    override fun onPageStarted(view: android.webkit.WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                        view?.evaluateJavascript(hookJs, null)
+                    }
+                    override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
+                        view?.evaluateJavascript(hookJs, null)
+                    }
                     override fun shouldInterceptRequest(
                         view: android.webkit.WebView?,
                         request: android.webkit.WebResourceRequest?
@@ -2022,47 +2132,23 @@ class MoviePlayerActivity : Activity() {
                         val u = request?.url?.toString().orEmpty()
                         val lower = u.lowercase()
                         val isMedia = (lower.contains(".m3u8") || lower.contains(".mp4") || lower.contains("/hls/") ||
-                            lower.contains("master.txt") || lower.contains("hakunaymatata.com")) &&
-                            !lower.endsWith(".ts") && !lower.endsWith(".m4s") && !lower.contains(".vtt") &&
-                            !lower.endsWith(".js") && !lower.endsWith(".css")
-                        if (isMedia && !captured) {
-                            captured = true
-                            val hdrs = request?.requestHeaders?.toMutableMap() ?: mutableMapOf()
-                            hdrs.putIfAbsent("User-Agent", ua)
-                            hdrs.putIfAbsent("Referer", embedUrl)
-                            hdrs.putIfAbsent("Origin", AutoEmbedClient.PLAYER_SITE)
-                            val fmt = if (lower.contains(".mp4") && !lower.contains(".m3u8")) VodFormat.MP4 else VodFormat.HLS
-                            val src = FrostSource(
-                                provider = FrostProvider.OG,
-                                identity = "${serverId}_${u.hashCode()}",
-                                url = u,
-                                format = fmt,
-                                quality = quality.ifBlank { "Auto" },
-                                language = lang,
-                                hevc = false,
-                                headers = hdrs,
-                                subtitles = emptyList(),
-                                credentialOrigin = AutoEmbedClient.PLAYER_SITE,
-                                scraperName = label
-                            )
-                            ui.post {
-                                if (!this@MoviePlayerActivity.foreground || isDestroyed) return@post
-                                ogCache = (listOf(src) + ogCache).distinctBy { it.identity }
-                                runCatching { snifferWebView?.destroy() }; snifferWebView = null
-                                if (autoPlay) {
-                                    begin(FrostProvider.OG, src)
-                                }
-                            }
+                            lower.contains("master.txt") || lower.contains("hakunaymatata.com"))
+                        if (isMedia) {
+                            deliverUrl(u, request?.requestHeaders)
                         }
                         return super.shouldInterceptRequest(view, request)
                     }
                 }
             }
             snifferWebView = wv
+            contentRoot?.addView(wv, FrameLayout.LayoutParams(1, 1))
             wv.loadUrl(embedUrl)
             ui.postDelayed({
                 if (!captured && snifferWebView === wv) {
-                    runCatching { wv.destroy() }
+                    runCatching {
+                        (wv.parent as? android.view.ViewGroup)?.removeView(wv)
+                        wv.destroy()
+                    }
                     snifferWebView = null
                     downSourceIdentities += serverId
                     if (autoPlay && foreground && !isDestroyed) {
@@ -2070,7 +2156,7 @@ class MoviePlayerActivity : Activity() {
                         Toast.makeText(this, "$label did not return a playable stream.", Toast.LENGTH_SHORT).show()
                     }
                 }
-            }, 9_000L)
+            }, 14_000L)
         }
     }
 

@@ -1310,8 +1310,14 @@ class MainActivity : AppCompatActivity() {
         val scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
+            isFocusable = false
+            isFocusableInTouchMode = false
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
-        val navContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val navContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        }
         scroll.addView(navContainer)
         sideNav.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
@@ -1320,11 +1326,11 @@ class MainActivity : AppCompatActivity() {
             val vPad = ((if (compactVert) 6f else 8f) * dp).toInt()
             val bMargin = ((if (compactVert) 2f else 4f) * dp).toInt()
             val row = LinearLayout(this).apply {
+                id = View.generateViewId()
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 isFocusable = true; isClickable = true
                 setPadding((6f * dp).toInt(), vPad, (10f * dp).toInt(), vPad)
                 layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = bMargin }
-                nextFocusRightId = R.id.heroMedia
             }
             val indicator = View(this).apply {
                 background = android.graphics.drawable.GradientDrawable().apply {
@@ -1375,10 +1381,10 @@ class MainActivity : AppCompatActivity() {
 
         // Bottom AS Avatar row
         val avatarRow = LinearLayout(this).apply {
+            id = View.generateViewId()
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             isFocusable = true; isClickable = true
             setPadding((10f * dp).toInt(), (8f * dp).toInt(), (10f * dp).toInt(), (8f * dp).toInt())
-            nextFocusRightId = R.id.heroMedia
         }
         avatarRow.addView(TextView(this).apply {
             text = "AS"; textSize = 11f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
@@ -1401,7 +1407,22 @@ class MainActivity : AppCompatActivity() {
             styleLumaSidebar()
         }
         sideNav.addView(avatarRow)
+        for (i in lumaSidebarEntries.indices) {
+            val r = lumaSidebarEntries[i].row
+            r.nextFocusUpId = if (i > 0) lumaSidebarEntries[i - 1].row.id else r.id
+            r.nextFocusDownId = if (i < lumaSidebarEntries.lastIndex) lumaSidebarEntries[i + 1].row.id else r.id
+        }
         styleLumaSidebar()
+    }
+
+    private fun lumaSideNavVisible(): Boolean =
+        findViewById<View>(R.id.lumaSideNav)?.visibility == View.VISIBLE && lumaSidebarEntries.isNotEmpty()
+
+    private fun focusLumaSidebar(): Boolean {
+        val target = lumaSidebarEntries.firstOrNull { it.tabId == tab }?.row
+            ?: lumaSidebarEntries.firstOrNull()?.row
+            ?: return false
+        return target.requestFocus()
     }
 
     private fun styleLumaSidebar() {
@@ -6281,6 +6302,42 @@ class MainActivity : AppCompatActivity() {
         }
         if (layer.visibility != View.VISIBLE && e.action == KeyEvent.ACTION_DOWN) {
             val focus = currentFocus
+            val sideNav = findViewById<View>(R.id.lumaSideNav)
+            if (focus != null && sideNav != null && sideNav.visibility == View.VISIBLE && isInside(focus, sideNav)) {
+                val idx = lumaSidebarEntries.indexOfFirst { it.row === focus }
+                when (e.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        if (idx > 0) lumaSidebarEntries[idx - 1].row.requestFocus()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        if (idx in 0 until lumaSidebarEntries.lastIndex) lumaSidebarEntries[idx + 1].row.requestFocus()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> return true
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        val heroBtn = findViewById<View>(R.id.heroMedia)
+                        if (!heroCollapsed && heroBtn != null && heroBtn.visibility == View.VISIBLE && heroBtn.isFocusable) {
+                            heroBtn.requestFocus()
+                        } else {
+                            backToShelf()
+                        }
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                        focus.performClick()
+                        return true
+                    }
+                }
+            }
+            if (focus != null && lumaSideNavVisible() && e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                val heroBtn = findViewById<View>(R.id.heroMedia)
+                val flixChip0 = findViewById<ViewGroup>(R.id.flixChips)?.takeIf { it.childCount > 0 }?.getChildAt(0)
+                val heroChip0 = heroChips.takeIf { it.childCount > 0 }?.getChildAt(0)
+                if (focus === heroBtn || focus === flixChip0 || focus === heroChip0) {
+                    if (focusLumaSidebar()) return true
+                }
+            }
             val inRail = focus != null && (focus === searchBtn || segs.any { it === focus })
             // The bar is walkable again: Live TV → JioTV → Movies → Series → search, one slot per press,
             // and OK opens whichever section has focus. Before this, RIGHT was sent straight back down to
@@ -6306,10 +6363,13 @@ class MainActivity : AppCompatActivity() {
                 val rowList = rowView?.findViewById<RecyclerView>(R.id.rowList)
                 val card = rowList?.findContainingItemView(focus)
                 if (e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && card != null && rowList.getChildAdapterPosition(card) == 0) {
-                    segs[posOf(tab)].requestFocus(); return true
+                    if (lumaSideNavVisible()) focusLumaSidebar() else segs[posOf(tab)].requestFocus()
+                    return true
                 }
                 if (e.keyCode == KeyEvent.KEYCODE_DPAD_UP && rowIndex == 0) {
-                    if (!heroCollapsed && heroChips.childCount > 0) heroChips.getChildAt(0).requestFocus() else segs[posOf(tab)].requestFocus()
+                    if (!heroCollapsed && heroChips.childCount > 0) heroChips.getChildAt(0).requestFocus()
+                    else if (lumaSideNavVisible()) focusLumaSidebar()
+                    else segs[posOf(tab)].requestFocus()
                     return true
                 }
             }
