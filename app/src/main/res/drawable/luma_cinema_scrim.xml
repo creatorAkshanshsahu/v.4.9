@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Left-to-right shadow so hero copy reads cleanly -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="0"
+                android:startColor="#F505070B"
+                android:centerColor="#8805070B"
+                android:centerX="0.45"
+                android:endColor="#1005070B"/>
+        </shape>
+    </item>
+    <!-- Bottom-to-top cinema fade into #05070B canvas -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="90"
+                android:startColor="#FF05070B"
+                android:centerColor="#6605070B"
+                android:centerY="0.35"
+                android:endColor="#0005070B"/>
+        </shape>
+    </item>
+</layer-list>

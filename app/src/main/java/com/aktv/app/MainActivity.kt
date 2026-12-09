@@ -1235,10 +1235,10 @@ class MainActivity : AppCompatActivity() {
         sideNav.visibility = View.VISIBLE
         sideNav.background = GlassKit.panel(dp, 24f, density = 0.24f)
 
-        // Full-bleed edge-to-edge hero on TV (88% of viewport height; folds cleanly via setHeroCollapsed when scrolling down)
+        // Full-bleed edge-to-edge hero on TV (76% of viewport height so hero fills edge-to-edge while first shelf peeks below)
         findViewById<View>(R.id.heroArea)?.let { ha ->
             ha.layoutParams = ha.layoutParams.apply {
-                height = (resources.displayMetrics.heightPixels * 0.88f).toInt().coerceAtLeast((380f * dp).toInt())
+                height = (resources.displayMetrics.heightPixels * 0.76f).toInt().coerceAtLeast((340f * dp).toInt())
             }
         }
         val leftPad = (98f * dp).toInt()
@@ -1365,6 +1365,11 @@ class MainActivity : AppCompatActivity() {
 
         // Clean 4-icon main Browse rail matching the Luma screenshot + Portal switcher dialog
         addNavVectorItem(R.drawable.ic_luma_home, "Home · Live TV", tabIds[0]) { switchTab(tabIds[0]) }
+        lumaSidebarEntries.firstOrNull()?.row?.let { firstRow ->
+            val firstId = View.generateViewId()
+            firstRow.id = firstId
+            findViewById<View>(R.id.heroMedia)?.nextFocusLeftId = firstId
+        }
         addNavVectorItem(R.drawable.ic_luma_live, "Live Sources", tabIds[1]) {
             val portalNames = arrayOf("Live TV", "JioTV", "maxTV", "Fusion", "StarShare")
             val portalTabs = intArrayOf(tabIds[0], tabIds[1], tabIds[2], tabIds[3], tabIds[6])

@@ -1,13 +1,13 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/home" android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="@drawable/flix_screen">
-    <!-- Subtle living aurora in STREAMR neon: low alpha for smooth 60fps scrolling. -->
+    android:background="#FF05070B">
+    <!-- AuroraView kept invisible on TV for pure obsidian cinema canvas and 60fps smoothness. -->
     <com.aktv.app.AuroraView android:id="@+id/aurora" android:layout_width="match_parent" android:layout_height="match_parent"
-        android:alpha="0.30" android:importantForAccessibility="no"/>
-    <!-- Edge-to-edge dark glass canvas (no outer gap). -->
+        android:alpha="0.0" android:visibility="gone" android:importantForAccessibility="no"/>
+    <!-- Edge-to-edge cinema canvas (zero outer container box or gaps). -->
     <LinearLayout android:id="@+id/flixContainer" android:layout_width="match_parent" android:layout_height="match_parent"
         android:layout_marginStart="0dp" android:layout_marginEnd="0dp" android:layout_marginTop="0dp" android:layout_marginBottom="0dp"
-        android:orientation="vertical" android:background="@drawable/flix_container"
+        android:orientation="vertical" android:background="@android:color/transparent"
         android:paddingStart="0dp" android:paddingEnd="0dp" android:paddingTop="0dp" android:paddingBottom="0dp" clipChildren="false">
         <!-- Top bar: wordmark left, dark tab pill centred, bell and profile right. -->
         <LinearLayout android:id="@+id/navRail" android:layout_width="match_parent" android:layout_height="76dp"
@@ -129,7 +129,7 @@
                             app:shutter_background_color="@android:color/transparent"/>
                     </FrameLayout>
                     <View android:id="@+id/heroTreatment" android:layout_width="match_parent" android:layout_height="match_parent"
-                        android:background="@drawable/flix_hero_scrim" android:importantForAccessibility="no"/>
+                        android:background="@drawable/luma_cinema_scrim" android:importantForAccessibility="no"/>
                     <!-- Floating Luma TV header over the full-bleed hero (no opaque top bar) -->
                     <LinearLayout android:id="@+id/lumaHeroTopOverlay" android:layout_width="match_parent" android:layout_height="wrap_content"
                         android:layout_gravity="top" android:orientation="horizontal" android:gravity="center_vertical"
