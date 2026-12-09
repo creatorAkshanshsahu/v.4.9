@@ -151,7 +151,7 @@ internal object HomeChrome {
         root.findViewById<View>(R.id.heroDesc)?.visibility = if (m.compact) View.GONE else View.VISIBLE
         if (!m.phone) {
             root.findViewById<View>(R.id.sectionHeader)?.visibility = View.GONE
-            (root.findViewById<View>(R.id.flixChipScroll)?.layoutParams as? ViewGroup.MarginLayoutParams)?.marginStart = px(88)
+            root.findViewById<View>(R.id.flixChipScroll)?.visibility = View.GONE
             (root.findViewById<View>(R.id.rows)?.layoutParams as? ViewGroup.MarginLayoutParams)?.marginStart = px(88)
         }
         // The hero logo sits prominently on the right side of the card.

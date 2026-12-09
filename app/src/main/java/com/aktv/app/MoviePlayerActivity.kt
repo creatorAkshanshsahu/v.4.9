@@ -879,6 +879,39 @@ class MoviePlayerActivity : Activity() {
         }
         override fun onTracksChanged(tracks: Tracks) {
             if (player !== owner) return
+            val preferHindi = prefs.getString("preferred_audio_lang", "hi") != "en"
+            if (preferHindi) {
+                val audioGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+                val alreadyHindi = audioGroups.any { g ->
+                    (0 until g.length).any { idx ->
+                        if (!g.isTrackSelected(idx)) false else {
+                            val f = g.getTrackFormat(idx)
+                            val lang = f.language.orEmpty()
+                            val lbl = f.label.orEmpty()
+                            lang.equals("hi", true) || lang.equals("hin", true) || lang.startsWith("hi-", true) ||
+                                lbl.contains("hindi", true)
+                        }
+                    }
+                }
+                if (!alreadyHindi) {
+                    outer@ for (g in audioGroups) {
+                        for (idx in 0 until g.length) {
+                            val f = g.getTrackFormat(idx)
+                            val lang = f.language.orEmpty()
+                            val lbl = f.label.orEmpty()
+                            if (lang.equals("hi", true) || lang.equals("hin", true) || lang.startsWith("hi-", true) ||
+                                lbl.contains("hindi", true)
+                            ) {
+                                owner.trackSelectionParameters = owner.trackSelectionParameters.buildUpon()
+                                    .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                                    .addOverride(TrackSelectionOverride(g.mediaTrackGroup, listOf(idx)))
+                                    .build()
+                                break@outer
+                            }
+                        }
+                    }
+                }
+            }
             val minimum = if (television) C.FORMAT_EXCEEDS_CAPABILITIES else C.FORMAT_HANDLED
             for (type in listOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO)) {
                 val groups = tracks.groups.filter { it.type == type }
@@ -1528,6 +1561,20 @@ class MoviePlayerActivity : Activity() {
             val resolvedNames = resolved.map { it.scraperName.lowercase() }
             val activeName = currentServerDisplay()
 
+            for ((srvNum, srvTitle, srvLang) in listOf(
+                Triple(2, "AutoEmbed · Hindi (Server 2)", "Hindi / Multi"),
+                Triple(1, "AutoEmbed · Default (Server 1)", "Multi / Original")
+            )) {
+                if (resolvedNames.any { it.contains("autoembed · s$srvNum") || it.equals(srvTitle, true) }) continue
+                addServerCard(srvTitle, "$srvLang  ·  Native ExoPlayer", false, false) {
+                    dialog?.dismiss()
+                    desiredPlay = true
+                    pinnedOg = true
+                    message("Resolving $srvTitle…", true)
+                    sniffAutoEmbedIntoNative(srvNum, srvTitle, srvLang, autoPlay = true)
+                }
+            }
+
             for (entry in entries) {
                 if (resolvedNames.any { it.contains(entry.name.lowercase()) }) continue
                 val active = activeName.equals(entry.name, true)
@@ -1930,6 +1977,82 @@ class MoviePlayerActivity : Activity() {
         setOverlayVisible(true)
         sourcesButton.requestFocus()
     }
+    private var snifferWebView: android.webkit.WebView? = null
+
+    @android.annotation.SuppressLint("SetJavaScriptEnabled")
+    private fun sniffAutoEmbedIntoNative(serverNum: Int, label: String, lang: String, autoPlay: Boolean) {
+        val embedUrl = AutoEmbedClient.embedUrlFor(title, serverNum)
+        val ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        var captured = false
+        ui.post {
+            if (!foreground || isDestroyed) return@post
+            runCatching { snifferWebView?.destroy() }
+            val wv = android.webkit.WebView(this).apply {
+                alpha = 0f
+                settings.apply {
+                    javaScriptEnabled = true
+                    domStorageEnabled = true
+                    mediaPlaybackRequiresUserGesture = false
+                    mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                    userAgentString = ua
+                }
+                webViewClient = object : android.webkit.WebViewClient() {
+                    override fun shouldInterceptRequest(
+                        view: android.webkit.WebView?,
+                        request: android.webkit.WebResourceRequest?
+                    ): android.webkit.WebResourceResponse? {
+                        val u = request?.url?.toString().orEmpty()
+                        val lower = u.lowercase()
+                        val isMedia = (lower.contains(".m3u8") || lower.contains(".mp4") || lower.contains("/hls/") || lower.contains("master.txt")) &&
+                            !lower.endsWith(".ts") && !lower.endsWith(".m4s") && !lower.contains(".vtt")
+                        if (isMedia && !captured) {
+                            captured = true
+                            val hdrs = request?.requestHeaders?.toMutableMap() ?: mutableMapOf()
+                            hdrs.putIfAbsent("User-Agent", ua)
+                            hdrs.putIfAbsent("Referer", embedUrl)
+                            hdrs.putIfAbsent("Origin", AutoEmbedClient.PLAYER_SITE)
+                            val fmt = if (lower.contains(".mp4") && !lower.contains(".m3u8")) VodFormat.MP4 else VodFormat.HLS
+                            val src = FrostSource(
+                                provider = FrostProvider.OG,
+                                identity = "autoembed_s${serverNum}_${u.hashCode()}",
+                                url = u,
+                                format = fmt,
+                                quality = "Auto",
+                                language = lang,
+                                hevc = false,
+                                headers = hdrs,
+                                subtitles = emptyList(),
+                                credentialOrigin = AutoEmbedClient.PLAYER_SITE,
+                                scraperName = "AutoEmbed · S$serverNum"
+                            )
+                            ui.post {
+                                if (!this@MoviePlayerActivity.foreground || isDestroyed) return@post
+                                ogCache = (listOf(src) + ogCache).distinctBy { it.identity }
+                                runCatching { snifferWebView?.destroy() }; snifferWebView = null
+                                if (autoPlay) {
+                                    begin(FrostProvider.OG, src)
+                                }
+                            }
+                        }
+                        return super.shouldInterceptRequest(view, request)
+                    }
+                }
+            }
+            snifferWebView = wv
+            wv.loadUrl(embedUrl)
+            ui.postDelayed({
+                if (!captured && snifferWebView === wv) {
+                    runCatching { wv.destroy() }
+                    snifferWebView = null
+                    if (autoPlay && foreground && !isDestroyed) {
+                        spinner.visibility = View.GONE
+                        Toast.makeText(this, "$label did not return a playable stream.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }, 9_000L)
+        }
+    }
+
     private fun releasePlayer() {
         spatialAudio.detach()
         surfaceWait?.let { (holder, callback) -> holder.removeCallback(callback) }; surfaceWait = null
@@ -2006,6 +2129,7 @@ class MoviePlayerActivity : Activity() {
         if (initialized) {
             captureProgress(); foreground = false; generation++
             lookup?.cancel(true); runtimeLookup?.cancel(true); runtimeLookup = null; resolver.cancel(); dialog?.dismiss(); releasePlayer()
+            runCatching { snifferWebView?.destroy() }; snifferWebView = null
             ui.removeCallbacksAndMessages(null)
         }
         super.finish()

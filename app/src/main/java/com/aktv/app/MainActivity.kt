@@ -3756,7 +3756,7 @@ class MainActivity : AppCompatActivity() {
         flixChip = chips.firstOrNull { it.id == keepId }
         val focusedId = (currentFocus?.tag as? String)?.takeIf { it.startsWith("flix:") }?.drop(5)
         flixChips.removeAllViews()
-        if (chips.isEmpty()) { findViewById<View>(R.id.flixChipScroll).visibility = View.GONE; return }
+        if (!BuildConfig.MOBILE || chips.isEmpty()) { findViewById<View>(R.id.flixChipScroll).visibility = View.GONE; return }
         findViewById<View>(R.id.flixChipScroll).visibility = View.VISIBLE
         val selected = flixChip
         for (chip in chips) {

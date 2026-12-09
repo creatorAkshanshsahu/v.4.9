@@ -41,7 +41,7 @@ class HomeChromeTest {
         assertEquals("TV uses a single full-width hero", View.GONE, right.visibility)
         assertTrue("single hero fills full width edge-to-edge", hero.width >= 900)
         assertEquals("section header is hidden on TV", View.GONE, root.findViewById<View>(R.id.sectionHeader).visibility)
-        assertEquals("the chip strip is on screen", View.VISIBLE, root.findViewById<View>(R.id.flixChipScroll).visibility)
+        assertEquals("chip strip is hidden on TV", View.GONE, root.findViewById<View>(R.id.flixChipScroll).visibility)
         assertTrue("the first shelf peeks below the hero", root.findViewById<View>(R.id.rows).height >= 100)
         assertTrue(hero.isFocusable); assertTrue(hero.isClickable)
         assertNull("OG section pill must be merged into Movies", root.findViewById<View?>(root.resources.getIdentifier("segOg", "id", root.context.packageName)))

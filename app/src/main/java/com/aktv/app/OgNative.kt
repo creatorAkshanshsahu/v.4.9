@@ -133,7 +133,15 @@ internal object OgNative {
         notes += "VidEmbed (${VidEmbedClient.SITE}): " + if (vidembed.isEmpty()) "no source" else "${vidembed.size} source(s)"
         notes += "Vidlink (${VidLinkClient.SITE}): " + if (vidlink.isEmpty()) "no source" else "${vidlink.size} source(s)"
         notes += "Elfura ($ELFURA): " + if (elfura.isEmpty()) "no source" else "${elfura.size} source(s)"
-        val ogDirect = (vidrift + autoembed + vidembed + vidlink + elfura).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
+        val ogDirect = (vidrift + autoembed + vidembed + vidlink + elfura)
+            .distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
+            .sortedWith(
+                compareByDescending<FrostSource> {
+                    it.language.contains("hindi", true) || it.scraperName.contains("hindi", true)
+                }.thenByDescending {
+                    it.language.contains("multi", true) || it.scraperName.contains("multi", true)
+                }
+            )
         if (ogDirect.isNotEmpty()) {
             report = notes.joinToString("\n")
             outcome = notes.joinToString(" · ").take(320)
