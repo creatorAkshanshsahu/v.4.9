@@ -29,26 +29,81 @@ internal object AutoEmbedClient {
     data class AutoServerEntry(
         val id: String,
         val name: String,
+        val scraper: String,
         val language: String,
-        val serverNum: Int
+        val quality: String,
+        val status: String = "online"
     )
 
-    val SERVER_DIRECTORY = listOf(
-        AutoServerEntry("ae_hindi", "AutoEmbed · Hindi", "Hindi", 2),
-        AutoServerEntry("ae_mahalala", "AutoEmbed · Mahalala", "Multi-Lang", 1),
-        AutoServerEntry("ae_nitro", "AutoEmbed · Nitro", "Multi-Lang", 3),
-        AutoServerEntry("ae_awsply", "AutoEmbed · AwsPly", "Multi-Lang", 4),
-        AutoServerEntry("ae_vidhindi", "AutoEmbed · VidHindi", "Hindi", 2),
-        AutoServerEntry("ae_2embed", "AutoEmbed · 2Embed", "Original", 1),
-        AutoServerEntry("ae_cinemaos", "AutoEmbed · Cinemaos", "Original", 5),
-        AutoServerEntry("ae_castvid", "AutoEmbed · CastVid", "Original", 6),
-        AutoServerEntry("ae_videmd", "AutoEmbed · VidEmd", "Original", 7),
-        AutoServerEntry("ae_tamil", "AutoEmbed · Tamil", "Tamil", 8),
-        AutoServerEntry("ae_telugu", "AutoEmbed · Telugu", "Telugu", 9)
+    val DEFAULT_NXSHA_SERVERS = listOf(
+        AutoServerEntry("nx_mahalala", "Mahalala - [Multi-Lang]", "mahalala", "Multi-Lang", "Auto"),
+        AutoServerEntry("nx_vidhindi", "VidHindi", "em-8", "Hindi", "4K"),
+        AutoServerEntry("nx_castvid", "CastVid", "castle", "Hindi / IN", "HD/SD/FHD"),
+        AutoServerEntry("nx_nitro", "Nitro - [Multi-Lang]", "nitro", "Multi-Lang", "HD/SD/FHD"),
+        AutoServerEntry("nx_awsply", "AwsPly-[Multi-Lang]", "awsind", "Multi-Lang", "HD/SD/FHD"),
+        AutoServerEntry("nx_multibill", "Multi-bill-[Multi-Lang]", "watchout", "Multi-Lang", "HD/SD/FHD"),
+        AutoServerEntry("nx_icemango", "Icemango", "icemango", "Hindi / IN", "HD/SD/FHD"),
+        AutoServerEntry("nx_stremfx", "StremFx", "stremfx", "Original", "HD/SD/FHD"),
+        AutoServerEntry("nx_purewave", "PureWave", "purewave", "Original", "HD/SD/FHD"),
+        AutoServerEntry("nx_vixo", "Vixo", "vixolity", "Original", "Auto"),
+        AutoServerEntry("nx_multiblue", "Multi-blue-[Multi-Lang]", "bdxs", "Multi-Lang", "HD/SD/FHD"),
+        AutoServerEntry("nx_stvvid", "Stvvid", "stvv", "Original", "HD/SD/FHD"),
+        AutoServerEntry("nx_ophm", "Ophm", "ophim", "Original", "HD/SD/FHD"),
+        AutoServerEntry("nx_xuhd", "Xuhd-[Multi-Lang]", "showbox-online", "Multi-Lang", "HD/SD/FHD"),
+        AutoServerEntry("nx_zoko", "ZokoAnime", "zoko", "Anime", "Auto")
     )
+
+    fun nxshaEmbedUrlFor(title: FrostTitle, serverName: String): String {
+        val enc = java.net.URLEncoder.encode(serverName, "UTF-8")
+        return if (title.isSeries) {
+            "$PLAYER_SITE/embed/tv/${title.id}/${title.season.coerceAtLeast(1)}/${title.episode.coerceAtLeast(1)}?server=$enc&one_server=true"
+        } else {
+            "$PLAYER_SITE/embed/movie/${title.id}?server=$enc&one_server=true"
+        }
+    }
+
+    fun fetchNxshaServers(isSeries: Boolean): List<AutoServerEntry> {
+        val type = if (isSeries) "tv" else "movie"
+        val url = "$PLAYER_SITE/api/ItsNitroX/servers?type=$type"
+        return try {
+            http.newCall(
+                Request.Builder()
+                    .url(url)
+                    .header("User-Agent", UA)
+                    .header("Referer", "$PLAYER_SITE/embed")
+                    .build()
+            ).execute().use { resp ->
+                if (!resp.isSuccessful) return DEFAULT_NXSHA_SERVERS
+                val body = resp.body?.string().orEmpty()
+                val arr = JSONObject(body).optJSONArray("servers") ?: return DEFAULT_NXSHA_SERVERS
+                val out = ArrayList<AutoServerEntry>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    if (o.optBoolean("isDisable", false)) continue
+                    val name = o.optString("name", "").trim()
+                    if (name.isBlank()) continue
+                    val scraper = o.optString("scraper", name.lowercase())
+                    val quality = o.optString("quality", "Auto").ifBlank { "Auto" }
+                    val country = o.optString("country", "").lowercase()
+                    val status = o.optString("status", "online").ifBlank { "online" }
+                    val lang = when {
+                        name.contains("hindi", true) -> "Hindi"
+                        name.contains("multi", true) -> "Multi-Lang"
+                        country == "in" -> "Hindi / IN"
+                        name.contains("anime", true) -> "Anime"
+                        else -> "Original"
+                    }
+                    out += AutoServerEntry("nx_$scraper", name, scraper, lang, quality, status)
+                }
+                if (out.isEmpty()) DEFAULT_NXSHA_SERVERS else out
+            }
+        } catch (_: Throwable) {
+            DEFAULT_NXSHA_SERVERS
+        }
+    }
 
     fun resolveServerEntry(title: FrostTitle, entry: AutoServerEntry): List<FrostSource> =
-        fetchServer(title, entry.serverNum).map { src ->
+        fetchServer(title, 2).map { src ->
             FrostSource(
                 provider = src.provider,
                 identity = "${entry.id}_${src.quality.lowercase()}",

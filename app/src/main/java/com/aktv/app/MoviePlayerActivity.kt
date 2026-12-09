@@ -137,6 +137,7 @@ class MoviePlayerActivity : Activity() {
     private var loopPlayback = false
     private var vidEmbedDirectory = emptyList<VidEmbedClient.ServerEntry>()
     private var vidEmbedHealth = emptyMap<String, VidEmbedClient.HealthResult>()
+    private var nxshaServers = AutoEmbedClient.DEFAULT_NXSHA_SERVERS
     private val recovery = VodRecovery()
     private val spatialAudio by lazy { SpatialAudioEngine(this) }
     private val sourceRecovery = VodStartupPolicy()
@@ -1561,17 +1562,28 @@ class MoviePlayerActivity : Activity() {
             val resolvedNames = resolved.map { it.scraperName.lowercase() }
             val activeName = currentServerDisplay()
 
-            for ((srvNum, srvTitle, srvLang) in listOf(
-                Triple(2, "Nxsha / AutoEmbed · Hindi (S2)", "Hindi / Multi"),
-                Triple(1, "Nxsha / AutoEmbed · Multi-Lang (S1)", "Multi / Original")
-            )) {
-                if (resolvedNames.any { it.contains("autoembed · s$srvNum") || it.equals(srvTitle, true) }) continue
-                addServerCard(srvTitle, "$srvLang  ·  Native ExoPlayer", false, false) {
+            for (nx in nxshaServers) {
+                if (resolvedNames.any { it.equals(nx.name.lowercase()) }) continue
+                val active = activeName.equals(nx.name, true)
+                val isDown = downSourceIdentities.contains(nx.id) || !nx.status.equals("online", true)
+                addServerCard(
+                    nx.name,
+                    "${nx.language}  ·  ${nx.quality}  ·  Nxsha Native",
+                    active,
+                    isDown
+                ) {
                     dialog?.dismiss()
                     desiredPlay = true
                     pinnedOg = true
-                    message("Resolving $srvTitle…", true)
-                    sniffAutoEmbedIntoNative(srvNum, srvTitle, srvLang, autoPlay = true)
+                    message("Connecting ${nx.name}…", true)
+                    sniffAutoEmbedIntoNative(
+                        embedUrl = AutoEmbedClient.nxshaEmbedUrlFor(title, nx.name),
+                        serverId = nx.id,
+                        label = nx.name,
+                        lang = nx.language,
+                        quality = nx.quality,
+                        autoPlay = true
+                    )
                 }
             }
 
@@ -1616,14 +1628,14 @@ class MoviePlayerActivity : Activity() {
         }
 
         renderDirectory(vidEmbedDirectory, vidEmbedHealth)
-        if (vidEmbedDirectory.isEmpty()) {
-            io.submit {
-                val dir = VidEmbedClient.fetchServerDirectory(title)
-                ui.post {
-                    if (!foreground || isDestroyed) return@post
-                    vidEmbedDirectory = dir
-                    renderDirectory(dir, vidEmbedHealth)
-                }
+        io.submit {
+            val nx = AutoEmbedClient.fetchNxshaServers(title.isSeries)
+            val dir = if (vidEmbedDirectory.isEmpty()) VidEmbedClient.fetchServerDirectory(title) else vidEmbedDirectory
+            ui.post {
+                if (!foreground || isDestroyed) return@post
+                nxshaServers = nx
+                vidEmbedDirectory = dir
+                renderDirectory(dir, vidEmbedHealth)
             }
         }
 
@@ -1980,8 +1992,14 @@ class MoviePlayerActivity : Activity() {
     private var snifferWebView: android.webkit.WebView? = null
 
     @android.annotation.SuppressLint("SetJavaScriptEnabled")
-    private fun sniffAutoEmbedIntoNative(serverNum: Int, label: String, lang: String, autoPlay: Boolean) {
-        val embedUrl = AutoEmbedClient.embedUrlFor(title, serverNum)
+    private fun sniffAutoEmbedIntoNative(
+        embedUrl: String,
+        serverId: String,
+        label: String,
+        lang: String,
+        quality: String,
+        autoPlay: Boolean
+    ) {
         val ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         var captured = false
         ui.post {
@@ -2003,8 +2021,10 @@ class MoviePlayerActivity : Activity() {
                     ): android.webkit.WebResourceResponse? {
                         val u = request?.url?.toString().orEmpty()
                         val lower = u.lowercase()
-                        val isMedia = (lower.contains(".m3u8") || lower.contains(".mp4") || lower.contains("/hls/") || lower.contains("master.txt")) &&
-                            !lower.endsWith(".ts") && !lower.endsWith(".m4s") && !lower.contains(".vtt")
+                        val isMedia = (lower.contains(".m3u8") || lower.contains(".mp4") || lower.contains("/hls/") ||
+                            lower.contains("master.txt") || lower.contains("hakunaymatata.com")) &&
+                            !lower.endsWith(".ts") && !lower.endsWith(".m4s") && !lower.contains(".vtt") &&
+                            !lower.endsWith(".js") && !lower.endsWith(".css")
                         if (isMedia && !captured) {
                             captured = true
                             val hdrs = request?.requestHeaders?.toMutableMap() ?: mutableMapOf()
@@ -2014,16 +2034,16 @@ class MoviePlayerActivity : Activity() {
                             val fmt = if (lower.contains(".mp4") && !lower.contains(".m3u8")) VodFormat.MP4 else VodFormat.HLS
                             val src = FrostSource(
                                 provider = FrostProvider.OG,
-                                identity = "autoembed_s${serverNum}_${u.hashCode()}",
+                                identity = "${serverId}_${u.hashCode()}",
                                 url = u,
                                 format = fmt,
-                                quality = "Auto",
+                                quality = quality.ifBlank { "Auto" },
                                 language = lang,
                                 hevc = false,
                                 headers = hdrs,
                                 subtitles = emptyList(),
                                 credentialOrigin = AutoEmbedClient.PLAYER_SITE,
-                                scraperName = "AutoEmbed · S$serverNum"
+                                scraperName = label
                             )
                             ui.post {
                                 if (!this@MoviePlayerActivity.foreground || isDestroyed) return@post
@@ -2044,6 +2064,7 @@ class MoviePlayerActivity : Activity() {
                 if (!captured && snifferWebView === wv) {
                     runCatching { wv.destroy() }
                     snifferWebView = null
+                    downSourceIdentities += serverId
                     if (autoPlay && foreground && !isDestroyed) {
                         spinner.visibility = View.GONE
                         Toast.makeText(this, "$label did not return a playable stream.", Toast.LENGTH_SHORT).show()

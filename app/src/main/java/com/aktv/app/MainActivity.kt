@@ -1307,10 +1307,18 @@ class MainActivity : AppCompatActivity() {
             lumaSidebarEntries.forEach { it.label.visibility = if (expanded) View.VISIBLE else View.GONE }
         }
 
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        val navContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(navContainer)
+        sideNav.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
         fun addNavVectorItem(iconRes: Int, labelText: String, tabId: Int?, onClick: () -> Unit) {
-            val compactVert = resources.displayMetrics.heightPixels / dp < 440f
-            val vPad = ((if (compactVert) 5f else 10f) * dp).toInt()
-            val bMargin = ((if (compactVert) 2f else 6f) * dp).toInt()
+            val compactVert = resources.displayMetrics.heightPixels / dp < 480f
+            val vPad = ((if (compactVert) 6f else 8f) * dp).toInt()
+            val bMargin = ((if (compactVert) 2f else 4f) * dp).toInt()
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 isFocusable = true; isClickable = true
@@ -1324,10 +1332,10 @@ class MainActivity : AppCompatActivity() {
                 }
                 visibility = View.INVISIBLE
             }
-            row.addView(indicator, LinearLayout.LayoutParams((3f * dp).toInt(), (20f * dp).toInt()).apply { marginEnd = (10f * dp).toInt() })
+            row.addView(indicator, LinearLayout.LayoutParams((3f * dp).toInt(), (18f * dp).toInt()).apply { marginEnd = (10f * dp).toInt() })
             row.addView(ImageView(this).apply {
                 setImageResource(iconRes); scaleType = ImageView.ScaleType.FIT_CENTER
-            }, LinearLayout.LayoutParams((22f * dp).toInt(), (22f * dp).toInt()))
+            }, LinearLayout.LayoutParams((20f * dp).toInt(), (20f * dp).toInt()))
             val label = TextView(this).apply {
                 text = labelText; textSize = 13f; setTextColor(0xFFE2E8F0.toInt())
                 typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MainActivity, R.font.sora_semibold)
@@ -1345,28 +1353,22 @@ class MainActivity : AppCompatActivity() {
                 if (anyFocused) setLumaHeroExpanded(true)
                 styleLumaSidebar()
             }
-            sideNav.addView(row)
+            navContainer.addView(row)
         }
 
-        // Clean 4-icon main Browse rail matching the Luma screenshot + Portal switcher dialog
-        addNavVectorItem(R.drawable.ic_luma_home, "Home · Live TV", tabIds[0]) { switchTab(tabIds[0]) }
+        // All TV tabs directly in the liquid-glass sidebar
+        addNavVectorItem(R.drawable.ic_luma_home, "Live TV", tabIds[0]) { switchTab(tabIds[0]) }
         lumaSidebarEntries.firstOrNull()?.row?.let { firstRow ->
             val firstId = View.generateViewId()
             firstRow.id = firstId
             findViewById<View>(R.id.heroMedia)?.nextFocusLeftId = firstId
         }
-        addNavVectorItem(R.drawable.ic_luma_live, "Live Sources", tabIds[1]) {
-            val portalNames = arrayOf("Live TV", "JioTV", "maxTV", "Fusion", "StarShare")
-            val portalTabs = intArrayOf(tabIds[0], tabIds[1], tabIds[2], tabIds[3], tabIds[6])
-            android.app.AlertDialog.Builder(this)
-                .setTitle("Live TV Source")
-                .setItems(portalNames) { _, idx -> switchTab(portalTabs[idx]) }
-                .show()
-        }
+        addNavVectorItem(R.drawable.ic_luma_live, "JioTV", tabIds[1]) { switchTab(tabIds[1]) }
+        addNavVectorItem(R.drawable.ic_luma_live, "maxTV", tabIds[2]) { switchTab(tabIds[2]) }
+        addNavVectorItem(R.drawable.ic_luma_live, "Fusion", tabIds[3]) { switchTab(tabIds[3]) }
         addNavVectorItem(R.drawable.ic_luma_movies, "Movies", tabIds[4]) { switchTab(tabIds[4]) }
         addNavVectorItem(R.drawable.ic_luma_series, "Series", tabIds[5]) { switchTab(tabIds[5]) }
-
-        sideNav.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        addNavVectorItem(R.drawable.ic_luma_live, "StarShare", tabIds[6]) { switchTab(tabIds[6]) }
         addNavVectorItem(R.drawable.ic_luma_bookmark, "My List", null) { switchTab(8) }
         addNavVectorItem(R.drawable.ic_luma_search, "Search", null) { openSearch() }
         addNavVectorItem(R.drawable.ic_luma_bell, "Updates", null) { checkForUpdates(interactive = true, force = true) }
