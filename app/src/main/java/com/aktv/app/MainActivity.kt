@@ -5001,6 +5001,47 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun listenerFor(owner: ExoPlayer, trace: PlaybackDiagnostics.Attempt) = object : Player.Listener {
+        override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+            if (player !== owner) return
+            val prefLang = prefs.getString("preferred_audio_lang", "hi").orEmpty().ifBlank { "hi" }
+            val preferHindi = prefLang.equals("hi", true) || prefLang.equals("hin", true) ||
+                shown.getOrNull(current)?.name?.contains("Hindi", true) == true
+            if (preferHindi) {
+                val audioGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+                val alreadyHindi = audioGroups.any { g ->
+                    (0 until g.length).any { idx ->
+                        if (!g.isTrackSelected(idx)) false else {
+                            val f = g.getTrackFormat(idx)
+                            val lang = f.language.orEmpty()
+                            val lbl = f.label.orEmpty()
+                            lang.equals("hi", true) || lang.equals("hin", true) || lang.startsWith("hi-", true) ||
+                                lbl.contains("hindi", true)
+                        }
+                    }
+                }
+                if (!alreadyHindi) {
+                    outer@ for (g in audioGroups) {
+                        for (idx in 0 until g.length) {
+                            if (!g.isTrackSupported(idx)) continue
+                            val f = g.getTrackFormat(idx)
+                            val lang = f.language.orEmpty()
+                            val lbl = f.label.orEmpty()
+                            if (lang.equals("hi", true) || lang.equals("hin", true) || lang.startsWith("hi-", true) ||
+                                lbl.contains("hindi", true)
+                            ) {
+                                owner.trackSelectionParameters = owner.trackSelectionParameters.buildUpon()
+                                    .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                                    .setPreferredAudioLanguages("hi", "hin", "hi-IN")
+                                    .addOverride(TrackSelectionOverride(g.mediaTrackGroup, listOf(idx)))
+                                    .build()
+                                break@outer
+                            }
+                        }
+                    }
+                }
+            }
+            if (::infoCard.isInitialized && infoCard.alpha > 0.1f) showInfo()
+        }
         override fun onPlaybackStateChanged(state: Int) {
             if (player !== owner) return
             trace.state(when (state) { Player.STATE_READY -> "READY"; Player.STATE_BUFFERING -> "BUFFERING"; Player.STATE_ENDED -> "ENDED"; else -> "IDLE" })
@@ -5723,13 +5764,25 @@ class MainActivity : AppCompatActivity() {
                 items += label to {
                     if (player === owner) {
                         val langCode = fmt.language?.trim()?.lowercase(Locale.ROOT).orEmpty()
-                        if (langCode.startsWith("hi")) prefs.edit().putString("preferred_audio_lang", "hi").apply()
-                        else if (langCode.startsWith("en")) prefs.edit().putString("preferred_audio_lang", "en").apply()
+                        val trackDisplay = formatAudioTrackLabel(fmt, trackIdx).substringBefore("  ·  ")
+                        val chosenPref = when {
+                            langCode.startsWith("hi") || trackDisplay.contains("hindi", true) -> "hi"
+                            langCode.startsWith("en") || trackDisplay.contains("english", true) -> "en"
+                            langCode.isNotBlank() && langCode != "und" -> langCode
+                            else -> trackDisplay.lowercase(Locale.ROOT)
+                        }
+                        prefs.edit().putString("preferred_audio_lang", chosenPref).apply()
                         val paramsBuilder = owner.trackSelectionParameters.buildUpon()
                             .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
                             .addOverride(TrackSelectionOverride(mediaGroup, listOf(trackIdx)))
+                        when (chosenPref) {
+                            "hi" -> paramsBuilder.setPreferredAudioLanguages("hi", "hin", "hi-IN")
+                            "en" -> paramsBuilder.setPreferredAudioLanguages("en", "eng")
+                            else -> if (langCode.isNotBlank() && langCode != "und") paramsBuilder.setPreferredAudioLanguage(langCode)
+                        }
                         owner.trackSelectionParameters = paramsBuilder.build()
-                        Toast.makeText(this, "Audio: ${formatAudioTrackLabel(fmt, trackIdx).substringBefore("  ·  ")}", Toast.LENGTH_SHORT).show()
+                        if (::infoCard.isInitialized && infoCard.alpha > 0.1f) showInfo()
+                        Toast.makeText(this, "Audio: $trackDisplay", Toast.LENGTH_SHORT).show()
                     }
                 }
                 counter++

@@ -880,7 +880,8 @@ class MoviePlayerActivity : Activity() {
         }
         override fun onTracksChanged(tracks: Tracks) {
             if (player !== owner) return
-            val preferHindi = prefs.getString("preferred_audio_lang", "hi") != "en"
+            val prefLang = prefs.getString("preferred_audio_lang", "hi").orEmpty().ifBlank { "hi" }
+            val preferHindi = prefLang.equals("hi", true) || prefLang.equals("hin", true)
             if (preferHindi) {
                 val audioGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
                 val alreadyHindi = audioGroups.any { g ->
@@ -897,6 +898,7 @@ class MoviePlayerActivity : Activity() {
                 if (!alreadyHindi) {
                     outer@ for (g in audioGroups) {
                         for (idx in 0 until g.length) {
+                            if (!g.isTrackSupported(idx)) continue
                             val f = g.getTrackFormat(idx)
                             val lang = f.language.orEmpty()
                             val lbl = f.label.orEmpty()
@@ -905,6 +907,7 @@ class MoviePlayerActivity : Activity() {
                             ) {
                                 owner.trackSelectionParameters = owner.trackSelectionParameters.buildUpon()
                                     .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                                    .setPreferredAudioLanguages("hi", "hin", "hi-IN")
                                     .addOverride(TrackSelectionOverride(g.mediaTrackGroup, listOf(idx)))
                                     .build()
                                 break@outer
@@ -1761,13 +1764,24 @@ class MoviePlayerActivity : Activity() {
                 items += label to {
                     if (owner != null && player === owner) {
                         val langCode = fmt.language?.trim()?.lowercase(Locale.ROOT).orEmpty()
-                        if (langCode.startsWith("hi")) prefs.edit().putString("preferred_audio_lang", "hi").apply()
-                        else if (langCode.startsWith("en")) prefs.edit().putString("preferred_audio_lang", "en").apply()
-                        owner.trackSelectionParameters = owner.trackSelectionParameters.buildUpon()
+                        val trackDisplay = formatVodAudioLabel(fmt, trackIdx).substringBefore("  ·  ")
+                        val chosenPref = when {
+                            langCode.startsWith("hi") || trackDisplay.contains("hindi", true) -> "hi"
+                            langCode.startsWith("en") || trackDisplay.contains("english", true) -> "en"
+                            langCode.isNotBlank() && langCode != "und" -> langCode
+                            else -> trackDisplay.lowercase(Locale.ROOT)
+                        }
+                        prefs.edit().putString("preferred_audio_lang", chosenPref).apply()
+                        val b = owner.trackSelectionParameters.buildUpon()
                             .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
                             .addOverride(TrackSelectionOverride(mediaGroup, listOf(trackIdx)))
-                            .build()
-                        Toast.makeText(this, "Audio: ${formatVodAudioLabel(fmt, trackIdx).substringBefore("  ·  ")}", Toast.LENGTH_SHORT).show()
+                        when (chosenPref) {
+                            "hi" -> b.setPreferredAudioLanguages("hi", "hin", "hi-IN")
+                            "en" -> b.setPreferredAudioLanguages("en", "eng")
+                            else -> if (langCode.isNotBlank() && langCode != "und") b.setPreferredAudioLanguage(langCode)
+                        }
+                        owner.trackSelectionParameters = b.build()
+                        Toast.makeText(this, "Audio: $trackDisplay", Toast.LENGTH_SHORT).show()
                     }
                 }
                 counter++
@@ -1869,12 +1883,23 @@ class MoviePlayerActivity : Activity() {
                 addOptionRow(label.substringBefore("  ·  "), label.substringAfter("  ·  ", ""), selected) {
                     if (player === owner) {
                         val langCode = fmt.language?.trim()?.lowercase(Locale.ROOT).orEmpty()
-                        if (langCode.startsWith("hi") || label.contains("hindi", true)) prefs.edit().putString("preferred_audio_lang", "hi").apply()
-                        else if (langCode.startsWith("en") || label.contains("english", true)) prefs.edit().putString("preferred_audio_lang", "en").apply()
-                        owner.trackSelectionParameters = owner.trackSelectionParameters.buildUpon()
+                        val trackDisplay = label.substringBefore("  ·  ")
+                        val chosenPref = when {
+                            langCode.startsWith("hi") || trackDisplay.contains("hindi", true) -> "hi"
+                            langCode.startsWith("en") || trackDisplay.contains("english", true) -> "en"
+                            langCode.isNotBlank() && langCode != "und" -> langCode
+                            else -> trackDisplay.lowercase(Locale.ROOT)
+                        }
+                        prefs.edit().putString("preferred_audio_lang", chosenPref).apply()
+                        val b = owner.trackSelectionParameters.buildUpon()
                             .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
                             .addOverride(TrackSelectionOverride(mediaGroup, listOf(trackIdx)))
-                            .build()
+                        when (chosenPref) {
+                            "hi" -> b.setPreferredAudioLanguages("hi", "hin", "hi-IN")
+                            "en" -> b.setPreferredAudioLanguages("en", "eng")
+                            else -> if (langCode.isNotBlank() && langCode != "und") b.setPreferredAudioLanguage(langCode)
+                        }
+                        owner.trackSelectionParameters = b.build()
                     }
                 }
                 audioCount++
