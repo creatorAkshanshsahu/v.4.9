@@ -1528,43 +1528,6 @@ class MoviePlayerActivity : Activity() {
             val resolvedNames = resolved.map { it.scraperName.lowercase() }
             val activeName = currentServerDisplay()
 
-            // AutoEmbed server directory (Hindi, Mahalala, Nitro, AwsPly, VidHindi, 2Embed, Cinemaos, Tamil, Telugu)
-            for (ae in AutoEmbedClient.SERVER_DIRECTORY) {
-                if (resolvedNames.any { it.contains(ae.name.lowercase()) }) continue
-                val active = activeName.equals(ae.name, true)
-                val isDown = downSourceIdentities.contains(ae.id)
-                addServerCard(
-                    ae.name,
-                    "${ae.language}  ·  Auto / 1080p  ·  Native",
-                    active,
-                    isDown
-                ) {
-                    dialog?.dismiss()
-                    desiredPlay = true
-                    pinnedOg = true
-                    val langMatch = (ogCache + sources).firstOrNull {
-                        it.language.contains(ae.language, true) && !downSourceIdentities.contains(it.identity)
-                    }
-                    message("Connecting ${ae.name}…", true)
-                    io.submit {
-                        val fetched = AutoEmbedClient.resolveServerEntry(title, ae)
-                        ui.post {
-                            if (!this@MoviePlayerActivity.foreground || isDestroyed) return@post
-                            if (fetched.isNotEmpty()) {
-                                ogCache = (fetched + ogCache).distinctBy { it.identity }
-                                begin(FrostProvider.OG, fetched.first())
-                            } else if (langMatch != null) {
-                                begin(langMatch.provider, langMatch)
-                            } else {
-                                downSourceIdentities += ae.id
-                                spinner.visibility = View.GONE
-                                Toast.makeText(this@MoviePlayerActivity, "${ae.name} has no native stream for this title.", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    }
-                }
-            }
-
             for (entry in entries) {
                 if (resolvedNames.any { it.contains(entry.name.lowercase()) }) continue
                 val active = activeName.equals(entry.name, true)
@@ -1839,7 +1802,6 @@ class MoviePlayerActivity : Activity() {
         var audioCount = 0
         for (group in audioGroups) {
             for (i in 0 until group.length) {
-                if (!group.isTrackSupported(i)) { audioCount++; continue }
                 val fmt = group.getTrackFormat(i)
                 val selected = group.isTrackSelected(i)
                 val label = formatVodAudioLabel(fmt, audioCount)
@@ -1848,8 +1810,8 @@ class MoviePlayerActivity : Activity() {
                 addOptionRow(label.substringBefore("  ·  "), label.substringAfter("  ·  ", ""), selected) {
                     if (player === owner) {
                         val langCode = fmt.language?.trim()?.lowercase(Locale.ROOT).orEmpty()
-                        if (langCode.startsWith("hi")) prefs.edit().putString("preferred_audio_lang", "hi").apply()
-                        else if (langCode.startsWith("en")) prefs.edit().putString("preferred_audio_lang", "en").apply()
+                        if (langCode.startsWith("hi") || label.contains("hindi", true)) prefs.edit().putString("preferred_audio_lang", "hi").apply()
+                        else if (langCode.startsWith("en") || label.contains("english", true)) prefs.edit().putString("preferred_audio_lang", "en").apply()
                         owner.trackSelectionParameters = owner.trackSelectionParameters.buildUpon()
                             .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
                             .addOverride(TrackSelectionOverride(mediaGroup, listOf(trackIdx)))
@@ -1859,13 +1821,15 @@ class MoviePlayerActivity : Activity() {
                 audioCount++
             }
         }
-        val langServers = (ogCache + sources)
-            .filter { it.language.isNotBlank() && !downSourceIdentities.contains(it.identity) }
-            .distinctBy { "${it.language}|${it.scraperName}" }
+        val langHintRx = Regex("(?i)(hindi|tamil|telugu|english|multi|dual)")
+        val langServers = (ogCache + sources + OgNative.cached(title))
+            .filter { (it.language.isNotBlank() || langHintRx.containsMatchIn(it.scraperName)) && !downSourceIdentities.contains(it.identity) }
+            .distinctBy { it.identity }
         for (src in langServers) {
             val active = currentSource?.identity == src.identity
             val sName = src.scraperName.removePrefix("VidEmbed · ").ifBlank { src.provider.label }
-            addOptionRow("${src.language} (Server)", "$sName  ·  ${src.quality.ifBlank { "Auto" }}", active) {
+            val langTitle = src.language.ifBlank { sName }
+            addOptionRow("$langTitle (Server)", "$sName  ·  ${src.quality.ifBlank { "Auto" }}", active) {
                 if (!active) {
                     desiredPlay = true
                     pinnedOg = src.provider == FrostProvider.OG

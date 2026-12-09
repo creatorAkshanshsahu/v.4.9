@@ -1233,46 +1233,21 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.navRail)?.visibility = View.GONE
         findViewById<View>(R.id.phoneNavScroll)?.visibility = View.GONE
         findViewById<View>(R.id.topBar)?.visibility = View.GONE
+        findViewById<View>(R.id.lumaHeroTopOverlay)?.visibility = View.GONE
+        findViewById<View>(R.id.sectionHeader)?.visibility = View.GONE
         sideNav.visibility = View.VISIBLE
         sideNav.background = GlassKit.panel(dp, 24f, density = 0.24f)
 
-        // Full-bleed edge-to-edge hero on TV (76% of viewport height so hero fills edge-to-edge while first shelf peeks below)
+        // Full-bleed edge-to-edge hero on TV (78% of viewport height so hero fills edge-to-edge with zero top bar)
         findViewById<View>(R.id.heroArea)?.let { ha ->
             ha.layoutParams = ha.layoutParams.apply {
-                height = (resources.displayMetrics.heightPixels * 0.76f).toInt().coerceAtLeast((340f * dp).toInt())
+                height = (resources.displayMetrics.heightPixels * 0.78f).toInt().coerceAtLeast((360f * dp).toInt())
             }
         }
         val leftPad = (98f * dp).toInt()
         heroText.setPadding(leftPad, heroText.paddingTop, (28f * dp).toInt(), (24f * dp).toInt())
         findViewById<View>(R.id.flixChipScroll)?.setPadding(leftPad, (3f * dp).toInt(), (24f * dp).toInt(), (3f * dp).toInt())
-        findViewById<View>(R.id.sectionHeader)?.setPadding(leftPad, 0, (24f * dp).toInt(), 0)
         rowsView.setPadding(leftPad, rowsView.paddingTop, (18f * dp).toInt(), rowsView.paddingBottom)
-
-        // Floating top-over-hero greeting + glass action buttons
-        findViewById<View>(R.id.lumaHeroTopOverlay)?.visibility = View.VISIBLE
-        findViewById<TextView>(R.id.lumaDateText)?.text =
-            java.text.SimpleDateFormat("EEE, MMM d", java.util.Locale.ENGLISH).format(java.util.Date()).uppercase(java.util.Locale.ENGLISH)
-        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-        val part = when {
-            hour < 12 -> "Good morning"
-            hour < 17 -> "Good afternoon"
-            else -> "Good evening"
-        }
-        findViewById<TextView>(R.id.lumaGreetingText)?.text = "$part, Akshansh"
-        fun styleGlassIcon(v: View?, onClick: () -> Unit) {
-            v ?: return
-            v.background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = 12f * dp; setColor(0x26FFFFFF); setStroke((1f * dp).toInt().coerceAtLeast(1), 0x38FFFFFF)
-            }
-            v.setOnClickListener { onClick() }
-            v.setOnFocusChangeListener { view, f ->
-                (view.background as? android.graphics.drawable.GradientDrawable)?.setColor(if (f) 0x55FFFFFF else 0x26FFFFFF)
-                focusAnim(view, f)
-            }
-        }
-        styleGlassIcon(findViewById(R.id.lumaHeroDlBtn)) { switchTab(8) }
-        styleGlassIcon(findViewById(R.id.lumaHeroSearchBtn)) { openSearch() }
-        styleGlassIcon(findViewById(R.id.lumaHeroBellBtn)) { checkForUpdates(interactive = true, force = true) }
 
         findViewById<TextView>(R.id.heroMyListBtn)?.apply {
             visibility = View.VISIBLE
@@ -1385,6 +1360,7 @@ class MainActivity : AppCompatActivity() {
         sideNav.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
         addNavVectorItem(R.drawable.ic_luma_bookmark, "My List", null) { switchTab(8) }
         addNavVectorItem(R.drawable.ic_luma_search, "Search", null) { openSearch() }
+        addNavVectorItem(R.drawable.ic_luma_bell, "Updates", null) { checkForUpdates(interactive = true, force = true) }
 
         // Bottom AS Avatar row
         val avatarRow = LinearLayout(this).apply {

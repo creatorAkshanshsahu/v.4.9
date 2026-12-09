@@ -9,9 +9,9 @@
         android:layout_marginStart="0dp" android:layout_marginEnd="0dp" android:layout_marginTop="0dp" android:layout_marginBottom="0dp"
         android:orientation="vertical" android:background="@android:color/transparent"
         android:paddingStart="0dp" android:paddingEnd="0dp" android:paddingTop="0dp" android:paddingBottom="0dp" clipChildren="false">
-        <!-- Top bar: wordmark left, dark tab pill centred, bell and profile right. -->
-        <LinearLayout android:id="@+id/navRail" android:layout_width="match_parent" android:layout_height="76dp"
-            android:orientation="horizontal" android:gravity="center_vertical">
+        <!-- Top bar hidden on TV (replaced by left liquid-glass sidebar). -->
+        <LinearLayout android:id="@+id/navRail" android:layout_width="match_parent" android:layout_height="0dp"
+            android:visibility="gone" android:orientation="horizontal" android:gravity="center_vertical">
             <ImageView android:id="@+id/brandMark" android:layout_width="36dp" android:layout_height="36dp"
                 android:layout_marginEnd="10dp" android:src="@drawable/streamr_icon_fg_vector" android:scaleType="fitCenter"
                 android:contentDescription="STREAMR"/>
