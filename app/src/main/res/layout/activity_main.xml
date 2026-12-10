@@ -74,6 +74,7 @@
                 <TextView android:id="@+id/infoGuideAction" style="@style/Widget.AKTV.PlayerAction" android:text="GUIDE"/>
                 <TextView android:id="@+id/infoSourceAction" style="@style/Widget.AKTV.PlayerAction" android:text="SOURCE"/>
                 <TextView android:id="@+id/infoAudioAction" style="@style/Widget.AKTV.PlayerAction" android:text="AUDIO"/>
+                <TextView android:id="@+id/infoAtmosAction" style="@style/Widget.AKTV.PlayerAction" android:text="ATMOS: ON"/>
                 <TextView android:id="@+id/infoQualityAction" style="@style/Widget.AKTV.PlayerAction" android:text="PICTURE QUALITY"/>
                 <TextView android:id="@+id/infoRetryAction" style="@style/Widget.AKTV.PlayerAction" android:text="RETRY"/>
             </LinearLayout>

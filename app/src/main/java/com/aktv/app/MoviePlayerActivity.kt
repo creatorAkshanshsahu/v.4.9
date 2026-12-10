@@ -272,12 +272,9 @@ class MoviePlayerActivity : Activity() {
                 intArrayOf(0xEB0C0C0E.toInt(), 0x800C0C0E.toInt(), Color.TRANSPARENT))
         }, FrameLayout.LayoutParams(-1, px(220), Gravity.BOTTOM))
 
-        // Top bar: a glass back circle, the title, and the S/E line underneath — the site's watch header.
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         }
-        // An ImageView with centre scaling: the arrow is drawn in the middle of the glass circle. As a
-        // compound drawable on an empty TextView it was pinned to the start edge and sat against the rim.
         val back = ImageView(this).apply {
             background = androidx.core.content.res.ResourcesCompat.getDrawable(resources, R.drawable.circle_glass, theme)
             setImageResource(R.drawable.ic_back)
@@ -293,10 +290,13 @@ class MoviePlayerActivity : Activity() {
         topBar.addView(back, LinearLayout.LayoutParams(px(46), px(46)))
         val titles = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(px(14), 0, 0, 0)
+            setPadding(px(14), 0, px(14), 0)
         }
-        topBar.addView(titles, LinearLayout.LayoutParams(-2, -2))
+        topBar.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
         val rajdhani = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.rajdhani_bold)
+        val topRightCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.END
+        }
         val topRight = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         }
@@ -306,16 +306,12 @@ class MoviePlayerActivity : Activity() {
         topRight.addView(qualityPill)
         topRight.addView(subsPill)
         topRight.addView(dlPill)
-        overlay.addView(topRight, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
-            rightMargin = px(28); topMargin = px(24)
-        })
+        topRightCol.addView(topRight, LinearLayout.LayoutParams(-2, -2))
         hud = TextView(this).apply {
             textSize = 11f; setTextColor(0xFFB7B4AE.toInt()); typeface = rajdhani; letterSpacing = 0.08f
             text = ""
         }
-        overlay.addView(hud, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
-            rightMargin = px(32); topMargin = px(68)
-        })
+        topRightCol.addView(hud, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(6); rightMargin = px(4) })
 
         titles.addView(TextView(this).apply {
             text = if (title.isSeries) "//  NOW PLAYING · SERIES" else "//  NOW PLAYING · MOVIE"
@@ -323,21 +319,27 @@ class MoviePlayerActivity : Activity() {
             setShadowLayer(px(6).toFloat(), 0f, 0f, 0xCC000000.toInt())
         }, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = px(2) })
         heading = TextView(this).apply {
-            textSize = 30f; setTextColor(Accent.TEXT); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-            maxWidth = px(680); letterSpacing = 0.02f
+            textSize = 28f; setTextColor(Accent.TEXT); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            letterSpacing = 0.02f
             typeface = rajdhani
             includeFontPadding = false
             setShadowLayer(px(12).toFloat(), 0f, px(2).toFloat(), 0xAA000000.toInt())
         }
-        titles.addView(heading, LinearLayout.LayoutParams(-2, -2))
+        titles.addView(heading, LinearLayout.LayoutParams(-1, -2))
         episodeLine = TextView(this).apply {
             textSize = 13f; letterSpacing = 0.02f; setTextColor(Accent.DIM); maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.manrope)
             setShadowLayer(px(6).toFloat(), 0f, px(1).toFloat(), 0xAA000000.toInt())
         }
-        titles.addView(episodeLine, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(3) })
-        overlay.addView(topBar, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
-            leftMargin = px(42); topMargin = px(28)
+        titles.addView(episodeLine, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(3) })
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP or Gravity.CENTER_VERTICAL
+        }
+        topRow.addView(topBar, LinearLayout.LayoutParams(0, -2, 1f))
+        topRow.addView(topRightCol, LinearLayout.LayoutParams(-2, -2))
+        overlay.addView(topRow, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
+            leftMargin = px(32); rightMargin = px(28); topMargin = px(22)
         })
 
         val info = LinearLayout(this).apply {
@@ -725,10 +727,22 @@ class MoviePlayerActivity : Activity() {
         message("${source.label}\nStarting native playback${if (software) " · compatible decoder" else ""}…", true)
         attemptAt = SystemClock.elapsedRealtime(); bufferingAt = 0
         try {
-            val profile = NativePlaybackPolicy.profile(television, lowMemory, software, if (television) 720 else 1080)
+            val isUltraHd = source.quality.contains("2160") || source.quality.contains("4k", true) || source.quality.contains("2024", true)
+            val capH = if (isUltraHd) 2160 else if (television) 720 else 1080
+            val profile = NativePlaybackPolicy.profile(television, lowMemory, software, capH)
             val preferHindi = getSharedPreferences("aktv", MODE_PRIVATE).getString("preferred_audio_lang", "hi") != "en" ||
                 source.language.contains("Hindi", true)
-            val selector = FrostMedia.tracks(this, profile, preferHindi)
+            val selector = FrostMedia.tracks(this, profile, preferHindi).apply {
+                if (isUltraHd) {
+                    setParameters(
+                        buildUponParameters()
+                            .clearVideoSizeConstraints()
+                            .setMaxVideoBitrate(Int.MAX_VALUE)
+                            .setExceedVideoConstraintsIfNecessary(true)
+                            .setExceedRendererCapabilitiesIfNecessary(true)
+                    )
+                }
+            }
             val owner = ExoPlayer.Builder(this, NativePlaybackPolicy.renderers(this, profile))
                 .setTrackSelector(selector).setLoadControl(FrostMedia.buffers(profile))
                 .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build()
@@ -923,7 +937,8 @@ class MoviePlayerActivity : Activity() {
                     }
                 }
             }
-            val minimum = if (television) C.FORMAT_EXCEEDS_CAPABILITIES else C.FORMAT_HANDLED
+            val isUltraHdSource = currentSource?.let { it.quality.contains("2160") || it.quality.contains("4k", true) || it.quality.contains("2024", true) } == true
+            val minimum = if (television || isUltraHdSource) C.FORMAT_EXCEEDS_CAPABILITIES else C.FORMAT_HANDLED
             for (type in listOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO)) {
                 val groups = tracks.groups.filter { it.type == type }
                 if (groups.isNotEmpty() && groups.none { it.isSelected } && groups.all { group ->

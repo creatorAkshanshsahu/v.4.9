@@ -380,7 +380,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var infoMono: TextView; private lateinit var infoNow: TextView; private lateinit var infoProgress: ProgressBar
     private lateinit var infoProgressRow: View; private lateinit var infoStart: TextView; private lateinit var infoEnd: TextView
     private lateinit var infoDesc: TextView; private lateinit var infoScheduleNext: TextView; private lateinit var infoNext: TextView
-    private lateinit var infoActions: View; private lateinit var infoSourceAction: TextView; private lateinit var infoAudioAction: TextView; private lateinit var infoQualityAction: TextView; private lateinit var infoRetryAction: TextView
+    private lateinit var infoActions: View; private lateinit var infoSourceAction: TextView; private lateinit var infoAudioAction: TextView; private lateinit var infoAtmosAction: TextView; private lateinit var infoQualityAction: TextView; private lateinit var infoRetryAction: TextView
     private lateinit var infoGuideAction: TextView
     private lateinit var playStatus: TextView; private var currentGuideNow: Programme? = null
     private var currentGuideData: Guide? = null
@@ -491,15 +491,22 @@ class MainActivity : AppCompatActivity() {
         infoProgressRow = findViewById(R.id.infoProgressRow); infoStart = findViewById(R.id.infoStart); infoEnd = findViewById(R.id.infoEnd)
         infoDesc = findViewById(R.id.infoDesc); infoScheduleNext = findViewById(R.id.infoScheduleNext)
         infoNext = findViewById(R.id.infoNext); playStatus = findViewById(R.id.playStatus); infoActions = findViewById(R.id.infoActions)
-        infoSourceAction = findViewById(R.id.infoSourceAction); infoAudioAction = findViewById(R.id.infoAudioAction); infoQualityAction = findViewById(R.id.infoQualityAction); infoRetryAction = findViewById(R.id.infoRetryAction)
+        infoSourceAction = findViewById(R.id.infoSourceAction); infoAudioAction = findViewById(R.id.infoAudioAction); infoAtmosAction = findViewById(R.id.infoAtmosAction); infoQualityAction = findViewById(R.id.infoQualityAction); infoRetryAction = findViewById(R.id.infoRetryAction)
         infoGuideAction = findViewById(R.id.infoGuideAction)
         infoSourceAction.setOnClickListener { showNativeSourceMenu() }
         infoAudioAction.setOnClickListener { showAudioMenu() }
+        infoAtmosAction.text = if (spatialAudio.enabled) "ATMOS: ON" else "ATMOS: OFF"
+        infoAtmosAction.setOnClickListener {
+            spatialAudio.enabled = !spatialAudio.enabled
+            infoAtmosAction.text = if (spatialAudio.enabled) "ATMOS: ON" else "ATMOS: OFF"
+            if (::infoCard.isInitialized && infoCard.alpha > 0.1f) showInfo()
+            Toast.makeText(this, spatialAudio.statusLabel(player), Toast.LENGTH_SHORT).show()
+        }
         infoQualityAction.setOnClickListener { showPictureMenu() }
         infoRetryAction.setOnClickListener { reloadStream() }
         infoGuideAction.setOnClickListener { showProgrammeGuide() }
         // Liquid-glass player controls: frosted ink at rest, STREAMR aurora + white rim on focus, springy lift.
-        listOf(infoGuideAction, infoSourceAction, infoAudioAction, infoQualityAction, infoRetryAction).forEach { action ->
+        listOf(infoGuideAction, infoSourceAction, infoAudioAction, infoAtmosAction, infoQualityAction, infoRetryAction).forEach { action ->
             action.background = getDrawable(R.drawable.player_action)
             action.setTextColor(Accent.TEXT)
             action.outlineSpotShadowColor = Accent.BRAND_LIGHT; action.outlineAmbientShadowColor = Ui.alpha(Accent.BRAND, 0.5f)
@@ -577,7 +584,7 @@ class MainActivity : AppCompatActivity() {
                 card.getChildAt(1).layoutParams = lp
             }
             infoName.maxWidth = dockLp.width - (28 * dp).toInt()
-            listOf(infoGuideAction, infoSourceAction, infoAudioAction, infoQualityAction, infoRetryAction).forEach { action ->
+            listOf(infoGuideAction, infoSourceAction, infoAudioAction, infoAtmosAction, infoQualityAction, infoRetryAction).forEach { action ->
                 action.textSize = 9f; action.setPadding((8 * dp).toInt(), 0, (8 * dp).toInt(), 0)
                 (action.layoutParams as? LinearLayout.LayoutParams)?.let { lp -> lp.marginEnd = (4 * dp).toInt(); action.layoutParams = lp }
             }
@@ -1236,47 +1243,39 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.lumaHeroTopOverlay)?.visibility = View.GONE
         findViewById<View>(R.id.sectionHeader)?.visibility = View.GONE
         sideNav.visibility = View.VISIBLE
-        sideNav.background = GlassKit.panel(dp, 28f, density = 0.14f)
+        sideNav.background = GlassKit.panel(dp, 30f, density = 0.18f)
 
-        // Spatial liquid-glass rounded hero card with balanced edges (matches visionOS-style floating glass frame)
+        // Full-bleed edge-to-edge hero on TV (fills top/sides seamlessly behind the floating left glass pill)
         findViewById<View>(R.id.heroArea)?.let { ha ->
             ha.layoutParams = ha.layoutParams.apply {
-                height = (resources.displayMetrics.heightPixels * 0.68f).toInt().coerceAtLeast((330f * dp).toInt())
+                height = (resources.displayMetrics.heightPixels * 0.78f).toInt().coerceAtLeast((360f * dp).toInt())
             }
             (ha.layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
-                marginStart = (96f * dp).toInt()
-                marginEnd = (20f * dp).toInt()
-                topMargin = (14f * dp).toInt()
+                marginStart = 0; marginEnd = 0; topMargin = 0
             }
         }
         findViewById<View>(R.id.heroMedia)?.apply {
-            clipToOutline = true
-            setBackgroundResource(R.drawable.luma_spatial_hero_bg)
-            foreground = androidx.core.content.ContextCompat.getDrawable(this@MainActivity, R.drawable.luma_spatial_hero_ring)
+            clipToOutline = false
+            setBackgroundColor(Color.TRANSPARENT)
+            foreground = null
         }
-        heroText.setPadding((28f * dp).toInt(), heroText.paddingTop, (28f * dp).toInt(), (24f * dp).toInt())
+        heroText.setPadding((96f * dp).toInt(), heroText.paddingTop, (28f * dp).toInt(), (24f * dp).toInt())
         findViewById<TextView>(R.id.heroBadge)?.apply {
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = 100f * dp
-                setColor(0x2BFFFFFF)
-                setStroke((1f * dp).toInt().coerceAtLeast(1), 0x4DFFFFFF)
-            }
-            setPadding((12f * dp).toInt(), (4f * dp).toInt(), (12f * dp).toInt(), (4f * dp).toInt())
-            setTextColor(0xFFF8FAFC.toInt())
+            background = null
+            setPadding(0, 0, 0, 0)
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@MainActivity, R.color.flix_caption))
         }
         findViewById<View>(R.id.flixChipScroll)?.apply {
             (layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
-                marginStart = (96f * dp).toInt()
-                marginEnd = (20f * dp).toInt()
+                marginStart = (88f * dp).toInt(); marginEnd = 0
             }
-            setPadding((2f * dp).toInt(), (4f * dp).toInt(), (16f * dp).toInt(), (4f * dp).toInt())
+            setPadding((8f * dp).toInt(), (3f * dp).toInt(), (24f * dp).toInt(), (3f * dp).toInt())
         }
         rowsView.apply {
             (layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
-                marginStart = (96f * dp).toInt()
-                marginEnd = (20f * dp).toInt()
+                marginStart = (88f * dp).toInt(); marginEnd = 0
             }
-            setPadding((2f * dp).toInt(), rowsView.paddingTop, (8f * dp).toInt(), rowsView.paddingBottom)
+            setPadding((8f * dp).toInt(), rowsView.paddingTop, (18f * dp).toInt(), rowsView.paddingBottom)
         }
 
         findViewById<TextView>(R.id.heroMyListBtn)?.apply {
@@ -1304,33 +1303,39 @@ class MainActivity : AppCompatActivity() {
         sideNav.removeAllViews()
         lumaSidebarEntries.clear()
 
-        // Brand lockup at top
+        // Brand lockup at top of pill (visible on expand; collapsed keeps clean floating capsule icons per reference)
         val brandRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding((10f * dp).toInt(), (4f * dp).toInt(), (8f * dp).toInt(), (18f * dp).toInt())
+            setPadding((10f * dp).toInt(), (4f * dp).toInt(), (8f * dp).toInt(), (10f * dp).toInt())
+            visibility = View.GONE
         }
         brandRow.addView(ImageView(this).apply {
             setImageResource(R.drawable.streamr_icon_fg_vector); scaleType = ImageView.ScaleType.FIT_CENTER
-        }, LinearLayout.LayoutParams((30f * dp).toInt(), (30f * dp).toInt()))
+        }, LinearLayout.LayoutParams((28f * dp).toInt(), (28f * dp).toInt()))
         val brandTxt = TextView(this).apply {
             text = "STREAMR"; textSize = 15f; setTextColor(Color.WHITE); letterSpacing = 0.14f
             typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MainActivity, R.font.rajdhani_bold)
             setPadding((12f * dp).toInt(), 0, 0, 0)
-            visibility = View.GONE
         }
         lumaSideBrandText = brandTxt
         brandRow.addView(brandTxt)
         sideNav.addView(brandRow)
 
         fun setExpanded(expanded: Boolean) {
-            val targetW = ((if (expanded) 204f else 68f) * dp).toInt()
-            if (sideNav.layoutParams.width != targetW) {
-                sideNav.layoutParams = (sideNav.layoutParams as FrameLayout.LayoutParams).apply { width = targetW }
+            val targetW = ((if (expanded) 204f else 60f) * dp).toInt()
+            val lp = sideNav.layoutParams as FrameLayout.LayoutParams
+            if (lp.width != targetW) {
+                sideNav.layoutParams = lp.apply {
+                    width = targetW
+                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                }
             }
-            lumaSideBrandText?.visibility = if (expanded) View.VISIBLE else View.GONE
+            sideNav.background = GlassKit.panel(dp, if (expanded) 26f else 30f, density = 0.18f)
+            brandRow.visibility = if (expanded) View.VISIBLE else View.GONE
             lumaSidebarEntries.forEach { it.label.visibility = if (expanded) View.VISIBLE else View.GONE }
         }
 
+        val maxPillScrollH = (resources.displayMetrics.heightPixels * 0.72f).toInt()
         val scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -1343,33 +1348,37 @@ class MainActivity : AppCompatActivity() {
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
         scroll.addView(navContainer)
-        sideNav.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        sideNav.addView(scroll, LinearLayout.LayoutParams(-1, -2).apply {
+            if (resources.displayMetrics.heightPixels / dp < 520f) height = maxPillScrollH
+        })
 
         fun addNavVectorItem(iconRes: Int, labelText: String, tabId: Int?, onClick: () -> Unit) {
             val compactVert = resources.displayMetrics.heightPixels / dp < 480f
-            val vPad = ((if (compactVert) 6f else 8f) * dp).toInt()
+            val vPad = ((if (compactVert) 5f else 6f) * dp).toInt()
             val bMargin = ((if (compactVert) 2f else 4f) * dp).toInt()
             val row = LinearLayout(this).apply {
                 id = View.generateViewId()
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 isFocusable = true; isClickable = true
-                setPadding((6f * dp).toInt(), vPad, (10f * dp).toInt(), vPad)
+                setPadding((8f * dp).toInt(), vPad, (8f * dp).toInt(), vPad)
                 layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = bMargin }
             }
             val indicator = View(this).apply {
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = 3f * dp; setColor(0xFFFFFFFF.toInt())
-                }
-                visibility = View.INVISIBLE
+                visibility = View.GONE
             }
-            row.addView(indicator, LinearLayout.LayoutParams((3f * dp).toInt(), (18f * dp).toInt()).apply { marginEnd = (10f * dp).toInt() })
-            row.addView(ImageView(this).apply {
+            val icon = ImageView(this).apply {
                 setImageResource(iconRes); scaleType = ImageView.ScaleType.FIT_CENTER
-            }, LinearLayout.LayoutParams((20f * dp).toInt(), (20f * dp).toInt()))
+            }
+            row.addView(indicator)
+            row.addView(icon, LinearLayout.LayoutParams((20f * dp).toInt(), (20f * dp).toInt()).apply {
+                gravity = Gravity.CENTER
+                marginStart = (4f * dp).toInt()
+                marginEnd = (4f * dp).toInt()
+            })
             val label = TextView(this).apply {
                 text = labelText; textSize = 13f; setTextColor(0xFFE2E8F0.toInt())
                 typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MainActivity, R.font.sora_semibold)
-                setPadding((12f * dp).toInt(), 0, 0, 0)
+                setPadding((10f * dp).toInt(), 0, 0, 0)
                 visibility = View.GONE
                 maxLines = 1
             }
@@ -1450,23 +1459,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun styleLumaSidebar() {
+        val anyFocused = lumaSidebarEntries.any { it.row.isFocused }
         for (entry in lumaSidebarEntries) {
             val active = entry.tabId != null && entry.tabId == tab
             val focused = entry.row.isFocused
-            entry.indicator.visibility = if (active || focused) View.VISIBLE else View.INVISIBLE
             entry.row.background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = 16f * dp
+                cornerRadius = 100f * dp
                 setColor(when {
-                    focused -> 0x42FFFFFF
-                    active -> 0x26FFFFFF
+                    focused -> 0xFFFFFFFF.toInt()
+                    active -> if (anyFocused) 0x33FFFFFF else 0xEBFFFFFF.toInt()
                     else -> Color.TRANSPARENT
                 })
-                when {
-                    focused -> setStroke((1.5f * dp).toInt().coerceAtLeast(1), 0xCCFFFFFF.toInt())
-                    active -> setStroke((1f * dp).toInt().coerceAtLeast(1), 0x52FFFFFF)
-                }
+                if (focused) setStroke((1.5f * dp).toInt().coerceAtLeast(1), 0xFFFFFFFF.toInt())
             }
-            entry.label.setTextColor(if (active || focused) Color.WHITE else 0xFF94A3B8.toInt())
+            val darkInk = focused || (active && !anyFocused)
+            entry.label.setTextColor(if (darkInk) 0xFF0F172A.toInt() else if (active) Color.WHITE else 0xFFE2E8F0.toInt())
+            val iconView = (0 until entry.row.childCount).map { entry.row.getChildAt(it) }.filterIsInstance<ImageView>().firstOrNull()
+            iconView?.setColorFilter(if (darkInk) 0xFF0F172A.toInt() else Color.WHITE)
         }
     }
 
@@ -5231,6 +5240,7 @@ class MainActivity : AppCompatActivity() {
                 else -> mime.substringAfter('/').uppercase(java.util.Locale.ROOT) }
         }
         parts += "SRV ${serverIdx + 1}"
+        if (spatialAudio.enabled) parts += "ATMOS ON"
         val dropped = p.videoDecoderCounters?.droppedBufferCount ?: 0
         if (dropped > 0) parts += "DROP $dropped"
         return parts.joinToString("  ·  ")
@@ -5809,6 +5819,14 @@ class MainActivity : AppCompatActivity() {
         val audioGroups = owner.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
         val hasSubtitles = owner.currentTracks.groups.any { it.type == C.TRACK_TYPE_TEXT }
         val items = ArrayList<Pair<String, () -> Unit>>()
+        items += "${if (spatialAudio.enabled) "✓  " else ""}Dolby Atmos Spatial Audio: ${if (spatialAudio.enabled) "ON" else "OFF"}" to {
+            spatialAudio.enabled = !spatialAudio.enabled
+            if (::infoAtmosAction.isInitialized) {
+                infoAtmosAction.text = if (spatialAudio.enabled) "ATMOS: ON" else "ATMOS: OFF"
+            }
+            if (::infoCard.isInitialized && infoCard.alpha > 0.1f) showInfo()
+            Toast.makeText(this, spatialAudio.statusLabel(player), Toast.LENGTH_SHORT).show()
+        }
         var counter = 0
         var supportedRows = 0
         for (group in audioGroups) {
@@ -6330,7 +6348,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun playerActionFocused(): Boolean = ::infoGuideAction.isInitialized &&
-        listOf(infoGuideAction, infoSourceAction, infoAudioAction, infoQualityAction, infoRetryAction).any { it.isFocused && it.isShown }
+        listOf(infoGuideAction, infoSourceAction, infoAudioAction, infoAtmosAction, infoQualityAction, infoRetryAction).any { it.isFocused && it.isShown }
 
     override fun onUserInteraction() { super.onUserInteraction(); launchInteraction = true }
 

@@ -26,7 +26,14 @@ internal object FrostMedia {
         .setPrioritizeTimeOverSizeThresholds(true).build()
 
     fun item(source: FrostSource): MediaItem = MediaItem.Builder().setMediaId(source.identity)
-        .setUri(source.url).setMimeType(source.format.mime)
+        .setUri(source.url)
+        .setMimeType(
+            if (source.url.substringBefore('?').endsWith(".mkv", true) || source.quality.contains("MKV", true)) {
+                androidx.media3.common.MimeTypes.VIDEO_MATROSKA
+            } else {
+                source.format.mime
+            }
+        )
         .setSubtitleConfigurations(source.subtitles.map { track ->
             MediaItem.SubtitleConfiguration.Builder(Uri.parse(track.url)).setMimeType(track.mime)
                 .setLabel(track.label).setLanguage(track.language)

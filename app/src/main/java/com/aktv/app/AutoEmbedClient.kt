@@ -237,7 +237,7 @@ internal object AutoEmbedClient {
 
         for (i in 0 until arr.length()) {
             val item = arr.optJSONObject(i) ?: continue
-            val url = item.optString("url").ifBlank { item.optString("file") }.trim()
+            var url = item.optString("url").ifBlank { item.optString("file") }.trim()
             if (!url.startsWith("http", ignoreCase = true)) continue
             val rawType = item.optString("type").trim().lowercase()
             val isEmbed = item.optBoolean("isEmbed", false) || rawType == "embed"
@@ -245,11 +245,17 @@ internal object AutoEmbedClient {
                 if (embedFallback == null) embedFallback = url
                 continue
             }
-            if (!seenUrls.add(url)) continue
             val rawQual = item.optString("quality").ifBlank { item.optString("name") }.trim()
-            val (parsedLang, parsedQual) = parseNxshaQualityLabel(rawQual, entry.language)
+            if (isHtmlLandingUrl(url, rawQual)) {
+                url = resolveLandingMediaUrl(url, referer) ?: continue
+            }
+            if (!seenUrls.add(url)) continue
+            val (parsedLang, baseQual) = parseNxshaQualityLabel(rawQual, entry.language)
+            val parsedQual = if ((rawType == "mkv" || url.substringBefore('?').endsWith(".mkv", true)) && !baseQual.contains("MKV", true)) {
+                "$baseQual · MKV"
+            } else baseQual
             val format = when {
-                rawType == "mp4" || (url.contains(".mp4", true) && !url.contains(".m3u8", true) && rawType != "hls" && rawType != "m3u8") -> VodFormat.MP4
+                rawType == "mp4" || rawType == "mkv" || ((url.contains(".mp4", true) || url.contains(".mkv", true)) && !url.contains(".m3u8", true) && rawType != "hls" && rawType != "m3u8") -> VodFormat.MP4
                 rawType == "dash" || url.contains(".mpd", true) -> VodFormat.DASH
                 else -> VodFormat.HLS
             }
@@ -290,11 +296,42 @@ internal object AutoEmbedClient {
 
         val sorted = direct.sortedWith(
             compareByDescending<FrostSource> { langScore(it.language, preferHindi) }
+                .thenBy { if (it.url.contains("hubcloud", true) || it.url.contains("hubdrive", true)) 1 else 0 }
                 .thenBy { if (it.hevc == true && !it.quality.contains("1080")) 1 else 0 }
                 .thenByDescending { playableResRank(it.quality) }
         )
         return NxshaResolveResult(sorted, subs, embedFallback)
     }
+
+    private fun isHtmlLandingUrl(url: String, label: String): Boolean {
+        val u = url.lowercase()
+        val l = label.lowercase()
+        if (u.contains(".mp4") || u.contains(".mkv") || u.contains(".m3u8") || u.contains("pixeldrain.dev/api/file")) return false
+        return u.contains("hubcloud.") || u.contains("hubdrive.") || u.contains("vcloud.") ||
+            u.contains("gamerxyt.") || u.contains("gdflix.") || u.contains("filepress.") ||
+            ((l.startsWith("hubcloud") || l.startsWith("hubdrive")) && !u.contains("workers.dev") && !u.contains("fsl"))
+    }
+
+    private fun resolveLandingMediaUrl(landingUrl: String, referer: String): String? = runCatching {
+        val html = http.newCall(
+            Request.Builder()
+                .url(landingUrl)
+                .header("User-Agent", UA)
+                .header("Referer", referer)
+                .build()
+        ).execute().use { resp ->
+            val ct = resp.header("Content-Type").orEmpty().lowercase()
+            if (ct.contains("video/") || ct.contains("octet-stream") || ct.contains("mpegurl")) {
+                return@use resp.request.url.toString()
+            }
+            if (!resp.isSuccessful) return@use null
+            resp.body?.string().orEmpty()
+        } ?: return@runCatching null
+        if (html.startsWith("http") && !html.contains("<html", true)) return@runCatching html
+        val rx = Regex("""https?://[^\s"'<>\\]+?\.(?:mp4|mkv|m3u8)(?:\?[^\s"'<>\\]*)?|https?://[^\s"'<>\\]*(?:fsl|pixeldrain\.dev/api/file|r2\.dev|pub-[a-z0-9]+|workers\.dev)[^\s"'<>\\]*""", RegexOption.IGNORE_CASE)
+        rx.findAll(html).map { it.value.replace("\\/", "/") }
+            .firstOrNull { cand -> !isHtmlLandingUrl(cand, "") && !cand.endsWith(".js", true) && !cand.endsWith(".css", true) }
+    }.getOrNull()
 
     private fun parseNxshaQualityLabel(raw: String, defaultLang: String): Pair<String, String> {
         if (raw.isBlank()) return defaultLang to "Auto"
@@ -425,9 +462,9 @@ internal object AutoEmbedClient {
 
     private val http = OkHttpClient.Builder()
         .dns(CatalogDns(fallbackDns = GoogleDohDns()))
-        .connectTimeout(6, TimeUnit.SECONDS)
-        .readTimeout(12, TimeUnit.SECONDS)
-        .callTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .callTimeout(25, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 

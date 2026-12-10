@@ -270,11 +270,11 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Luma TV Floating Left Glass Sidebar (populated & shown on TV in MainActivity) -->
-    <LinearLayout android:id="@+id/lumaSideNav" android:layout_width="68dp" android:layout_height="match_parent"
-        android:layout_gravity="start|top|bottom" android:layout_marginStart="12dp" android:layout_marginTop="12dp" android:layout_marginBottom="12dp"
-        android:orientation="vertical" android:paddingTop="14dp" android:paddingBottom="14dp"
-        android:paddingStart="8dp" android:paddingEnd="8dp" android:visibility="gone" android:elevation="12dp"/>
+    <!-- Luma TV Floating Spatial Glass Pill Sidebar (populated & shown on TV in MainActivity) -->
+    <LinearLayout android:id="@+id/lumaSideNav" android:layout_width="60dp" android:layout_height="wrap_content"
+        android:layout_gravity="start|center_vertical" android:layout_marginStart="16dp" android:layout_marginTop="14dp" android:layout_marginBottom="14dp"
+        android:orientation="vertical" android:gravity="center_horizontal" android:paddingTop="10dp" android:paddingBottom="10dp"
+        android:paddingStart="6dp" android:paddingEnd="6dp" android:visibility="gone" android:elevation="12dp"/>
 
     <!-- Luma Cinematic Entrance Overlay (auto-fades after 1.7s or on tap/OK) -->
     <FrameLayout android:id="@+id/lumaIntroLayer" android:layout_width="match_parent" android:layout_height="match_parent"
