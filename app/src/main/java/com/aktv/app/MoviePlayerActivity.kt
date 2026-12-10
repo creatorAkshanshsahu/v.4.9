@@ -539,8 +539,9 @@ class MoviePlayerActivity : Activity() {
             listOfNotNull(
                 f?.height?.takeIf { it > 0 }?.let { "${it}P" },
                 f?.frameRate?.takeIf { it > 0f }?.let { "${kotlin.math.round(it).toInt()} FPS" },
-                f?.sampleMimeType?.let { if (it == androidx.media3.common.MimeTypes.VIDEO_H264) "H.264"
-                    else if (it == androidx.media3.common.MimeTypes.VIDEO_H265) "HEVC" else it.substringAfter('/').uppercase(java.util.Locale.ROOT) },
+                NativePlaybackPolicy.videoCodecLabel(f),
+                if (NativePlaybackPolicy.isDolbyVisionEnabled(this) && f?.sampleMimeType == androidx.media3.common.MimeTypes.VIDEO_DOLBY_VISION) "VISION" else null,
+                if (spatialAudio.enabled) "ATMOS" else null,
                 p.videoDecoderCounters?.droppedBufferCount?.takeIf { it > 0 }?.let { "DROP $it" }
             ).joinToString("  ·  ").ifBlank { "LINKING…" }
         } ?: "LINKING…"
@@ -727,21 +728,31 @@ class MoviePlayerActivity : Activity() {
         message("${source.label}\nStarting native playback${if (software) " · compatible decoder" else ""}…", true)
         attemptAt = SystemClock.elapsedRealtime(); bufferingAt = 0
         try {
-            val isUltraHd = source.quality.contains("2160") || source.quality.contains("4k", true) || source.quality.contains("2024", true)
+            val dvOn = NativePlaybackPolicy.isDolbyVisionEnabled(this)
+            NativePlaybackPolicy.applyWindowHdrMode(this, dvOn)
+            val isUltraHd = source.quality.contains("2160") || source.quality.contains("4k", true) ||
+                source.quality.contains("2024", true) || source.quality.contains("vision", true) ||
+                source.quality.contains("hdr", true) || Regex("""\bDV\b""").containsMatchIn(source.quality)
             val capH = if (isUltraHd) 2160 else if (television) 720 else 1080
             val profile = NativePlaybackPolicy.profile(television, lowMemory, software, capH)
             val preferHindi = getSharedPreferences("aktv", MODE_PRIVATE).getString("preferred_audio_lang", "hi") != "en" ||
                 source.language.contains("Hindi", true)
             val selector = FrostMedia.tracks(this, profile, preferHindi).apply {
-                if (isUltraHd) {
-                    setParameters(
-                        buildUponParameters()
-                            .clearVideoSizeConstraints()
-                            .setMaxVideoBitrate(Int.MAX_VALUE)
-                            .setExceedVideoConstraintsIfNecessary(true)
-                            .setExceedRendererCapabilitiesIfNecessary(true)
+                val b = buildUponParameters()
+                if (dvOn && NativePlaybackPolicy.supportsDolbyVision()) {
+                    b.setPreferredVideoMimeTypes(
+                        androidx.media3.common.MimeTypes.VIDEO_DOLBY_VISION,
+                        androidx.media3.common.MimeTypes.VIDEO_H265,
+                        androidx.media3.common.MimeTypes.VIDEO_H264
                     )
                 }
+                if (isUltraHd) {
+                    b.clearVideoSizeConstraints()
+                        .setMaxVideoBitrate(Int.MAX_VALUE)
+                        .setExceedVideoConstraintsIfNecessary(true)
+                        .setExceedRendererCapabilitiesIfNecessary(true)
+                }
+                setParameters(b)
             }
             val owner = ExoPlayer.Builder(this, NativePlaybackPolicy.renderers(this, profile))
                 .setTrackSelector(selector).setLoadControl(FrostMedia.buffers(profile))
@@ -1529,8 +1540,44 @@ class MoviePlayerActivity : Activity() {
                 text = if (cropBlackBars) "Aspect: Fill" else "Aspect: Fit"
             }
         }
+        val visionBtn = TextView(this).apply {
+            val dvSupported = NativePlaybackPolicy.supportsDolbyVision()
+            var dvEnabled = NativePlaybackPolicy.isDolbyVisionEnabled(this@MoviePlayerActivity)
+            fun syncLabel() {
+                text = if (dvEnabled) "Vision: On" else "Vision: Off"
+                setTextColor(if (dvEnabled) 0xFF22D3EE.toInt() else Color.WHITE)
+            }
+            syncLabel()
+            textSize = 12f; isFocusable = true; isClickable = true; setPadding(px(10), px(8), px(10), px(8))
+            background = settingsPanelCard(0xFF223047.toInt(), 0xFF101826.toInt(), 10f)
+            setOnClickListener {
+                dvEnabled = !dvEnabled
+                NativePlaybackPolicy.setDolbyVisionEnabled(this@MoviePlayerActivity, dvEnabled)
+                NativePlaybackPolicy.applyWindowHdrMode(this@MoviePlayerActivity, dvEnabled)
+                syncLabel()
+                player?.let { p ->
+                    val b = p.trackSelectionParameters.buildUpon()
+                    if (dvEnabled && dvSupported) {
+                        b.setPreferredVideoMimeTypes(
+                            androidx.media3.common.MimeTypes.VIDEO_DOLBY_VISION,
+                            androidx.media3.common.MimeTypes.VIDEO_H265,
+                            androidx.media3.common.MimeTypes.VIDEO_H264
+                        )
+                    } else {
+                        b.setPreferredVideoMimeTypes(androidx.media3.common.MimeTypes.VIDEO_H265, androidx.media3.common.MimeTypes.VIDEO_H264)
+                    }
+                    p.trackSelectionParameters = b.build()
+                }
+                updateWatchTime()
+                val msg = if (dvEnabled) {
+                    if (dvSupported) "Dolby Vision HDR enabled" else "HDR color mode enabled (device lacks DV decoder)"
+                } else "Dolby Vision disabled"
+                Toast.makeText(this@MoviePlayerActivity, msg, Toast.LENGTH_SHORT).show()
+            }
+        }
         footer.addView(speedBtn, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = px(6) })
         footer.addView(atmosBtn, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = px(6) })
+        footer.addView(visionBtn, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = px(6) })
         footer.addView(aspectBtn, LinearLayout.LayoutParams(0, -2, 1f))
 
         container.addView(ScrollView(this).apply { addView(listBox) }, LinearLayout.LayoutParams(-1, minOf(px(360), (resources.displayMetrics.heightPixels * 0.55f).toInt())))

@@ -294,9 +294,14 @@ internal object AutoEmbedClient {
             )
         }
 
+        val dvSupported = NativePlaybackPolicy.supportsDolbyVision()
         val sorted = direct.sortedWith(
             compareByDescending<FrostSource> { langScore(it.language, preferHindi) }
                 .thenBy { if (it.url.contains("hubcloud", true) || it.url.contains("hubdrive", true)) 1 else 0 }
+                .thenBy {
+                    val isDvOnly = Regex("""\bDV\b|dolby\s*vision|dovi""", RegexOption.IGNORE_CASE).containsMatchIn(it.quality)
+                    if (isDvOnly && !dvSupported) 1 else 0
+                }
                 .thenBy { if (it.hevc == true && !it.quality.contains("1080")) 1 else 0 }
                 .thenByDescending { playableResRank(it.quality) }
         )

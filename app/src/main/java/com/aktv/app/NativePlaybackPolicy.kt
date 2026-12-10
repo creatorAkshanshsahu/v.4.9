@@ -1,9 +1,13 @@
 package com.aktv.app
 
+import android.app.Activity
 import android.app.UiModeManager
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -97,13 +101,64 @@ internal object NativePlaybackPolicy {
         else -> mime.substringAfter('/', "").uppercase(Locale.ROOT)
     }
 
-    fun tracks(context: Context, profile: Profile, hindi: Boolean): DefaultTrackSelector =
+    fun supportsDolbyVision(): Boolean = runCatching {
+        MediaCodecSelector.DEFAULT.getDecoderInfos(MimeTypes.VIDEO_DOLBY_VISION, false, false).isNotEmpty()
+    }.getOrDefault(false)
+
+    fun isDolbyVisionEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences("aktv", Context.MODE_PRIVATE)
+        return if (prefs.contains("dolby_vision_enabled")) prefs.getBoolean("dolby_vision_enabled", true)
+        else supportsDolbyVision()
+    }
+
+    fun setDolbyVisionEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences("aktv", Context.MODE_PRIVATE)
+            .edit().putBoolean("dolby_vision_enabled", enabled).apply()
+    }
+
+    fun applyWindowHdrMode(activity: Activity, enabled: Boolean) {
+        runCatching {
+            activity.window.colorMode = if (enabled) ActivityInfo.COLOR_MODE_HDR else ActivityInfo.COLOR_MODE_DEFAULT
+        }
+    }
+
+    fun videoCodecLabel(format: Format?): String? {
+        val mime = format?.sampleMimeType ?: return null
+        val transfer = format.colorInfo?.colorTransfer ?: Format.NO_VALUE
+        val base = when (mime) {
+            MimeTypes.VIDEO_DOLBY_VISION -> "Dolby Vision"
+            MimeTypes.VIDEO_H264 -> "H.264"
+            MimeTypes.VIDEO_H265 -> "HEVC"
+            MimeTypes.VIDEO_AV1 -> "AV1"
+            MimeTypes.VIDEO_VP9 -> "VP9"
+            MimeTypes.VIDEO_MPEG2 -> "MPEG-2"
+            else -> mime.substringAfter('/').uppercase(Locale.ROOT)
+        }
+        return when {
+            mime == MimeTypes.VIDEO_DOLBY_VISION -> base
+            transfer == C.COLOR_TRANSFER_ST2084 -> "$base · HDR10"
+            transfer == C.COLOR_TRANSFER_HLG -> "$base · HLG"
+            else -> base
+        }
+    }
+
+    fun tracks(
+        context: Context,
+        profile: Profile,
+        hindi: Boolean,
+        preferDolbyVision: Boolean = isDolbyVisionEnabled(context) && supportsDolbyVision()
+    ): DefaultTrackSelector =
         DefaultTrackSelector(context, AdaptiveTrackSelection.Factory(15_000, 20_000, 20_000, 0.75f)).apply {
+            val videoMimes = when {
+                preferDolbyVision -> arrayOf(MimeTypes.VIDEO_DOLBY_VISION, MimeTypes.VIDEO_H265, MimeTypes.VIDEO_H264)
+                profile.preferAvc -> arrayOf(MimeTypes.VIDEO_H264)
+                else -> emptyArray()
+            }
             setParameters(buildUponParameters()
                 .setMaxVideoSize((profile.height * 16 + 8) / 9, profile.height)
                 .setMaxVideoBitrate(profile.maxBitrate).setMaxVideoFrameRate(profile.maxFrameRate)
                 .setForceLowestBitrate(profile.softwareFirst)
-                .setPreferredVideoMimeTypes(*if (profile.preferAvc) arrayOf(MimeTypes.VIDEO_H264) else emptyArray())
+                .setPreferredVideoMimeTypes(*videoMimes)
                 .setPreferredAudioMimeTypes(*if (profile.preferAvc) arrayOf(MimeTypes.AUDIO_AAC) else emptyArray())
                 .setPreferredAudioLanguages(*if (hindi) arrayOf("hi", "hin", "hi-IN", "Hindi") else emptyArray())
                 .setViewportSizeToPhysicalDisplaySize(context, true)

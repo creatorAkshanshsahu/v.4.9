@@ -5027,6 +5027,7 @@ class MainActivity : AppCompatActivity() {
         p.setMediaSource(ms); p.playWhenReady = true; p.addListener(listenerFor(p, trace))
         pv.player = p; player = p
         spatialAudio.attach(p)
+        NativePlaybackPolicy.applyWindowHdrMode(this, NativePlaybackPolicy.isDolbyVisionEnabled(this))
         applyChannelAspect()
         prepareOnSurface(p)
         showInfo()
@@ -5235,11 +5236,9 @@ class MainActivity : AppCompatActivity() {
         val parts = ArrayList<String>()
         if (f != null && f.height > 0) parts += "${f.height}P"
         if (f != null && f.frameRate > 0f) parts += "${kotlin.math.round(f.frameRate).toInt()} FPS"
-        f?.sampleMimeType?.let { mime ->
-            parts += when (mime) { MimeTypes.VIDEO_H264 -> "H.264"; MimeTypes.VIDEO_H265 -> "HEVC"; MimeTypes.VIDEO_MPEG2 -> "MPEG-2"
-                else -> mime.substringAfter('/').uppercase(java.util.Locale.ROOT) }
-        }
+        NativePlaybackPolicy.videoCodecLabel(f)?.let { parts += it }
         parts += "SRV ${serverIdx + 1}"
+        if (NativePlaybackPolicy.isDolbyVisionEnabled(this) && f?.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) parts += "DOLBY VISION"
         if (spatialAudio.enabled) parts += "ATMOS ON"
         val dropped = p.videoDecoderCounters?.droppedBufferCount ?: 0
         if (dropped > 0) parts += "DROP $dropped"
@@ -5962,7 +5961,13 @@ class MainActivity : AppCompatActivity() {
         val controller = picture ?: return
         val ch = shown.getOrNull(current) ?: return
         val offered = controller.choices().take(24)
-        val labels = listOf("Auto — adaptive quality", "Stable — hold quality, step down only when needed") + offered.map { it.label }
+        val dvEnabled = NativePlaybackPolicy.isDolbyVisionEnabled(this)
+        val dvSupported = NativePlaybackPolicy.supportsDolbyVision()
+        val labels = listOf(
+            "Auto — adaptive quality",
+            "Stable — hold quality, step down only when needed",
+            "${if (dvEnabled) "✓  " else ""}Dolby Vision HDR: ${if (dvEnabled) "ON" else "OFF"}"
+        ) + offered.map { it.label }
         sourceMenu?.dismiss()
         val dialog = AlertDialog.Builder(this).setTitle("Picture quality · ${controller.modeLabel()}")
             .setItems(labels.toTypedArray()) { _, index ->
@@ -5972,9 +5977,27 @@ class MainActivity : AppCompatActivity() {
                     val cap = if (television || lowEnd) 720 else 1080
                     trackSel?.let { selector -> selector.setParameters(selector.buildUponParameters().setMaxVideoSize(cap * 16 / 9, cap)) }
                     controller.automatic(cap)
+                } else if (index == 2) {
+                    val nextDv = !dvEnabled
+                    NativePlaybackPolicy.setDolbyVisionEnabled(this, nextDv)
+                    NativePlaybackPolicy.applyWindowHdrMode(this, nextDv)
+                    trackSel?.let { selector ->
+                        val b = selector.buildUponParameters()
+                        if (nextDv && dvSupported) {
+                            b.setPreferredVideoMimeTypes(MimeTypes.VIDEO_DOLBY_VISION, MimeTypes.VIDEO_H265, MimeTypes.VIDEO_H264)
+                        } else {
+                            b.setPreferredVideoMimeTypes(MimeTypes.VIDEO_H265, MimeTypes.VIDEO_H264)
+                        }
+                        selector.setParameters(b)
+                    }
+                    if (::infoCard.isInitialized && infoCard.alpha > 0.1f) showInfo()
+                    val msg = if (nextDv) {
+                        if (dvSupported) "Dolby Vision HDR enabled" else "HDR color mode enabled (device lacks DV decoder)"
+                    } else "Dolby Vision HDR disabled"
+                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
                 } else {
                     prefs.edit().putBoolean("stable_picture_${ch.key}", true).apply()
-                    if (index == 1) controller.stable() else offered.getOrNull(index - 2)?.let(controller::select)
+                    if (index == 1) controller.stable() else offered.getOrNull(index - 3)?.let(controller::select)
                 }
             }.setNegativeButton("Close", null)
             .setNeutralButton("Screen: ${channelAspectLabel()}") { _, _ ->
@@ -6309,6 +6332,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun releasePlayer() {
+        NativePlaybackPolicy.applyWindowHdrMode(this, false)
         spatialAudio.detach()
         surfaceWait?.let { (holder, callback) -> holder.removeCallback(callback) }; surfaceWait = null
         playbackHealth = null; activeAttempt = null
