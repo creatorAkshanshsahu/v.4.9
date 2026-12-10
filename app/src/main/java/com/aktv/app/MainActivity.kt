@@ -1236,23 +1236,47 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.lumaHeroTopOverlay)?.visibility = View.GONE
         findViewById<View>(R.id.sectionHeader)?.visibility = View.GONE
         sideNav.visibility = View.VISIBLE
-        sideNav.background = GlassKit.panel(dp, 24f, density = 0.24f)
+        sideNav.background = GlassKit.panel(dp, 28f, density = 0.14f)
 
-        // Full-bleed edge-to-edge hero on TV (78% of viewport height so hero fills edge-to-edge with zero top bar)
+        // Spatial liquid-glass rounded hero card with balanced edges (matches visionOS-style floating glass frame)
         findViewById<View>(R.id.heroArea)?.let { ha ->
             ha.layoutParams = ha.layoutParams.apply {
-                height = (resources.displayMetrics.heightPixels * 0.78f).toInt().coerceAtLeast((360f * dp).toInt())
+                height = (resources.displayMetrics.heightPixels * 0.68f).toInt().coerceAtLeast((330f * dp).toInt())
+            }
+            (ha.layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
+                marginStart = (96f * dp).toInt()
+                marginEnd = (20f * dp).toInt()
+                topMargin = (14f * dp).toInt()
             }
         }
-        val leftPad = (96f * dp).toInt()
-        heroText.setPadding(leftPad, heroText.paddingTop, (28f * dp).toInt(), (24f * dp).toInt())
+        findViewById<View>(R.id.heroMedia)?.apply {
+            clipToOutline = true
+            setBackgroundResource(R.drawable.luma_spatial_hero_bg)
+            foreground = androidx.core.content.ContextCompat.getDrawable(this@MainActivity, R.drawable.luma_spatial_hero_ring)
+        }
+        heroText.setPadding((28f * dp).toInt(), heroText.paddingTop, (28f * dp).toInt(), (24f * dp).toInt())
+        findViewById<TextView>(R.id.heroBadge)?.apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 100f * dp
+                setColor(0x2BFFFFFF)
+                setStroke((1f * dp).toInt().coerceAtLeast(1), 0x4DFFFFFF)
+            }
+            setPadding((12f * dp).toInt(), (4f * dp).toInt(), (12f * dp).toInt(), (4f * dp).toInt())
+            setTextColor(0xFFF8FAFC.toInt())
+        }
         findViewById<View>(R.id.flixChipScroll)?.apply {
-            (layoutParams as? ViewGroup.MarginLayoutParams)?.marginStart = (88f * dp).toInt()
-            setPadding((8f * dp).toInt(), (3f * dp).toInt(), (24f * dp).toInt(), (3f * dp).toInt())
+            (layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
+                marginStart = (96f * dp).toInt()
+                marginEnd = (20f * dp).toInt()
+            }
+            setPadding((2f * dp).toInt(), (4f * dp).toInt(), (16f * dp).toInt(), (4f * dp).toInt())
         }
         rowsView.apply {
-            (layoutParams as? ViewGroup.MarginLayoutParams)?.marginStart = (88f * dp).toInt()
-            setPadding((8f * dp).toInt(), rowsView.paddingTop, (18f * dp).toInt(), rowsView.paddingBottom)
+            (layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
+                marginStart = (96f * dp).toInt()
+                marginEnd = (20f * dp).toInt()
+            }
+            setPadding((2f * dp).toInt(), rowsView.paddingTop, (8f * dp).toInt(), rowsView.paddingBottom)
         }
 
         findViewById<TextView>(R.id.heroMyListBtn)?.apply {
@@ -1431,13 +1455,16 @@ class MainActivity : AppCompatActivity() {
             val focused = entry.row.isFocused
             entry.indicator.visibility = if (active || focused) View.VISIBLE else View.INVISIBLE
             entry.row.background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = 12f * dp
+                cornerRadius = 16f * dp
                 setColor(when {
-                    focused -> 0x38FFFFFF
-                    active -> 0x1FFFFFFF
+                    focused -> 0x42FFFFFF
+                    active -> 0x26FFFFFF
                     else -> Color.TRANSPARENT
                 })
-                if (focused) setStroke((1f * dp).toInt().coerceAtLeast(1), 0x80FFFFFF.toInt())
+                when {
+                    focused -> setStroke((1.5f * dp).toInt().coerceAtLeast(1), 0xCCFFFFFF.toInt())
+                    active -> setStroke((1f * dp).toInt().coerceAtLeast(1), 0x52FFFFFF)
+                }
             }
             entry.label.setTextColor(if (active || focused) Color.WHITE else 0xFF94A3B8.toInt())
         }
