@@ -4,9 +4,16 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URLEncoder
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import javax.crypto.Cipher
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * Native AutoEmbed resolver supporting:
@@ -23,8 +30,15 @@ internal object AutoEmbedClient {
     const val ANIME_SITE = "https://anime.autoembed.cc"
     const val DRAMA_SITE = "https://drama.autoembed.cc"
     private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    private const val NXSHA_AES_SECRET = "38c8cd65d781936f4b9fe1fd985234fd7335699855051abf76ea3493bcfc0120"
 
     private val SERVERS = listOf(2, 1, 3, 4)
+
+    data class NxshaResolveResult(
+        val sources: List<FrostSource>,
+        val subtitles: List<FrostSubtitle>,
+        val embedUrl: String? = null
+    )
 
     data class AutoServerEntry(
         val id: String,
@@ -63,45 +77,334 @@ internal object AutoEmbedClient {
         }
     }
 
-    fun fetchNxshaServers(isSeries: Boolean): List<AutoServerEntry> {
-        val type = if (isSeries) "tv" else "movie"
-        val url = "$PLAYER_SITE/api/ItsNitroX/servers?type=$type"
-        return try {
+    fun fetchNxshaServers(isSeries: Boolean): List<AutoServerEntry> =
+        fetchNxshaServers(if (isSeries) FrostTitle(1399, "tv", 1, 1) else FrostTitle(550, "movie"))
+
+    fun fetchNxshaServers(title: FrostTitle): List<AutoServerEntry> {
+        val type = if (title.isSeries) "tv" else "movie"
+        val payload = JSONObject().apply {
+            put("tmdbId", title.id)
+            put("imdb_id", JSONObject.NULL)
+            put("type", type)
+            if (title.isSeries) {
+                put("season", title.season.coerceAtLeast(1))
+                put("episode", title.episode.coerceAtLeast(1))
+            }
+        }
+        val q = URLEncoder.encode(encryptNxshaPayload(payload), "UTF-8")
+        val referer = if (title.isSeries) {
+            "$PLAYER_SITE/embed/tv/${title.id}/${title.season.coerceAtLeast(1)}/${title.episode.coerceAtLeast(1)}"
+        } else {
+            "$PLAYER_SITE/embed/movie/${title.id}"
+        }
+        val candidates = listOf(
+            "$PLAYER_SITE/api/servers?q=$q",
+            "$PLAYER_SITE/api/ItsNitroX/servers?type=$type"
+        )
+        for (url in candidates) {
+            val parsed = runCatching {
+                http.newCall(
+                    Request.Builder()
+                        .url(url)
+                        .header("User-Agent", UA)
+                        .header("Referer", referer)
+                        .header("Origin", PLAYER_SITE)
+                        .build()
+                ).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use emptyList()
+                    val body = resp.body?.string().orEmpty()
+                    val root = JSONObject(body)
+                    val decoded = root.optString("_hash").takeIf { it.isNotBlank() }?.let(::decryptNxshaHash) ?: root
+                    val arr = decoded.optJSONArray("servers") ?: return@use emptyList()
+                    val out = ArrayList<AutoServerEntry>()
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        if (o.optBoolean("isDisable", false) || o.optBoolean("isDisabled", false)) continue
+                        val name = o.optString("name", "").trim()
+                        if (name.isBlank()) continue
+                        val scraper = o.optString("scraper", name.lowercase()).trim()
+                        if (scraper == "showbox-online") continue
+                        val quality = o.optString("quality", "Auto").ifBlank { "Auto" }
+                        val country = o.optString("country", "").lowercase()
+                        val status = o.optString("status", "online").ifBlank { "online" }
+                        val lang = when {
+                            name.contains("hindi", true) -> "Hindi"
+                            name.contains("multi", true) -> "Multi-Lang"
+                            country == "in" -> "Hindi / IN"
+                            name.contains("anime", true) -> "Anime"
+                            else -> "Original"
+                        }
+                        out += AutoServerEntry("nx_$scraper", name, scraper, lang, quality, status)
+                    }
+                    out
+                }
+            }.getOrDefault(emptyList())
+            if (parsed.isNotEmpty()) return parsed
+        }
+        return DEFAULT_NXSHA_SERVERS
+    }
+
+    fun fetchNxshaSubtitles(title: FrostTitle): List<FrostSubtitle> {
+        val type = if (title.isSeries) "tv" else "movie"
+        val payload = JSONObject().apply {
+            put("tmdbId", title.id)
+            put("type", type)
+            if (title.isSeries) {
+                put("season", title.season.coerceAtLeast(1))
+                put("episode", title.episode.coerceAtLeast(1))
+            }
+        }
+        val q = URLEncoder.encode(encryptNxshaPayload(payload), "UTF-8")
+        return runCatching {
             http.newCall(
                 Request.Builder()
-                    .url(url)
+                    .url("$PLAYER_SITE/api/subtitles?q=$q")
                     .header("User-Agent", UA)
-                    .header("Referer", "$PLAYER_SITE/embed")
+                    .header("Referer", "$PLAYER_SITE/embed/$type/${title.id}")
+                    .header("Origin", PLAYER_SITE)
                     .build()
             ).execute().use { resp ->
-                if (!resp.isSuccessful) return DEFAULT_NXSHA_SERVERS
-                val body = resp.body?.string().orEmpty()
-                val arr = JSONObject(body).optJSONArray("servers") ?: return DEFAULT_NXSHA_SERVERS
-                val out = ArrayList<AutoServerEntry>()
-                for (i in 0 until arr.length()) {
-                    val o = arr.optJSONObject(i) ?: continue
-                    if (o.optBoolean("isDisable", false)) continue
-                    val name = o.optString("name", "").trim()
-                    if (name.isBlank()) continue
-                    val scraper = o.optString("scraper", name.lowercase())
-                    val quality = o.optString("quality", "Auto").ifBlank { "Auto" }
-                    val country = o.optString("country", "").lowercase()
-                    val status = o.optString("status", "online").ifBlank { "online" }
-                    val lang = when {
-                        name.contains("hindi", true) -> "Hindi"
-                        name.contains("multi", true) -> "Multi-Lang"
-                        country == "in" -> "Hindi / IN"
-                        name.contains("anime", true) -> "Anime"
-                        else -> "Original"
+                if (!resp.isSuccessful) return@use emptyList()
+                val root = JSONObject(resp.body?.string().orEmpty())
+                val decoded = root.optString("_hash").takeIf { it.isNotBlank() }?.let(::decryptNxshaHash) ?: root
+                val arr = decoded.optJSONArray("subtitles") ?: return@use emptyList()
+                val out = ArrayList<FrostSubtitle>()
+                for (i in 0 until minOf(arr.length(), 25)) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    val uri = item.optString("uri").ifBlank { item.optString("url") }.trim()
+                    if (!uri.startsWith("http", ignoreCase = true)) continue
+                    val lang = item.optString("language").trim().ifBlank { null }
+                    val label = item.optString("title").ifBlank { item.optString("label") }.ifBlank { lang ?: "Subtitles" }
+                    val rawType = item.optString("type").lowercase()
+                    val mime = if (rawType.contains("vtt") || uri.contains(".vtt", true)) {
+                        androidx.media3.common.MimeTypes.TEXT_VTT
+                    } else {
+                        androidx.media3.common.MimeTypes.APPLICATION_SUBRIP
                     }
-                    out += AutoServerEntry("nx_$scraper", name, scraper, lang, quality, status)
+                    out += FrostSubtitle(uri, label, lang, mime, lang.equals("en", true) && out.none { it.default })
                 }
-                if (out.isEmpty()) DEFAULT_NXSHA_SERVERS else out
+                out.distinctBy { it.url }
             }
-        } catch (_: Throwable) {
-            DEFAULT_NXSHA_SERVERS
+        }.getOrDefault(emptyList())
+    }
+
+    fun resolveNxshaServer(
+        title: FrostTitle,
+        entry: AutoServerEntry,
+        preferHindi: Boolean = true,
+        sharedSubtitles: List<FrostSubtitle>? = null
+    ): NxshaResolveResult {
+        val type = if (title.isSeries) "tv" else "movie"
+        val payload = JSONObject().apply {
+            put("ex_lang", true)
+            put("provider", entry.scraper)
+            put("tmdbId", title.id)
+            put("imdb_id", JSONObject.NULL)
+            put("type", type)
+            if (title.isSeries) {
+                put("season", title.season.coerceAtLeast(1))
+                put("episode", title.episode.coerceAtLeast(1))
+            }
+        }
+        val q = URLEncoder.encode(encryptNxshaPayload(payload), "UTF-8")
+        val referer = if (title.isSeries) {
+            "$PLAYER_SITE/embed/tv/${title.id}/${title.season.coerceAtLeast(1)}/${title.episode.coerceAtLeast(1)}"
+        } else {
+            "$PLAYER_SITE/embed/movie/${title.id}"
+        }
+        val subs = sharedSubtitles ?: fetchNxshaSubtitles(title)
+        val json = runCatching {
+            http.newCall(
+                Request.Builder()
+                    .url("$PLAYER_SITE/api/sources?q=$q")
+                    .header("User-Agent", UA)
+                    .header("Referer", referer)
+                    .header("Origin", PLAYER_SITE)
+                    .build()
+            ).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) return@use null
+                val root = JSONObject(body)
+                root.optString("_hash").takeIf { it.isNotBlank() }?.let(::decryptNxshaHash) ?: root
+            }
+        }.getOrNull() ?: return NxshaResolveResult(emptyList(), subs, null)
+
+        val arr = json.optJSONArray("sources") ?: return NxshaResolveResult(emptyList(), subs, null)
+        val direct = ArrayList<FrostSource>()
+        var embedFallback: String? = null
+        val seenUrls = HashSet<String>()
+
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val url = item.optString("url").ifBlank { item.optString("file") }.trim()
+            if (!url.startsWith("http", ignoreCase = true)) continue
+            val rawType = item.optString("type").trim().lowercase()
+            val isEmbed = item.optBoolean("isEmbed", false) || rawType == "embed"
+            if (isEmbed) {
+                if (embedFallback == null) embedFallback = url
+                continue
+            }
+            if (!seenUrls.add(url)) continue
+            val rawQual = item.optString("quality").ifBlank { item.optString("name") }.trim()
+            val (parsedLang, parsedQual) = parseNxshaQualityLabel(rawQual, entry.language)
+            val format = when {
+                rawType == "mp4" || (url.contains(".mp4", true) && !url.contains(".m3u8", true) && rawType != "hls" && rawType != "m3u8") -> VodFormat.MP4
+                rawType == "dash" || url.contains(".mpd", true) -> VodFormat.DASH
+                else -> VodFormat.HLS
+            }
+            val apiHeaders = LinkedHashMap<String, String>()
+            item.optJSONObject("headers")?.let { hObj ->
+                val keys = hObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = hObj.optString(k)
+                    if (v.isNotBlank()) apiHeaders[k] = v
+                }
+            }
+            val finalHeaders = when {
+                apiHeaders.isNotEmpty() -> apiHeaders
+                VidLinkClient.isMovieBoxCdn(url) -> emptyMap()
+                else -> mapOf(
+                    "User-Agent" to UA,
+                    "Referer" to "$PLAYER_SITE/",
+                    "Origin" to PLAYER_SITE
+                )
+            }
+            val isHevc = url.contains("/h265", true) || url.contains("h265", true) ||
+                url.contains("hevc", true) || rawQual.contains("hevc", true) || rawQual.contains("2160", true)
+            direct += FrostSource(
+                provider = FrostProvider.OG,
+                identity = "${entry.id}_${i}_${url.hashCode()}",
+                url = url,
+                format = format,
+                quality = parsedQual,
+                language = parsedLang,
+                hevc = isHevc,
+                headers = finalHeaders,
+                subtitles = subs,
+                credentialOrigin = PLAYER_SITE,
+                scraperName = entry.name
+            )
+        }
+
+        val sorted = direct.sortedWith(
+            compareByDescending<FrostSource> { langScore(it.language, preferHindi) }
+                .thenBy { if (it.hevc == true && !it.quality.contains("1080")) 1 else 0 }
+                .thenByDescending { playableResRank(it.quality) }
+        )
+        return NxshaResolveResult(sorted, subs, embedFallback)
+    }
+
+    private fun parseNxshaQualityLabel(raw: String, defaultLang: String): Pair<String, String> {
+        if (raw.isBlank()) return defaultLang to "Auto"
+        val clean = raw.trim()
+        val colonIdx = clean.indexOf(':')
+        if (colonIdx > 0 && colonIdx < clean.length - 1) {
+            val left = clean.substring(0, colonIdx).trim()
+            val right = clean.substring(colonIdx + 1).trim()
+            return left.ifBlank { defaultLang } to right.ifBlank { clean }
+        }
+        val bracketMatch = Regex("""^\[([^]]+)]\s*[-–]?\s*(.+)$""").find(clean)
+        if (bracketMatch != null) {
+            return bracketMatch.groupValues[1].trim() to bracketMatch.groupValues[2].trim()
+        }
+        val lang = when {
+            clean.contains("hindi", true) -> "Hindi"
+            clean.contains("tamil", true) -> "Tamil"
+            clean.contains("telugu", true) -> "Telugu"
+            clean.contains("english", true) -> "English"
+            clean.contains("original", true) -> "Original Audio"
+            clean.contains("french", true) -> "French"
+            clean.contains("arabic", true) -> "Arabic"
+            clean.contains("multi", true) -> "Multi-Lang"
+            else -> defaultLang
+        }
+        return lang to clean
+    }
+
+    private fun langScore(lang: String, preferHindi: Boolean): Int {
+        val l = lang.lowercase()
+        return if (preferHindi) {
+            when {
+                l.contains("hindi") -> 100
+                l.contains("multi") || l.contains("dual") -> 80
+                l.contains("original") || l.contains("english") -> 60
+                else -> 10
+            }
+        } else {
+            when {
+                l.contains("original") || l.contains("english") -> 100
+                l.contains("multi") || l.contains("dual") -> 80
+                l.contains("hindi") -> 60
+                else -> 10
+            }
         }
     }
+
+    private fun playableResRank(q: String): Int = when {
+        q.contains("1080") -> 1080
+        q.contains("720") -> 720
+        q.contains("480") -> 480
+        q.contains("2160") || q.contains("4k", true) -> 420 // Keep 4K selectable, but auto-start 1080p/720p first on TV
+        q.contains("360") -> 360
+        else -> 600
+    }
+
+    private fun evpBytesToKey(password: ByteArray, salt: ByteArray): Pair<ByteArray, ByteArray> {
+        val md = MessageDigest.getInstance("MD5")
+        val derived = ByteArray(48)
+        var offset = 0
+        var prev = ByteArray(0)
+        while (offset < 48) {
+            md.reset()
+            md.update(prev)
+            md.update(password)
+            md.update(salt)
+            prev = md.digest()
+            val copy = minOf(prev.size, 48 - offset)
+            System.arraycopy(prev, 0, derived, offset, copy)
+            offset += copy
+        }
+        return derived.copyOfRange(0, 32) to derived.copyOfRange(32, 48)
+    }
+
+    private fun encryptNxshaPayload(payload: JSONObject): String {
+        val saltChars = "0123456789abcdefghijklmnopqrstuvwxyz"
+        val rnd = SecureRandom()
+        val saltStr = buildString(10) { repeat(10) { append(saltChars[rnd.nextInt(saltChars.length)]) } }
+        val full = JSONObject(payload.toString()).apply {
+            put("_req_ts", System.currentTimeMillis())
+            put("_req_salt", saltStr)
+        }
+        val salt = ByteArray(8).also(rnd::nextBytes)
+        val (key, iv) = evpBytesToKey(NXSHA_AES_SECRET.toByteArray(Charsets.UTF_8), salt)
+        val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
+        val ct = cipher.doFinal(full.toString().toByteArray(Charsets.UTF_8))
+        val salted = "Salted__".toByteArray(Charsets.US_ASCII) + salt + ct
+        return Base64.getEncoder().encodeToString(salted)
+            .replace('+', '-').replace('/', '_').trimEnd('=')
+    }
+
+    private fun decryptNxshaHash(hash: String): JSONObject? = runCatching {
+        val b64 = buildString {
+            append(hash.replace('-', '+').replace('_', '/'))
+            while (length % 4 != 0) append('=')
+        }
+        val raw = Base64.getDecoder().decode(b64)
+        if (raw.size <= 16) return null
+        val salt = raw.copyOfRange(8, 16)
+        val ct = raw.copyOfRange(16, raw.size)
+        val (key, iv) = evpBytesToKey(NXSHA_AES_SECRET.toByteArray(Charsets.UTF_8), salt)
+        val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
+        val plain = String(cipher.doFinal(ct), Charsets.UTF_8)
+        JSONObject(plain).apply {
+            remove("_req_ts")
+            remove("_req_salt")
+        }
+    }.getOrNull()
 
     fun resolveServerEntry(title: FrostTitle, entry: AutoServerEntry): List<FrostSource> =
         fetchServer(title, 2).map { src ->
@@ -122,9 +425,9 @@ internal object AutoEmbedClient {
 
     private val http = OkHttpClient.Builder()
         .dns(CatalogDns(fallbackDns = GoogleDohDns()))
-        .connectTimeout(2500, TimeUnit.MILLISECONDS)
-        .readTimeout(2500, TimeUnit.MILLISECONDS)
-        .callTimeout(3000, TimeUnit.MILLISECONDS)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .callTimeout(15, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 
@@ -160,11 +463,18 @@ internal object AutoEmbedClient {
         val pool = Executors.newFixedThreadPool(4)
         val out = ArrayList<FrostSource>()
         val seenUrls = HashSet<String>()
+        val primaryEntries = listOf(
+            DEFAULT_NXSHA_SERVERS[0], // Mahalala - [Multi-Lang]
+            DEFAULT_NXSHA_SERVERS[3], // Nitro - [Multi-Lang]
+            DEFAULT_NXSHA_SERVERS[2], // CastVid
+            DEFAULT_NXSHA_SERVERS[4]  // AwsPly-[Multi-Lang]
+        )
         try {
-            val tasks = SERVERS.map { serverNum ->
-                Callable<List<FrostSource>> { fetchServer(title, serverNum) }
+            val subs = runCatching { fetchNxshaSubtitles(title) }.getOrDefault(emptyList())
+            val tasks = primaryEntries.map { entry ->
+                Callable<List<FrostSource>> { resolveNxshaServer(title, entry, preferHindi = true, sharedSubtitles = subs).sources }
             }
-            val futures = pool.invokeAll(tasks, 2500, TimeUnit.MILLISECONDS)
+            val futures = pool.invokeAll(tasks, 4500, TimeUnit.MILLISECONDS)
             for (future in futures) {
                 if (!future.isDone || future.isCancelled) continue
                 val list = runCatching { future.get() }.getOrNull().orEmpty()
@@ -177,11 +487,10 @@ internal object AutoEmbedClient {
         } finally {
             pool.shutdownNow()
         }
-        // Prefer Hindi / Multi-audio first, then higher quality.
         return out.sortedWith(
-            compareByDescending<FrostSource> { it.language.contains("hindi", ignoreCase = true) }
-                .thenByDescending { it.language.contains("multi", ignoreCase = true) || it.language.contains("dual", ignoreCase = true) }
-                .thenByDescending { qualityScore(it.quality) }
+            compareByDescending<FrostSource> { langScore(it.language, preferHindi = true) }
+                .thenBy { if (it.hevc == true && !it.quality.contains("1080")) 1 else 0 }
+                .thenByDescending { playableResRank(it.quality) }
         )
     }
 

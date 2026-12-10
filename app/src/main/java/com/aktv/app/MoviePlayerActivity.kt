@@ -605,7 +605,12 @@ class MoviePlayerActivity : Activity() {
     private fun hasUntriedSources(): Boolean =
         !recovery.exhausted() && sources.any { it.identity !in startedIdentities }
 
-    private fun begin(nextProvider: FrostProvider, selected: FrostSource? = null, fresh: Boolean = false) {
+    private fun begin(
+        nextProvider: FrostProvider,
+        selected: FrostSource? = null,
+        fresh: Boolean = false,
+        overrideSources: List<FrostSource>? = null
+    ) {
         captureProgress()
         recovery.reset(); sourceRecovery.reset(); softwareRetried.clear(); probed.clear(); diagnostics = PlaybackDiagnostics()
         failed = false; lastFailure = ""; compatible = false; startupAt = SystemClock.elapsedRealtime()
@@ -622,7 +627,9 @@ class MoviePlayerActivity : Activity() {
         else {
             generation++; lookup?.cancel(true); resolver.cancel()
             provider = nextProvider; recovery.visit(provider)
-            sources = listOf(selected) + sources.filter { it !== selected }
+            val baseList = overrideSources ?: sources
+            sources = (listOf(selected) + baseList.filter { it.identity != selected.identity }) +
+                ogCache.filter { c -> c.identity != selected.identity && baseList.none { it.identity == c.identity } }
             nextSource()
         }
     }
@@ -1373,6 +1380,65 @@ class MoviePlayerActivity : Activity() {
         }
 
         val listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val activeScraper = currentSource?.scraperName.orEmpty()
+        val serverVariants = (ogCache + sources)
+            .filter {
+                !downSourceIdentities.contains(it.identity) &&
+                    (activeScraper.isBlank() || it.scraperName.equals(activeScraper, true))
+            }
+            .distinctBy { "${it.language}|${it.quality}|${it.url}" }
+        if (serverVariants.size > 1) {
+            listBox.addView(TextView(this).apply {
+                text = "SOURCE (${activeScraper.ifBlank { "STREAM" }})"
+                textSize = 11f; letterSpacing = 0.08f; setTextColor(0xFF94A3B8.toInt())
+                setPadding(px(4), px(4), px(4), px(6))
+                typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_bold)
+            })
+            for (variant in serverVariants) {
+                val active = currentSource?.identity == variant.identity
+                val langPrefix = variant.language.takeIf { it.isNotBlank() && !variant.quality.contains(it, true) }?.let { "$it : " }.orEmpty()
+                val titleText = "$langPrefix${variant.quality.ifBlank { "Auto" }}"
+                val subText = "${variant.format.name}${if (variant.hevc == true) " · HEVC" else ""}"
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    isFocusable = true; isClickable = true
+                    setPadding(px(14), px(10), px(14), px(10))
+                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(6) }
+                    background = settingsPanelCard(
+                        strokeColor = if (active) 0xFFFACC15.toInt() else 0xFF223047.toInt(),
+                        fillColor = if (active) 0xFF292510.toInt() else 0xFF101826.toInt(),
+                        radiusDp = 10f
+                    )
+                    setOnClickListener {
+                        dialog?.dismiss()
+                        if (!active) {
+                            desiredPlay = true
+                            pinnedOg = variant.provider == FrostProvider.OG
+                            val siblingList = listOf(variant) + serverVariants.filter { it.identity != variant.identity }
+                            begin(variant.provider, variant, overrideSources = siblingList)
+                        }
+                    }
+                }
+                val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                col.addView(TextView(this).apply {
+                    text = titleText; textSize = 13.5f
+                    setTextColor(if (active) 0xFFFACC15.toInt() else Color.WHITE)
+                    typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
+                })
+                col.addView(TextView(this).apply {
+                    text = subText; textSize = 11f; setTextColor(0xFF94A3B8.toInt())
+                })
+                row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+                if (active) row.addView(TextView(this).apply { text = "✓"; textSize = 15f; setTextColor(0xFFFACC15.toInt()) })
+                listBox.addView(row)
+            }
+            listBox.addView(TextView(this).apply {
+                text = "VIDEO RESOLUTION"
+                textSize = 11f; letterSpacing = 0.08f; setTextColor(0xFF94A3B8.toInt())
+                setPadding(px(4), px(8), px(4), px(6))
+                typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_bold)
+            })
+        }
         for ((label, maxH) in qualityOptions) {
             val active = if (maxH == Int.MAX_VALUE) currentMaxH == Int.MAX_VALUE else currentMaxH == maxH
             val row = LinearLayout(this).apply {
@@ -1580,14 +1646,26 @@ class MoviePlayerActivity : Activity() {
                     pinnedOg = true
                     message("Connecting ${nx.name}…", true)
                     val preferHi = prefs.getString("preferred_audio_lang", "hi").orEmpty().let { it.isBlank() || it.equals("hi", true) || it.equals("hin", true) }
-                    sniffAutoEmbedIntoNative(
-                        embedUrl = AutoEmbedClient.nxshaEmbedUrlFor(title, nx.name, preferHi),
-                        serverId = nx.id,
-                        label = nx.name,
-                        lang = nx.language,
-                        quality = nx.quality,
-                        autoPlay = true
-                    )
+                    val reqTitle = title
+                    io.submit {
+                        val res = AutoEmbedClient.resolveNxshaServer(reqTitle, nx, preferHi)
+                        ui.post {
+                            if (!this@MoviePlayerActivity.foreground || isDestroyed || title != reqTitle) return@post
+                            if (res.sources.isNotEmpty()) {
+                                ogCache = (res.sources + ogCache).distinctBy { it.identity }
+                                begin(FrostProvider.OG, res.sources.first(), overrideSources = res.sources)
+                            } else {
+                                sniffAutoEmbedIntoNative(
+                                    embedUrl = res.embedUrl ?: AutoEmbedClient.nxshaEmbedUrlFor(reqTitle, nx.name, preferHi),
+                                    serverId = nx.id,
+                                    label = nx.name,
+                                    lang = nx.language,
+                                    quality = nx.quality,
+                                    autoPlay = true
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -1633,7 +1711,7 @@ class MoviePlayerActivity : Activity() {
 
         renderDirectory(vidEmbedDirectory, vidEmbedHealth)
         io.submit {
-            val nx = AutoEmbedClient.fetchNxshaServers(title.isSeries)
+            val nx = AutoEmbedClient.fetchNxshaServers(title)
             val dir = if (vidEmbedDirectory.isEmpty()) VidEmbedClient.fetchServerDirectory(title) else vidEmbedDirectory
             ui.post {
                 if (!foreground || isDestroyed) return@post
@@ -1906,7 +1984,7 @@ class MoviePlayerActivity : Activity() {
                 audioCount++
             }
         }
-        val langHintRx = Regex("(?i)(hindi|tamil|telugu|english|multi|dual)")
+        val langHintRx = Regex("(?i)(hindi|tamil|telugu|english|multi|dual|original|french|arabic|spanish|dub)")
         val langServers = (ogCache + sources + OgNative.cached(title))
             .filter { (it.language.isNotBlank() || langHintRx.containsMatchIn(it.scraperName)) && !downSourceIdentities.contains(it.identity) }
             .distinctBy { it.identity }
