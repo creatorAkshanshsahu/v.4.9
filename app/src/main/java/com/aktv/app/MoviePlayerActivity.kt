@@ -1579,8 +1579,9 @@ class MoviePlayerActivity : Activity() {
                     desiredPlay = true
                     pinnedOg = true
                     message("Connecting ${nx.name}…", true)
+                    val preferHi = prefs.getString("preferred_audio_lang", "hi").orEmpty().let { it.isBlank() || it.equals("hi", true) || it.equals("hin", true) }
                     sniffAutoEmbedIntoNative(
-                        embedUrl = AutoEmbedClient.nxshaEmbedUrlFor(title, nx.name),
+                        embedUrl = AutoEmbedClient.nxshaEmbedUrlFor(title, nx.name, preferHi),
                         serverId = nx.id,
                         label = nx.name,
                         lang = nx.language,
@@ -2082,11 +2083,16 @@ class MoviePlayerActivity : Activity() {
                         if (!txt || typeof txt !== 'string') return;
                         try {
                             var j = JSON.parse(txt);
-                            var arr = j.sources || j.streams || (j.data && j.data.sources);
+                            var direct = j && (j.url || j.file || j.src || j.stream || j.source || (j.data && j.data.url));
+                            if (typeof direct === 'string' && direct.indexOf('http') === 0) {
+                                window.AktvSniffer.onStream(direct, (j.lang || j.language || '') + '', (j.quality || '') + '');
+                                return;
+                            }
+                            var arr = j && (j.sources || j.streams || j.playlist || (j.data && j.data.sources));
                             if (Array.isArray(arr)) {
                                 for (var i = 0; i < arr.length; i++) {
                                     var it = arr[i];
-                                    var u = (it && (it.url || it.file || it.src)) || '';
+                                    var u = (it && (it.url || it.file || it.src || it.stream)) || '';
                                     if (u.indexOf('http') === 0) {
                                         window.AktvSniffer.onStream(u, (it.label || it.lang || it.language || '') + '', (it.quality || '') + '');
                                         return;
@@ -2116,20 +2122,25 @@ class MoviePlayerActivity : Activity() {
                         });
                         return origOpen.apply(this, arguments);
                     };
+                    var autoClicks = 0;
                     setInterval(function() {
                         try {
                             var v = document.querySelector('video');
                             if (v && (v.currentSrc || v.src)) {
                                 var s = v.currentSrc || v.src;
                                 if (s.indexOf('http') === 0) window.AktvSniffer.onStream(s, '', '');
+                            } else if (autoClicks < 6) {
+                                autoClicks++;
+                                var btn = document.querySelector('button[aria-label*="play" i], button[class*="play" i], .vjs-big-play-button, [data-testid*="play" i]');
+                                if (btn && typeof btn.click === 'function') btn.click();
                             }
                         } catch(e) {}
-                    }, 800);
+                    }, 900);
                 })();
             """.trimIndent()
 
             wv = android.webkit.WebView(this).apply {
-                alpha = 0f
+                alpha = 0.01f
                 settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
@@ -2181,7 +2192,7 @@ class MoviePlayerActivity : Activity() {
                         Toast.makeText(this, "$label did not return a playable stream.", Toast.LENGTH_SHORT).show()
                     }
                 }
-            }, 14_000L)
+            }, 20_000L)
         }
     }
 

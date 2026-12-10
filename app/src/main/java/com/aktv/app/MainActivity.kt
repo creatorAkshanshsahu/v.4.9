@@ -1586,6 +1586,25 @@ class MainActivity : AppCompatActivity() {
         // would nuke the section on a heuristic.
         return raw.filterNot { PortalFallback.isEventStream(it.id) }.ifEmpty { raw }
     }
+    private fun parseGioJson(json: String): List<Channel> {
+        val body = json.trim().removePrefix("\uFEFF")
+        val arr = JSONArray(if (body.startsWith('[')) body else "[$body]")
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val id = str(o, "id")
+            val name = str(o, "name").trim()
+            if (id.isEmpty() || name.isEmpty() || !id.matches(Regex("[0-9]{1,10}")) || name.contains("join telegram", true)) null
+            else Channel(id, name, str(o, "category").ifBlank { "Other" }, str(o, "logo"))
+        }
+    }
+    private fun mergeLiveCatalogs(gioList: List<Channel>, v1List: List<Channel>): List<Channel> {
+        if (gioList.isEmpty()) return v1List
+        if (v1List.isEmpty()) return gioList
+        val out = LinkedHashMap<String, Channel>(gioList.size + v1List.size)
+        for (c in gioList) out.putIfAbsent(c.id, c)
+        for (c in v1List) out.putIfAbsent(c.id, c)
+        return out.values.toList()
+    }
     private fun parseV2(json: String): List<Channel> {
         val arr = JSONObject(json).getJSONArray("channels")
         return (0 until arr.length()).mapNotNull { i ->
@@ -1689,18 +1708,41 @@ class MainActivity : AppCompatActivity() {
     /** Shows the saved lists instantly, then re-reads both update links so new / changed channels arrive on their own. */
     private fun loadChannels() {
         lastRefresh = System.currentTimeMillis()
-        readCache("v1.json")?.let { try { applyV1(parseV1(it)) } catch (_: Exception) {} }
+        val cachedGio = readCache("giotv_jstr4web.json")?.let { try { parseGioJson(it) } catch (_: Exception) { emptyList() } }.orEmpty()
+        val cachedV1 = readCache("v1.json")?.let { try { parseV1(it) } catch (_: Exception) { emptyList() } }.orEmpty()
+        if (cachedGio.isNotEmpty() || cachedV1.isNotEmpty()) {
+            try { applyV1(mergeLiveCatalogs(cachedGio, cachedV1)) } catch (_: Exception) {}
+        }
         readCache("v2.json")?.let { try { applyV2(parseV2(it)) } catch (_: Exception) {} }
         v1Msg = "Loading channels…"; updateStatus()
         submit(io) {
+            var gioList: List<Channel> = cachedGio
+            var v1List: List<Channel> = cachedV1
+            var lastErr: Exception? = null
             try {
-                val j = get(BASE); val list = parseV1(j)
-                if (list.isEmpty()) throw IOException("empty channel list")
-                writeCache("v1.json", j)
-                runOnUiThread { applyV1(list) }
-            } catch (e: Exception) {
+                val gioJson = get("${JjtvResolver.SITE}/jstr4web.json")
+                val parsed = parseGioJson(gioJson)
+                if (parsed.isNotEmpty()) {
+                    writeCache("giotv_jstr4web.json", gioJson)
+                    gioList = parsed
+                    val mergedNow = mergeLiveCatalogs(gioList, v1List)
+                    runOnUiThread { applyV1(mergedNow) }
+                }
+            } catch (e: Exception) { lastErr = e }
+            try {
+                val j = get(BASE); val parsed = parseV1(j)
+                if (parsed.isNotEmpty()) {
+                    writeCache("v1.json", j)
+                    v1List = parsed
+                }
+            } catch (e: Exception) { if (lastErr == null) lastErr = e }
+            val merged = mergeLiveCatalogs(gioList, v1List)
+            if (merged.isNotEmpty()) {
+                runOnUiThread { applyV1(merged) }
+            } else {
+                val err = lastErr ?: IOException("empty channel list")
                 runOnUiThread {
-                    if (all.isEmpty()) { v1Msg = "Channels didn't load (${why(e)}). Check the connection and reopen the app."; updateStatus() }
+                    if (all.isEmpty()) { v1Msg = "Channels didn't load (${why(err)}). Check the connection and reopen the app."; updateStatus() }
                 }
             }
         }

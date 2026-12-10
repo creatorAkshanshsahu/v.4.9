@@ -53,12 +53,13 @@ internal object AutoEmbedClient {
         AutoServerEntry("nx_zoko", "ZokoAnime", "zoko", "Anime", "Auto")
     )
 
-    fun nxshaEmbedUrlFor(title: FrostTitle, serverName: String): String {
+    fun nxshaEmbedUrlFor(title: FrostTitle, serverName: String, preferHindi: Boolean = true): String {
         val enc = java.net.URLEncoder.encode(serverName, "UTF-8")
+        val langQ = if (preferHindi) "&lang=hi" else ""
         return if (title.isSeries) {
-            "$PLAYER_SITE/embed/tv/${title.id}/${title.season.coerceAtLeast(1)}/${title.episode.coerceAtLeast(1)}?server=$enc&one_server=true"
+            "$PLAYER_SITE/embed/tv/${title.id}/${title.season.coerceAtLeast(1)}/${title.episode.coerceAtLeast(1)}?server=$enc&one_server=true&autoplay=true&muted=true$langQ"
         } else {
-            "$PLAYER_SITE/embed/movie/${title.id}?server=$enc&one_server=true"
+            "$PLAYER_SITE/embed/movie/${title.id}?server=$enc&one_server=true&autoplay=true&muted=true$langQ"
         }
     }
 
