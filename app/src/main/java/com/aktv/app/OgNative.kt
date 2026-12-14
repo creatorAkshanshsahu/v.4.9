@@ -99,7 +99,7 @@ internal object OgNative {
         val notes = mutableListOf<String>()
         // Run active verified resolvers in parallel: VidRift (Orion Hindi/Original MP4 + Atlas/Titan/BigBang HLS),
         // VidLink (fast Multi-Audio DASH/MP4), AutoEmbed (Nitro/Castle/StreamFlix), and ArchiveHD.
-        val pool = Executors.newFixedThreadPool(4) { r -> Thread(r, "aktv-og-resolve").apply { isDaemon = true } }
+        val pool = Executors.newFixedThreadPool(5) { r -> Thread(r, "aktv-og-resolve").apply { isDaemon = true } }
         val cs = ExecutorCompletionService<Pair<String, List<FrostSource>>>(pool)
         val resolvers: List<Pair<String, () -> List<FrostSource>>> = listOf(
             "vidrift" to {
@@ -108,13 +108,17 @@ internal object OgNative {
                 val others = FrostPreflight.keep(raw.filterNot { it.scraperName.contains("Orion", true) }.take(6), maxWaitSeconds = 2L)
                 orion + others
             },
+            "hdplay4u" to {
+                val raw = runCatching { HdPlay4uClient.resolve(title) }.getOrDefault(emptyList())
+                FrostPreflight.keep(raw.take(4), maxWaitSeconds = 2L)
+            },
             "vidlink" to {
                 val raw = runCatching { VidLinkClient.resolveDefault(title) }.getOrDefault(emptyList())
                 FrostPreflight.keep(raw.take(4), maxWaitSeconds = 2L)
             },
             "autoembed" to {
                 val raw = runCatching { AutoEmbedClient.resolve(title) }.getOrDefault(emptyList())
-                FrostPreflight.keep(raw.take(14), maxWaitSeconds = 2L)
+                FrostPreflight.keep(raw.take(10), maxWaitSeconds = 3L)
             },
             "archive" to {
                 val raw = runCatching { ArchiveOrgClient.resolve(title) }.getOrDefault(emptyList())
@@ -151,30 +155,33 @@ internal object OgNative {
             pool.shutdownNow()
         }
         val vidrift = collected["vidrift"].orEmpty()
+        val hdplay4u = collected["hdplay4u"].orEmpty()
         val autoembed = collected["autoembed"].orEmpty()
         val vidlink = collected["vidlink"].orEmpty()
         val archive = collected["archive"].orEmpty()
         notes += "VidRift (${VidRiftClient.SITE}): " + if (vidrift.isEmpty()) "no source" else "${vidrift.size} source(s)"
+        notes += "HDPlay4u (${HdPlay4uClient.SITE}): " + if (hdplay4u.isEmpty()) "no source" else "${hdplay4u.size} source(s)"
         notes += "Vidlink (${VidLinkClient.SITE}): " + if (vidlink.isEmpty()) "no source" else "${vidlink.size} source(s)"
         notes += "AutoEmbed (${AutoEmbedClient.PLAYER_SITE}): " + if (autoembed.isEmpty()) "no source" else "${autoembed.size} source(s)"
         if (archive.isNotEmpty()) notes += "ArchiveHD (${ArchiveOrgClient.SITE}): ${archive.size} source(s)"
-        val ogDirect = (vidrift + vidlink + autoembed + archive)
+        val ogDirect = (vidrift + hdplay4u + vidlink + autoembed + archive)
             .distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
             .sortedWith(
                 compareByDescending<FrostSource> {
                     it.language.contains("hindi", true) || it.scraperName.contains("hindi", true)
                 }.thenByDescending {
                     it.language.contains("multi", true) || it.scraperName.contains("multi", true)
+                }.thenBy {
+                    if (it.scraperName.contains("Orion", true) || it.scraperName.contains("HDPlay4u", true) || it.scraperName.contains("VidLink", true)) 0 else 1
                 }.thenByDescending {
                     when {
-                        it.quality.contains("2160") || it.quality.contains("4k", true) -> 2160
+                        it.quality.contains("IMAX", true) -> 1200
                         it.quality.contains("1080") -> 1080
                         it.quality.contains("720") -> 720
+                        it.quality.contains("2160") || it.quality.contains("4k", true) -> 680
                         it.quality.contains("480") -> 480
                         else -> 600
                     }
-                }.thenBy {
-                    if (it.scraperName.contains("Orion", true) || it.scraperName.contains("VidLink", true) || it.scraperName.contains("Mahalala", true)) 0 else 1
                 }
             )
         if (ogDirect.isNotEmpty()) {

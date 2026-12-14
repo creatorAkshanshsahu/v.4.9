@@ -435,7 +435,7 @@ internal object FrostHttp {
         val body = response.body ?: return response
         if (response.code !in 200..299) return response
         val ct = response.header("Content-Type").orEmpty().lowercase(Locale.US)
-        if (ct.contains("html") || ct.contains("json") || ct.contains("mpegurl") || ct.contains("dash")) return response
+        if (ct.contains("json") || ct.contains("mpegurl") || ct.contains("dash")) return response
         return try {
             val source = body.source()
             source.request(512)
@@ -446,6 +446,42 @@ internal object FrostHttp {
                 val read = peekBuf.read(probe, n, probe.size - n)
                 if (read <= 0) break
                 n += read
+            }
+            if (n < 7) return response
+            val asciiHead = String(probe, 0, minOf(n, 32), Charsets.UTF_8).trimStart()
+            // Normalize disguised HLS playlists / VTT / raw MPEG-TS served under .css/.js/.png/.jpg extensions (HDPlay4u/VidRift CDNs).
+            if (asciiHead.startsWith("#EXTM3U", ignoreCase = true)) {
+                val newBody = object : okhttp3.ResponseBody() {
+                    override fun contentType() = "application/vnd.apple.mpegurl".toMediaTypeOrNull()
+                    override fun contentLength() = body.contentLength()
+                    override fun source() = source
+                }
+                return response.newBuilder()
+                    .header("Content-Type", "application/vnd.apple.mpegurl")
+                    .body(newBody)
+                    .build()
+            }
+            if (asciiHead.startsWith("WEBVTT", ignoreCase = true)) {
+                val newBody = object : okhttp3.ResponseBody() {
+                    override fun contentType() = "text/vtt".toMediaTypeOrNull()
+                    override fun contentLength() = body.contentLength()
+                    override fun source() = source
+                }
+                return response.newBuilder()
+                    .header("Content-Type", "text/vtt")
+                    .body(newBody)
+                    .build()
+            }
+            if (n >= 189 && probe[0] == 0x47.toByte() && probe[188] == 0x47.toByte()) {
+                val newBody = object : okhttp3.ResponseBody() {
+                    override fun contentType() = "video/mp2t".toMediaTypeOrNull()
+                    override fun contentLength() = body.contentLength()
+                    override fun source() = source
+                }
+                return response.newBuilder()
+                    .header("Content-Type", "video/mp2t")
+                    .body(newBody)
+                    .build()
             }
             if (n < 200) return response
             if (probe[0] != 0x89.toByte() || probe[1] != 0x50.toByte() || probe[2] != 0x4E.toByte() || probe[3] != 0x47.toByte()) {

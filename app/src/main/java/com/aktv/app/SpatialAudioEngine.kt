@@ -76,7 +76,7 @@ internal class SpatialAudioEngine(private val context: Context) {
         releaseEffects()
         runCatching {
             val v = Virtualizer(0, sessionId).apply {
-                if (strengthSupported) setStrength(820.toShort())
+                if (strengthSupported) setStrength(900.toShort())
                 enabled = true
             }
             virtualizer = v
@@ -105,7 +105,7 @@ internal class SpatialAudioEngine(private val context: Context) {
         }
         runCatching {
             val le = LoudnessEnhancer(sessionId).apply {
-                setTargetGain(320)
+                setTargetGain(360)
                 enabled = true
             }
             loudness = le
@@ -118,6 +118,7 @@ internal class SpatialAudioEngine(private val context: Context) {
         val ch = fmt?.channelCount ?: 0
         val nativeAtmos = mime == MimeTypes.AUDIO_E_AC3_JOC || mime == MimeTypes.AUDIO_AC4 ||
             mime == MimeTypes.AUDIO_TRUEHD || ch >= 6
+        val isDolby = mime == MimeTypes.AUDIO_AC3 || mime == MimeTypes.AUDIO_E_AC3
         val sysSpatial = if (Build.VERSION.SDK_INT >= 32) {
             runCatching {
                 val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -126,6 +127,7 @@ internal class SpatialAudioEngine(private val context: Context) {
         } else false
         return when {
             nativeAtmos -> "Dolby Atmos · ${ch.coerceAtLeast(6)}ch"
+            isDolby && enabled -> "Dolby -> Atmos DSP · ${ch.coerceAtLeast(2)}ch"
             !enabled -> "Standard Stereo"
             sysSpatial -> "Spatial Atmos + DSP"
             else -> "Dolby Atmos DSP"

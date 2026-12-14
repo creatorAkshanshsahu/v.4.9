@@ -107,8 +107,7 @@ internal object NativePlaybackPolicy {
 
     fun isDolbyVisionEnabled(context: Context): Boolean {
         val prefs = context.getSharedPreferences("aktv", Context.MODE_PRIVATE)
-        return if (prefs.contains("dolby_vision_enabled")) prefs.getBoolean("dolby_vision_enabled", true)
-        else supportsDolbyVision()
+        return prefs.getBoolean("dolby_vision_enabled", true)
     }
 
     fun setDolbyVisionEnabled(context: Context, enabled: Boolean) {
@@ -146,19 +145,31 @@ internal object NativePlaybackPolicy {
         context: Context,
         profile: Profile,
         hindi: Boolean,
-        preferDolbyVision: Boolean = isDolbyVisionEnabled(context) && supportsDolbyVision()
+        preferDolbyVision: Boolean = isDolbyVisionEnabled(context) && supportsDolbyVision(),
+        preferAtmosAudio: Boolean = false
     ): DefaultTrackSelector =
         DefaultTrackSelector(context, AdaptiveTrackSelection.Factory(15_000, 20_000, 20_000, 0.75f)).apply {
             val videoMimes = when {
                 preferDolbyVision -> arrayOf(MimeTypes.VIDEO_DOLBY_VISION, MimeTypes.VIDEO_H265, MimeTypes.VIDEO_H264)
                 profile.preferAvc -> arrayOf(MimeTypes.VIDEO_H264)
-                else -> emptyArray()
+                else -> arrayOf(MimeTypes.VIDEO_H265, MimeTypes.VIDEO_H264)
             }
+            val audioMimes = if (preferAtmosAudio) {
+                arrayOf(
+                    MimeTypes.AUDIO_E_AC3_JOC,
+                    MimeTypes.AUDIO_AC4,
+                    MimeTypes.AUDIO_TRUEHD,
+                    MimeTypes.AUDIO_E_AC3,
+                    MimeTypes.AUDIO_AC3,
+                    MimeTypes.AUDIO_AAC
+                )
+            } else emptyArray()
             setParameters(buildUponParameters()
                 .setMaxVideoSize((profile.height * 16 + 8) / 9, profile.height)
                 .setMaxVideoBitrate(profile.maxBitrate).setMaxVideoFrameRate(profile.maxFrameRate)
                 .setForceLowestBitrate(profile.softwareFirst)
                 .setPreferredVideoMimeTypes(*videoMimes)
+                .setPreferredAudioMimeTypes(*audioMimes)
                 .setPreferredAudioLanguages(*if (hindi) arrayOf("hi", "hin", "hi-IN", "hi_IN", "Hindi", "ind") else emptyArray())
                 .setMaxAudioChannelCount(8)
                 .setMaxAudioBitrate(Int.MAX_VALUE)

@@ -195,10 +195,13 @@ internal object AutoEmbedClient {
         entry: AutoServerEntry,
         preferHindi: Boolean = true,
         sharedSubtitles: List<FrostSubtitle>? = null,
-        imdbIdHint: String? = null
+        imdbIdHint: String? = null,
+        allowTmdbFetch: Boolean = true
     ): NxshaResolveResult {
         val type = if (title.isSeries) "tv" else "movie"
-        val resolvedImdb = imdbIdHint?.takeIf { it.startsWith("tt") } ?: TmdbMeta.lookup(title)?.imdbId
+        val resolvedImdb = imdbIdHint?.takeIf { it.startsWith("tt") }
+            ?: TmdbMeta.cached(title)?.imdbId
+            ?: if (allowTmdbFetch) TmdbMeta.lookup(title)?.imdbId else null
         val basePayload = JSONObject().apply {
             put("ex_lang", true)
             put("provider", entry.scraper)
@@ -415,12 +418,12 @@ internal object AutoEmbedClient {
     }
 
     private fun playableResRank(q: String): Int = when {
-        q.contains("2160") || q.contains("4k", true) -> 2160
         q.contains("1080") -> 1080
         q.contains("720") -> 720
+        q.contains("2160") || q.contains("4k", true) -> 680 // Keep 4K top-ranked per server, start 1080p first when multi-tier
         q.contains("480") -> 480
         q.contains("360") -> 360
-        else -> 600
+        else -> 620
     }
 
     private fun evpBytesToKey(password: ByteArray, salt: ByteArray): Pair<ByteArray, ByteArray> {
@@ -535,21 +538,24 @@ internal object AutoEmbedClient {
         val pool = Executors.newFixedThreadPool(7) { r -> Thread(r, "aktv-nx-resolve").apply { isDaemon = true } }
         val out = ArrayList<FrostSource>()
         val seenUrls = HashSet<String>()
-        // Mahalala goes first: with a valid `imdb_id` it serves 2160p (4K) + Hindi 1080p direct MP4s.
+        // Nitro (fast multi-audio HLS) + Mahalala (2160p 4K & Hindi 1080p direct MP4s) lead parallel lookup.
         val primaryEntries = listOf(
-            DEFAULT_NXSHA_SERVERS[0], // Mahalala - [Multi-Lang] (2160p 4K + Hindi MP4)
             DEFAULT_NXSHA_SERVERS[3], // Nitro - [Multi-Lang]
+            DEFAULT_NXSHA_SERVERS[0], // Mahalala - [Multi-Lang] (2160p 4K + Hindi MP4)
             DEFAULT_NXSHA_SERVERS[2], // CastVid
             DEFAULT_NXSHA_SERVERS[7], // StremFx (StreamFlix MKV/MP4)
             DEFAULT_NXSHA_SERVERS[4]  // AwsPly-[Multi-Lang]
         )
         var resolvedSubs: List<FrostSubtitle> = emptyList()
         try {
-            val imdbFuture = pool.submit(Callable { runCatching { TmdbMeta.lookup(title)?.imdbId }.getOrNull() })
+            val cachedImdb = TmdbMeta.cached(title)?.imdbId
+            val imdbFuture = if (cachedImdb == null) {
+                pool.submit(Callable { runCatching { TmdbMeta.lookup(title)?.imdbId }.getOrNull() })
+            } else null
             val subFuture = pool.submit(Callable {
                 runCatching { fetchNxshaSubtitles(title) }.getOrDefault(emptyList())
             })
-            val sharedImdb = runCatching { imdbFuture.get(900, TimeUnit.MILLISECONDS) }.getOrNull()
+            val sharedImdb = cachedImdb ?: runCatching { imdbFuture?.get(650, TimeUnit.MILLISECONDS) }.getOrNull()
             val cs = ExecutorCompletionService<Pair<String, List<FrostSource>>>(pool)
             for (entry in primaryEntries) {
                 cs.submit {
@@ -558,7 +564,8 @@ internal object AutoEmbedClient {
                         entry,
                         preferHindi = true,
                         sharedSubtitles = emptyList(),
-                        imdbIdHint = sharedImdb
+                        imdbIdHint = sharedImdb,
+                        allowTmdbFetch = false
                     ).sources
                 }
             }
@@ -584,7 +591,7 @@ internal object AutoEmbedClient {
                     }
                 }
                 if (addedHere) {
-                    val waitForMahalala = if (!mahalalaFinished) 2_000L else 700L
+                    val waitForMahalala = if (!mahalalaFinished) 1_600L else 700L
                     val afterHitMs = System.currentTimeMillis() + waitForMahalala
                     if (afterHitMs < graceDeadlineMs) graceDeadlineMs = afterHitMs
                 }
@@ -601,10 +608,17 @@ internal object AutoEmbedClient {
                 else FrostSource(s.provider, s.identity, s.url, s.format, s.quality, s.language, s.hevc, s.headers, resolvedSubs, s.credentialOrigin, s.scraperName)
             }
         } else out
-        return finalList.sortedWith(
+        val sorted = finalList.sortedWith(
             compareByDescending<FrostSource> { langScore(it.language, preferHindi = true) }
+                .thenBy { if (it.scraperName.contains("Nitro", true)) 0 else 1 }
                 .thenByDescending { playableResRank(it.quality) }
         )
+        // Guarantee non-Hindi dubs never crowd out Original 2160p/1080p or Nitro in OgNative's preflight slice.
+        val priority = sorted.filter {
+            langScore(it.language, preferHindi = true) >= 70 || it.quality.contains("2160") || it.quality.contains("4k", true)
+        }
+        val tail = sorted.filterNot { it in priority }
+        return priority + tail
     }
 
     private fun fetchServer(title: FrostTitle, serverNum: Int): List<FrostSource> {

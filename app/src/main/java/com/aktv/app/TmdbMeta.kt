@@ -1,5 +1,6 @@
 package com.aktv.app
 
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -7,8 +8,9 @@ import org.json.JSONObject
 
 /**
  * Shared, 1-hour in-memory TMDB metadata lookup (`title`, `year`, `imdb_id`) via
- * `append_to_response=external_ids` so `AutoEmbedClient` (`nxsha.space` `mahalala` 4K/Hindi lookup)
- * and `ArchiveOrgClient` share a single cached request per title.
+ * `append_to_response=external_ids` so `AutoEmbedClient`, `HdPlay4uClient`, and `ArchiveOrgClient`
+ * share one cached request per title, using `CatalogDns` (Google DoH fallback) so ISP DNS blocks on
+ * `api.themoviedb.org` never stall playback startup.
  */
 internal object TmdbMeta {
     private const val TMDB_BASE = "https://api.themoviedb.org/3"
@@ -19,12 +21,14 @@ internal object TmdbMeta {
 
     private data class Entry(val until: Long, val meta: Meta?)
 
-    private val cache = HashMap<String, Entry>()
+    private val cache = ConcurrentHashMap<String, Entry>()
+    private val locks = ConcurrentHashMap<String, Any>()
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(3, TimeUnit.SECONDS)
-        .readTimeout(4, TimeUnit.SECONDS)
-        .callTimeout(5, TimeUnit.SECONDS)
+        .dns(CatalogDns(fallbackDns = GoogleDohDns()))
+        .connectTimeout(2, TimeUnit.SECONDS)
+        .readTimeout(3, TimeUnit.SECONDS)
+        .callTimeout(4, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
@@ -42,22 +46,29 @@ internal object TmdbMeta {
         Meta(name = name, year = date, imdbId = imdbId)
     }.getOrNull()
 
+    fun cached(title: FrostTitle): Meta? {
+        val key = "${title.type}:${title.id}"
+        val now = System.currentTimeMillis()
+        return cache[key]?.takeIf { it.until > now }?.meta
+    }
+
     fun lookup(title: FrostTitle): Meta? {
         val key = "${title.type}:${title.id}"
         val now = System.currentTimeMillis()
-        synchronized(cache) {
-            cache[key]?.takeIf { it.until > now }?.let { return it.meta }
+        cache[key]?.takeIf { it.until > now }?.let { return it.meta }
+        val lock = locks.computeIfAbsent(key) { Any() }
+        synchronized(lock) {
+            val freshNow = System.currentTimeMillis()
+            cache[key]?.takeIf { it.until > freshNow }?.let { return it.meta }
+            val kind = if (title.isSeries) "tv" else "movie"
+            val url = "$TMDB_BASE/$kind/${title.id}?api_key=$TMDB_KEY&append_to_response=external_ids"
+            val meta = runCatching {
+                client.newCall(Request.Builder().url(url).header("User-Agent", TgHttp.USER_AGENT).build()).execute().use { resp ->
+                    if (!resp.isSuccessful) null else parseJson(title.isSeries, resp.body?.string().orEmpty())
+                }
+            }.getOrNull()
+            cache[key] = Entry(System.currentTimeMillis() + CACHE_TTL_MS, meta)
+            return meta
         }
-        val kind = if (title.isSeries) "tv" else "movie"
-        val url = "$TMDB_BASE/$kind/${title.id}?api_key=$TMDB_KEY&append_to_response=external_ids"
-        val meta = runCatching {
-            client.newCall(Request.Builder().url(url).header("User-Agent", TgHttp.USER_AGENT).build()).execute().use { resp ->
-                if (!resp.isSuccessful) null else parseJson(title.isSeries, resp.body?.string().orEmpty())
-            }
-        }.getOrNull()
-        synchronized(cache) {
-            cache[key] = Entry(now + CACHE_TTL_MS, meta)
-        }
-        return meta
     }
 }

@@ -18,7 +18,13 @@ import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 /** VOD source construction must never inherit the live player's target offset or channel DRM. */
 internal object FrostMedia {
     fun tracks(context: Context, profile: NativePlaybackPolicy.Profile, hindi: Boolean) =
-        NativePlaybackPolicy.tracks(context, profile, hindi).apply {
+        NativePlaybackPolicy.tracks(
+            context,
+            profile,
+            hindi,
+            preferDolbyVision = NativePlaybackPolicy.isDolbyVisionEnabled(context) && NativePlaybackPolicy.supportsDolbyVision(),
+            preferAtmosAudio = true
+        ).apply {
             // Movie aspect ratios are not necessarily 16:9 (the sampled 1080-line film is 2580px wide).
             // Limit decoded height/bitrate and use the real viewport, not a live-TV width assumption.
             setParameters(buildUponParameters().setMaxVideoSize(Int.MAX_VALUE, profile.height))

@@ -19,6 +19,7 @@ import android.view.KeyEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
@@ -134,6 +135,7 @@ class MoviePlayerActivity : Activity() {
     private var currentSource: FrostSource? = null
     private var playbackSpeed = 1.0f
     private var cropBlackBars = false
+    private var imaxMode = false
     private var loopPlayback = false
     private var vidEmbedDirectory = emptyList<VidEmbedClient.ServerEntry>()
     private var vidEmbedHealth = emptyMap<String, VidEmbedClient.HealthResult>()
@@ -371,6 +373,12 @@ class MoviePlayerActivity : Activity() {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         sourcesButton = button("Server") { showServersPanel() }.also(row::addView)
         row.addView(button("Audio") { showQuickAudioMenu() })
+        lateinit var imaxPill: TextView
+        imaxPill = button(if (imaxMode) "IMAX: On" else "IMAX") {
+            val msg = toggleImaxMode()
+            imaxPill.text = if (imaxMode) "IMAX: On" else "IMAX"
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        }.also(row::addView)
         lateinit var aspectBtn: TextView
         aspectBtn = button(vodAspectLabel()) {
             cycleVodAspect()
@@ -446,7 +454,7 @@ class MoviePlayerActivity : Activity() {
         view.requestFocus()
     }
 
-    private fun vodAspectMode(): Int = prefs.getInt("vod_aspect_mode", 0).coerceIn(0, 2)
+    private fun vodAspectMode(): Int = prefs.getInt("vod_aspect_mode", 0).coerceIn(0, 7)
 
     private fun vodAspectResizeMode(): Int = when (vodAspectMode()) {
         1 -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
@@ -454,14 +462,28 @@ class MoviePlayerActivity : Activity() {
         else -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
     }
 
+    private fun vodAspectRatioOverride(): Float? = when (vodAspectMode()) {
+        3 -> 16f / 9f
+        4 -> 21f / 9f
+        5 -> 16f / 10f
+        6 -> 4f / 3f
+        7 -> 5f / 4f
+        else -> null
+    }
+
     private fun vodAspectLabel(): String = when (vodAspectMode()) {
-        1 -> "Screen: Zoom"
+        1 -> "Screen: IMAX Crop"
         2 -> "Screen: Fill"
+        3 -> "Screen: 16:9"
+        4 -> "Screen: 21:9"
+        5 -> "Screen: 16:10"
+        6 -> "Screen: 4:3"
+        7 -> "Screen: 5:4"
         else -> "Screen: Fit"
     }
 
     private fun cycleVodAspect() {
-        val next = (vodAspectMode() + 1) % 3
+        val next = (vodAspectMode() + 1) % 8
         prefs.edit().putInt("vod_aspect_mode", next).apply()
         cropBlackBars = false
         applyAspectOrCrop()
@@ -470,8 +492,70 @@ class MoviePlayerActivity : Activity() {
 
     private fun applyAspectOrCrop() {
         if (!::view.isInitialized) return
-        view.resizeMode = if (cropBlackBars) androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-        else vodAspectResizeMode()
+        val frameLayout = view.findViewById<androidx.media3.ui.AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame)
+        val fmt = player?.videoFormat
+        val naturalRatio = if (fmt != null && fmt.width > 0 && fmt.height > 0) fmt.width.toFloat() / fmt.height.toFloat() else 0f
+        val customRatio = vodAspectRatioOverride()
+        if (frameLayout != null && customRatio != null && !cropBlackBars && !imaxMode) {
+            frameLayout.setAspectRatio(customRatio)
+        } else if (frameLayout != null && naturalRatio > 0f) {
+            frameLayout.setAspectRatio(naturalRatio)
+        }
+        view.resizeMode = when {
+            cropBlackBars -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            imaxMode && findImaxVideoTrack() == null -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            else -> vodAspectResizeMode()
+        }
+    }
+
+    private fun findImaxVideoTrack(): Pair<androidx.media3.common.TrackGroup, Int>? {
+        val owner = player ?: return null
+        val groups = owner.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
+        val allTracks = ArrayList<Triple<androidx.media3.common.TrackGroup, Int, androidx.media3.common.Format>>()
+        for (g in groups) {
+            for (i in 0 until g.length) {
+                if (g.isTrackSupported(i)) allTracks += Triple(g.mediaTrackGroup, i, g.getTrackFormat(i))
+            }
+        }
+        // Match HDPlay4u Xn IMAX rule: explicit `imax` STABLE-VARIANT-ID, OR open-matte (width/height <= 2.05) taller than scope variant.
+        allTracks.firstOrNull { (_, _, f) -> f.id?.contains("imax", true) == true }?.let { return it.first to it.second }
+        val tall = allTracks.filter { (_, _, f) ->
+            f.width > 0 && f.height > 0 && (f.width.toFloat() / f.height.toFloat()) <= 2.05f &&
+                allTracks.any { (_, _, other) -> other !== f && other.height > 0 && other.height < f.height - 48 }
+        }.maxByOrNull { it.third.height }
+        return tall?.let { it.first to it.second }
+    }
+
+    private fun toggleImaxMode(): String {
+        imaxMode = !imaxMode
+        val owner = player
+        val imaxTrack = findImaxVideoTrack()
+        if (owner != null && imaxTrack != null) {
+            val b = owner.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+            if (imaxMode) {
+                b.addOverride(TrackSelectionOverride(imaxTrack.first, listOf(imaxTrack.second)))
+            }
+            owner.trackSelectionParameters = b.build()
+        } else if (imaxMode) {
+            val imaxSource = (ogCache + sources).firstOrNull {
+                it.identity != currentSource?.identity &&
+                    !downSourceIdentities.contains(it.identity) &&
+                    (it.quality.contains("IMAX", true) || it.scraperName.contains("IMAX", true))
+            }
+            if (imaxSource != null) {
+                desiredPlay = true
+                pinnedOg = true
+                begin(imaxSource.provider, imaxSource)
+                return "IMAX · Loading Open Matte"
+            }
+        }
+        applyAspectOrCrop()
+        updateWatchTime()
+        return when {
+            imaxMode && imaxTrack != null -> "IMAX · Open Matte (${imaxTrack.first.getFormat(imaxTrack.second).height}p)"
+            imaxMode -> "IMAX · 16:9 Full Frame"
+            else -> "IMAX · Off"
+        }
     }
 
     private fun actionHasFocus() = actionButtons.any { it.isFocused && it.isShown }
@@ -555,13 +639,21 @@ class MoviePlayerActivity : Activity() {
         val position = owner?.currentPosition?.coerceAtLeast(0) ?: 0L
         timeLine.text = if (duration > 0) watchTime(position, duration) else watchTime(position, lastDuration)
         timeLine.visibility = if (failed) View.GONE else View.VISIBLE
+        val imaxActive = imaxMode || currentSource?.quality?.contains("IMAX", true) == true
         if (::hud.isInitialized) hud.text = owner?.let { p ->
             val f = p.videoFormat
+            val dvForced = NativePlaybackPolicy.isDolbyVisionEnabled(this)
+            val visionBadge = when {
+                dvForced && f?.sampleMimeType == androidx.media3.common.MimeTypes.VIDEO_DOLBY_VISION -> "DOLBY VISION"
+                dvForced -> "VISION HDR"
+                else -> null
+            }
             listOfNotNull(
                 f?.height?.takeIf { it > 0 }?.let { "${it}P" },
+                if (imaxActive) "IMAX" else null,
                 f?.frameRate?.takeIf { it > 0f }?.let { "${kotlin.math.round(it).toInt()} FPS" },
                 NativePlaybackPolicy.videoCodecLabel(f),
-                if (NativePlaybackPolicy.isDolbyVisionEnabled(this) && f?.sampleMimeType == androidx.media3.common.MimeTypes.VIDEO_DOLBY_VISION) "VISION" else null,
+                visionBadge,
                 if (spatialAudio.enabled) "ATMOS" else null,
                 p.videoDecoderCounters?.droppedBufferCount?.takeIf { it > 0 }?.let { "DROP $it" }
             ).joinToString("  ·  ").ifBlank { "LINKING…" }
@@ -766,6 +858,10 @@ class MoviePlayerActivity : Activity() {
         try {
             val dvOn = NativePlaybackPolicy.isDolbyVisionEnabled(this)
             NativePlaybackPolicy.applyWindowHdrMode(this, dvOn)
+            // Enforce Dolby Atmos Spatial DSP default for every Movie & Series playback.
+            if (!getSharedPreferences("aktv", MODE_PRIVATE).contains("spatial_atmos_enabled")) {
+                spatialAudio.enabled = true
+            }
             val capH = if (isUltraHd) 2160 else if (television) 720 else 1080
             val baseProfile = NativePlaybackPolicy.profile(television, lowMemory, software && !isUltraHd, capH)
             val profile = if (isUltraHd) {
@@ -1262,6 +1358,60 @@ class MoviePlayerActivity : Activity() {
             setStroke((1 * dp).toInt().coerceAtLeast(1), strokeColor)
         }
 
+    private fun makeFocusableScroll(content: View): ScrollView = ScrollView(this).apply {
+        isFocusable = false
+        isFocusableInTouchMode = false
+        descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        isSmoothScrollingEnabled = true
+        addView(content)
+    }
+
+    private fun wireDialogRowFocus(
+        row: View,
+        active: Boolean,
+        baseStroke: Int,
+        baseFill: Int,
+        radiusDp: Float = 12f,
+        focusFill: Int = 0xFF1E293B.toInt(),
+        focusStroke: Int = 0xFFFFFFFF.toInt()
+    ) {
+        row.isFocusable = true
+        row.isFocusableInTouchMode = false
+        row.isClickable = true
+        fun applyState(focused: Boolean) {
+            row.background = settingsPanelCard(
+                strokeColor = if (focused) focusStroke else baseStroke,
+                fillColor = if (focused) focusFill else baseFill,
+                radiusDp = radiusDp
+            ).apply {
+                if (focused) setStroke(px(2).coerceAtLeast(3), focusStroke)
+            }
+            row.scaleX = if (focused) 1.015f else 1f
+            row.scaleY = if (focused) 1.015f else 1f
+        }
+        applyState(row.isFocused)
+        row.setOnFocusChangeListener { _, focused -> applyState(focused) }
+    }
+
+    private fun wireHorizontalStrip(views: List<View>, upTargetId: Int = View.NO_ID) {
+        views.forEach { v -> if (v.id == View.NO_ID) v.id = View.generateViewId() }
+        views.forEachIndexed { i, v ->
+            v.nextFocusLeftId = views[(i - 1 + views.size) % views.size].id
+            v.nextFocusRightId = views[(i + 1) % views.size].id
+            if (upTargetId != View.NO_ID) v.nextFocusUpId = upTargetId
+        }
+    }
+
+    private fun focusFirstInteractive(parent: ViewGroup) {
+        for (i in 0 until parent.childCount) {
+            val child = parent.getChildAt(i)
+            if (child.isFocusable && child.visibility == View.VISIBLE) {
+                child.post { child.requestFocus() }
+                return
+            }
+        }
+    }
+
     /** VidEmbed-style Stream Settings panel (Servers, Quality, Audio, Subtitle, Playback speed, Aspect, Crop, Loop). */
     private fun showStreamSettings() {
         val panel = LinearLayout(this).apply {
@@ -1295,12 +1445,9 @@ class MoviePlayerActivity : Activity() {
         fun settingRow(titleText: String, valueText: String, onClick: () -> Unit): LinearLayout {
             val rowView = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                isFocusable = true; isClickable = true
-                setPadding(px(10), px(11), px(10), px(11))
-                background = GradientDrawable().apply { cornerRadius = 10f * dp; setColor(Color.TRANSPARENT) }
-                setOnFocusChangeListener { v, focused ->
-                    (v.background as? GradientDrawable)?.setColor(if (focused) 0xFF162236.toInt() else Color.TRANSPARENT)
-                }
+                setPadding(px(12), px(12), px(12), px(12))
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(4) }
+                wireDialogRowFocus(this, active = false, baseStroke = 0x1AFFFFFF, baseFill = Color.TRANSPARENT, radiusDp = 10f)
                 setOnClickListener { onClick() }
             }
             rowView.addView(TextView(this).apply {
@@ -1317,12 +1464,9 @@ class MoviePlayerActivity : Activity() {
             var state = enabled
             val rowView = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                isFocusable = true; isClickable = true
-                setPadding(px(10), px(11), px(10), px(11))
-                background = GradientDrawable().apply { cornerRadius = 10f * dp; setColor(Color.TRANSPARENT) }
-                setOnFocusChangeListener { v, focused ->
-                    (v.background as? GradientDrawable)?.setColor(if (focused) 0xFF162236.toInt() else Color.TRANSPARENT)
-                }
+                setPadding(px(12), px(12), px(12), px(12))
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(4) }
+                wireDialogRowFocus(this, active = state, baseStroke = if (state) 0x80FFC46B.toInt() else 0x1AFFFFFF, baseFill = Color.TRANSPARENT, radiusDp = 10f)
             }
             rowView.addView(TextView(this).apply {
                 text = titleText; textSize = 15f; setTextColor(Color.WHITE)
@@ -1350,16 +1494,9 @@ class MoviePlayerActivity : Activity() {
         }
 
         panel.addView(sectionHeader("STREAM & SERVERS"))
-        panel.addView(settingRow("Servers", currentServerDisplay()) { showServersPanel() })
-        panel.addView(settingRow("Quality", currentQualityDisplay()) {
-            val owner = player
-            if (owner == null || owner.currentTracks.groups.none { it.type == C.TRACK_TYPE_VIDEO }) {
-                Toast.makeText(this, "No selectable video quality tracks yet.", Toast.LENGTH_SHORT).show()
-            } else {
-                showDialog(TrackSelectionDialogBuilder(this, "Video quality", owner, C.TRACK_TYPE_VIDEO)
-                    .setAllowAdaptiveSelections(true).build())
-            }
-        })
+        val firstSettingRow = settingRow("Servers", currentServerDisplay()) { showServersPanel() }
+        panel.addView(firstSettingRow)
+        panel.addView(settingRow("Quality", currentQualityDisplay()) { showQualityDialog() })
         panel.addView(settingRow("Audio", currentAudioDisplay()) { showQuickAudioMenu() })
         panel.addView(settingRow("Subtitle", currentSubtitleDisplay()) {
             val owner = player
@@ -1380,6 +1517,11 @@ class MoviePlayerActivity : Activity() {
         })
 
         panel.addView(sectionHeader("ENHANCEMENTS"))
+        panel.addView(toggleRow("IMAX Mode", imaxMode) {
+            val msg = toggleImaxMode()
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            showStreamSettings()
+        })
         panel.addView(toggleRow("Crop black bars", cropBlackBars) { on ->
             cropBlackBars = on
             applyAspectOrCrop()
@@ -1389,13 +1531,14 @@ class MoviePlayerActivity : Activity() {
             player?.repeatMode = if (on) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         })
 
-        val scroll = ScrollView(this).apply { addView(panel) }
-        val d = Dialog(this)
-        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-        d.setContentView(scroll)
-        d.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-        showDialog(d)
-        d.window?.setLayout(minOf(px(440), (resources.displayMetrics.widthPixels * 0.88f).toInt()), -2)
+        val scroll = makeFocusableScroll(panel)
+        val settingsDialog = Dialog(this)
+        settingsDialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        settingsDialog.setContentView(scroll)
+        settingsDialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        showDialog(settingsDialog)
+        settingsDialog.window?.setLayout(minOf(px(440), (resources.displayMetrics.widthPixels * 0.88f).toInt()), -2)
+        firstSettingRow.post { firstSettingRow.requestFocus() }
     }
 
     private fun showSpeedMenu() {
@@ -1428,11 +1571,14 @@ class MoviePlayerActivity : Activity() {
             text = "Quality & Playback"; textSize = 18f; setTextColor(Color.WHITE)
             typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_bold)
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(TextView(this).apply {
+        val closeQualityBtn = TextView(this).apply {
+            id = View.generateViewId()
             text = "✕"; textSize = 16f; setTextColor(0xFF94A3B8.toInt())
-            isFocusable = true; isClickable = true; setPadding(px(8), px(4), px(4), px(4))
+            setPadding(px(10), px(6), px(10), px(6))
+            wireDialogRowFocus(this, active = false, baseStroke = 0x22FFFFFF, baseFill = Color.TRANSPARENT, radiusDp = 8f)
             setOnClickListener { dialog?.dismiss() }
-        })
+        }
+        header.addView(closeQualityBtn)
         container.addView(header)
 
         val currentMaxH = owner?.trackSelectionParameters?.maxVideoHeight ?: Int.MAX_VALUE
@@ -1454,7 +1600,11 @@ class MoviePlayerActivity : Activity() {
             qualityOptions += label to h
         }
 
-        val listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val listBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        }
+        val interactiveRows = ArrayList<View>()
         val activeScraper = currentSource?.scraperName.orEmpty()
         val serverVariants = (ogCache + sources)
             .filter {
@@ -1475,13 +1625,15 @@ class MoviePlayerActivity : Activity() {
                 val titleText = "$langPrefix${variant.quality.ifBlank { "Auto" }}"
                 val subText = "${variant.format.name}${if (variant.hevc == true) " · HEVC" else ""}"
                 val row = LinearLayout(this).apply {
+                    id = View.generateViewId()
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    isFocusable = true; isClickable = true
                     setPadding(px(14), px(10), px(14), px(10))
                     layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(6) }
-                    background = settingsPanelCard(
-                        strokeColor = if (active) 0xFFFFC46B.toInt() else 0x2CE7EDF4.toInt(),
-                        fillColor = if (active) 0xFF1F1B14.toInt() else 0xFF13141B.toInt(),
+                    wireDialogRowFocus(
+                        this,
+                        active = active,
+                        baseStroke = if (active) 0xFFFFC46B.toInt() else 0x2CE7EDF4.toInt(),
+                        baseFill = if (active) 0xFF1F1B14.toInt() else 0xFF13141B.toInt(),
                         radiusDp = 12f
                     )
                     setOnClickListener {
@@ -1507,6 +1659,7 @@ class MoviePlayerActivity : Activity() {
                 row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
                 if (active) row.addView(TextView(this).apply { text = "✓"; textSize = 15f; setTextColor(0xFFFACC15.toInt()) })
                 listBox.addView(row)
+                interactiveRows += row
             }
             listBox.addView(TextView(this).apply {
                 text = "VIDEO RESOLUTION"
@@ -1518,13 +1671,15 @@ class MoviePlayerActivity : Activity() {
         for ((label, maxH) in qualityOptions) {
             val active = if (maxH == Int.MAX_VALUE) currentMaxH == Int.MAX_VALUE else currentMaxH == maxH
             val row = LinearLayout(this).apply {
+                id = View.generateViewId()
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                isFocusable = true; isClickable = true
                 setPadding(px(14), px(11), px(14), px(11))
                 layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(6) }
-                background = settingsPanelCard(
-                    strokeColor = if (active) 0xFFFFC46B.toInt() else 0x2CE7EDF4.toInt(),
-                    fillColor = if (active) 0xFF1F1B14.toInt() else 0xFF13141B.toInt(),
+                wireDialogRowFocus(
+                    this,
+                    active = active,
+                    baseStroke = if (active) 0xFFFFC46B.toInt() else 0x2CE7EDF4.toInt(),
+                    baseFill = if (active) 0xFF1F1B14.toInt() else 0xFF13141B.toInt(),
                     radiusDp = 12f
                 )
                 setOnClickListener {
@@ -1538,6 +1693,7 @@ class MoviePlayerActivity : Activity() {
                         owner.trackSelectionParameters = b.build()
                     }
                     dialog?.dismiss()
+                    updateWatchTime()
                     Toast.makeText(this@MoviePlayerActivity, "Quality: $label", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -1548,18 +1704,18 @@ class MoviePlayerActivity : Activity() {
             }, LinearLayout.LayoutParams(0, -2, 1f))
             if (active) row.addView(TextView(this).apply { text = "✓"; textSize = 15f; setTextColor(0xFFFFC46B.toInt()) })
             listBox.addView(row)
+            interactiveRows += row
         }
 
-        // Speed & Aspect quick row
         val footer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, px(8), 0, 0)
+            setPadding(0, px(10), 0, 0)
         }
         val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
         val speedBtn = TextView(this).apply {
-            text = "Speed: ${playbackSpeed}x"; textSize = 13f; setTextColor(Color.WHITE)
-            isFocusable = true; isClickable = true; setPadding(px(12), px(8), px(12), px(8))
-            background = settingsPanelCard(0x2CE7EDF4.toInt(), 0xFF13141B.toInt(), 12f)
+            text = "Speed: ${playbackSpeed}x"; textSize = 12f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+            setPadding(px(8), px(9), px(8), px(9))
+            wireDialogRowFocus(this, active = playbackSpeed != 1.0f, baseStroke = 0x2CE7EDF4.toInt(), baseFill = 0xFF13141B.toInt(), radiusDp = 12f)
             setOnClickListener {
                 val next = speeds[(speeds.indexOf(playbackSpeed) + 1) % speeds.size]
                 playbackSpeed = next
@@ -1567,11 +1723,31 @@ class MoviePlayerActivity : Activity() {
                 text = "Speed: ${next}x"
             }
         }
+        val imaxBtn = TextView(this).apply {
+            fun syncImaxUi() {
+                val avail = findImaxVideoTrack() != null || (ogCache + sources).any { it.quality.contains("IMAX", true) || it.scraperName.contains("IMAX", true) }
+                text = when {
+                    imaxMode -> "IMAX: On"
+                    avail -> "IMAX: Ready"
+                    else -> "IMAX: Crop"
+                }
+                setTextColor(if (imaxMode || avail) 0xFFFFC46B.toInt() else Color.WHITE)
+            }
+            syncImaxUi()
+            textSize = 12f; gravity = Gravity.CENTER
+            setPadding(px(8), px(9), px(8), px(9))
+            wireDialogRowFocus(this, active = imaxMode, baseStroke = if (imaxMode) 0xFFFFC46B.toInt() else 0x2CE7EDF4.toInt(), baseFill = if (imaxMode) 0xFF1F1B14.toInt() else 0xFF13141B.toInt(), radiusDp = 12f)
+            setOnClickListener {
+                val msg = toggleImaxMode()
+                syncImaxUi()
+                Toast.makeText(this@MoviePlayerActivity, msg, Toast.LENGTH_SHORT).show()
+            }
+        }
         val atmosBtn = TextView(this).apply {
             text = if (spatialAudio.enabled) "Atmos: On" else "Atmos: Off"
-            textSize = 13f; setTextColor(if (spatialAudio.enabled) 0xFFFFC46B.toInt() else Color.WHITE)
-            isFocusable = true; isClickable = true; setPadding(px(12), px(8), px(12), px(8))
-            background = settingsPanelCard(0x2CE7EDF4.toInt(), 0xFF13141B.toInt(), 12f)
+            textSize = 12f; gravity = Gravity.CENTER; setTextColor(if (spatialAudio.enabled) 0xFFFFC46B.toInt() else Color.WHITE)
+            setPadding(px(8), px(9), px(8), px(9))
+            wireDialogRowFocus(this, active = spatialAudio.enabled, baseStroke = 0x2CE7EDF4.toInt(), baseFill = 0xFF13141B.toInt(), radiusDp = 12f)
             setOnClickListener {
                 spatialAudio.enabled = !spatialAudio.enabled
                 text = if (spatialAudio.enabled) "Atmos: On" else "Atmos: Off"
@@ -1580,14 +1756,13 @@ class MoviePlayerActivity : Activity() {
             }
         }
         val aspectBtn = TextView(this).apply {
-            text = if (cropBlackBars) "Aspect: Fill" else "Aspect: Fit"
-            textSize = 13f; setTextColor(Color.WHITE)
-            isFocusable = true; isClickable = true; setPadding(px(12), px(8), px(12), px(8))
-            background = settingsPanelCard(0x2CE7EDF4.toInt(), 0xFF13141B.toInt(), 12f)
+            text = vodAspectLabel().removePrefix("Screen: ")
+            textSize = 12f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+            setPadding(px(8), px(9), px(8), px(9))
+            wireDialogRowFocus(this, active = vodAspectMode() != 0, baseStroke = 0x2CE7EDF4.toInt(), baseFill = 0xFF13141B.toInt(), radiusDp = 12f)
             setOnClickListener {
-                cropBlackBars = !cropBlackBars
-                applyAspectOrCrop()
-                text = if (cropBlackBars) "Aspect: Fill" else "Aspect: Fit"
+                cycleVodAspect()
+                text = vodAspectLabel().removePrefix("Screen: ")
             }
         }
         val visionBtn = TextView(this).apply {
@@ -1598,8 +1773,8 @@ class MoviePlayerActivity : Activity() {
                 setTextColor(if (dvEnabled) 0xFFFFC46B.toInt() else Color.WHITE)
             }
             syncLabel()
-            textSize = 12f; isFocusable = true; isClickable = true; setPadding(px(10), px(8), px(10), px(8))
-            background = settingsPanelCard(0x2CE7EDF4.toInt(), 0xFF13141B.toInt(), 12f)
+            textSize = 12f; gravity = Gravity.CENTER; setPadding(px(8), px(9), px(8), px(9))
+            wireDialogRowFocus(this, active = dvEnabled, baseStroke = 0x2CE7EDF4.toInt(), baseFill = 0xFF13141B.toInt(), radiusDp = 12f)
             setOnClickListener {
                 dvEnabled = !dvEnabled
                 NativePlaybackPolicy.setDolbyVisionEnabled(this@MoviePlayerActivity, dvEnabled)
@@ -1620,24 +1795,38 @@ class MoviePlayerActivity : Activity() {
                 }
                 updateWatchTime()
                 val msg = if (dvEnabled) {
-                    if (dvSupported) "Dolby Vision HDR enabled" else "HDR color mode enabled (device lacks DV decoder)"
+                    if (dvSupported) "Dolby Vision HDR enabled" else "Vision HDR color mode enabled"
                 } else "Dolby Vision disabled"
                 Toast.makeText(this@MoviePlayerActivity, msg, Toast.LENGTH_SHORT).show()
             }
         }
-        footer.addView(speedBtn, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = px(6) })
-        footer.addView(atmosBtn, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = px(6) })
-        footer.addView(visionBtn, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = px(6) })
-        footer.addView(aspectBtn, LinearLayout.LayoutParams(0, -2, 1f))
+        val footerBtns = listOf(speedBtn, imaxBtn, aspectBtn, atmosBtn, visionBtn)
+        val lastRowId = interactiveRows.lastOrNull()?.id ?: View.NO_ID
+        wireHorizontalStrip(footerBtns, upTargetId = lastRowId)
+        footerBtns.forEachIndexed { idx, btn ->
+            footer.addView(btn, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                if (idx < footerBtns.lastIndex) marginEnd = px(5)
+            })
+        }
+        if (interactiveRows.isNotEmpty()) {
+            interactiveRows.first().nextFocusUpId = closeQualityBtn.id
+            closeQualityBtn.nextFocusDownId = interactiveRows.first().id
+            interactiveRows.last().nextFocusDownId = speedBtn.id
+            for (k in 0 until interactiveRows.size - 1) {
+                interactiveRows[k].nextFocusDownId = interactiveRows[k + 1].id
+                interactiveRows[k + 1].nextFocusUpId = interactiveRows[k].id
+            }
+        }
 
-        container.addView(ScrollView(this).apply { addView(listBox) }, LinearLayout.LayoutParams(-1, minOf(px(360), (resources.displayMetrics.heightPixels * 0.55f).toInt())))
+        container.addView(makeFocusableScroll(listBox), LinearLayout.LayoutParams(-1, minOf(px(360), (resources.displayMetrics.heightPixels * 0.55f).toInt())))
         container.addView(footer)
 
-        val d = Dialog(this)
-        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-        d.setContentView(container)
-        d.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-        showDialog(d)
+        val qualityDialog = Dialog(this)
+        qualityDialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        qualityDialog.setContentView(container)
+        qualityDialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        showDialog(qualityDialog)
+        (interactiveRows.firstOrNull() ?: speedBtn).let { first -> first.post { first.requestFocus() } }
     }
 
     private fun showServersPanel() {
@@ -1669,8 +1858,11 @@ class MoviePlayerActivity : Activity() {
         })
         container.addView(header)
 
-        val listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        container.addView(ScrollView(this).apply { addView(listBox) }, LinearLayout.LayoutParams(-1, minOf(px(440), (resources.displayMetrics.heightPixels * 0.65f).toInt())))
+        val listBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        }
+        container.addView(makeFocusableScroll(listBox), LinearLayout.LayoutParams(-1, minOf(px(440), (resources.displayMetrics.heightPixels * 0.65f).toInt())))
 
         fun addServerCard(
             titleText: String,
@@ -1860,12 +2052,13 @@ class MoviePlayerActivity : Activity() {
             }
         }
 
-        val d = Dialog(this)
-        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-        d.setContentView(container)
-        d.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-        showDialog(d)
-        d.window?.setLayout(minOf(px(440), (resources.displayMetrics.widthPixels * 0.88f).toInt()), -2)
+        val serversDialog = Dialog(this)
+        serversDialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        serversDialog.setContentView(container)
+        serversDialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        showDialog(serversDialog)
+        serversDialog.window?.setLayout(minOf(px(440), (resources.displayMetrics.widthPixels * 0.88f).toInt()), -2)
+        focusFirstInteractive(listBox)
     }
 
     private fun showSources() {
@@ -2030,7 +2223,10 @@ class MoviePlayerActivity : Activity() {
         })
         container.addView(header)
 
-        val listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val listBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        }
         fun addSectionTitle(titleTxt: String) {
             listBox.addView(TextView(this).apply {
                 text = titleTxt; textSize = 12f; setTextColor(0xFF94A3B8.toInt())
@@ -2041,12 +2237,13 @@ class MoviePlayerActivity : Activity() {
         fun addOptionRow(label: String, sub: String?, active: Boolean, onClick: () -> Unit) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                isFocusable = true; isClickable = true
                 setPadding(px(14), px(10), px(14), px(10))
                 layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(6) }
-                background = settingsPanelCard(
-                    strokeColor = if (active) 0xFFFFC46B.toInt() else 0x2CE7EDF4.toInt(),
-                    fillColor = if (active) 0xFF1F1B14.toInt() else 0xFF13141B.toInt(),
+                wireDialogRowFocus(
+                    this,
+                    active = active,
+                    baseStroke = if (active) 0xFFFFC46B.toInt() else 0x2CE7EDF4.toInt(),
+                    baseFill = if (active) 0xFF1F1B14.toInt() else 0xFF13141B.toInt(),
                     radiusDp = 12f
                 )
                 setOnClickListener { dialog?.dismiss(); onClick() }
@@ -2160,12 +2357,13 @@ class MoviePlayerActivity : Activity() {
             }
         }
 
-        container.addView(ScrollView(this).apply { addView(listBox) }, LinearLayout.LayoutParams(-1, minOf(px(420), (resources.displayMetrics.heightPixels * 0.62f).toInt())))
-        val d = Dialog(this)
-        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-        d.setContentView(container)
-        d.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-        showDialog(d)
+        container.addView(makeFocusableScroll(listBox), LinearLayout.LayoutParams(-1, minOf(px(420), (resources.displayMetrics.heightPixels * 0.62f).toInt())))
+        val tracksDialog = Dialog(this)
+        tracksDialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        tracksDialog.setContentView(container)
+        tracksDialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        showDialog(tracksDialog)
+        focusFirstInteractive(listBox)
     }
     private fun startDownloadCurrent() {
         val all = (listOfNotNull(currentSource) + ogCache + sources).distinctBy { it.identity }

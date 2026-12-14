@@ -99,6 +99,8 @@ class MainActivity : AppCompatActivity() {
         // A StarShare / Xtream Codes live channel: resolved locally to MPEG-TS + HLS candidate streams.
         val xtream: Boolean = false
     ) {
+        // Accurate broadcast quality badge derived from raw naming without changing constructor ABI.
+        @Transient var qualityTag: String = ""
         val key: String get() = when {
             v2 -> "v2:$id"; jio -> "jio:$id"; portal -> if (portalId == 1) "st2:$id" else "st:$id"; xtream -> "xt:$id"; m3u -> "m3u:$id"; else -> id
         }
@@ -722,7 +724,13 @@ class MainActivity : AppCompatActivity() {
                             val cached = XtreamClient.loadLiveCache(xtreamCacheDir(), starAcc.cacheKey)
                             if (cached.isNotEmpty()) {
                                 val mapped = cached.map { ch ->
-                                    Channel(id = ch.streamId, name = ch.name, category = ch.categoryName, logo = ch.logo, xtream = true)
+                                    Channel(
+                                        id = ch.streamId,
+                                        name = ChannelBranding.cleanChannelName(ch.name, ch.categoryName),
+                                        category = ChannelBranding.cleanCategory(ch.categoryName, ch.name),
+                                        logo = ChannelBranding.resolveLogo(ch.logo, ch.streamId, ch.name),
+                                        xtream = true
+                                    ).apply { qualityTag = ChannelBranding.qualityDesignation(ch.name, ch.categoryName) }
                                 }
                                 val slice = computeChannelSlice(mapped, xtreamFilterMode, maxPerRow = 250)
                                 seedAccents(slice.second)
@@ -1530,13 +1538,12 @@ class MainActivity : AppCompatActivity() {
         return (if (w.size >= 2) "${w[0].first()}${w[1].first()}" else cleaned.take(2)).uppercase()
     }
     private fun resolveChannelLogo(ch: Channel): String =
-        ch.logo.ifBlank { ExternalEpg.logoFor(ch.id, ch.name) }
+        ChannelBranding.resolveLogo(ch.logo, ch.id, ch.name)
 
     /** Channel logo, or a coloured monogram when the channel has no logo (all of V2). */
     private fun bindLogo(img: ImageView, mono: TextView, ch: Channel) {
-        val primary = ch.logo.trim()
-        val fallback = ExternalEpg.logoFor(ch.id, ch.name)
-        val url = primary.ifBlank { fallback }
+        val url = resolveChannelLogo(ch)
+        val fallback = ChannelBranding.lookupVerifiedLogo(ch.name).ifBlank { ExternalEpg.logoFor(ch.id, ch.name) }
         if (url.isBlank()) {
             img.setImageDrawable(null); img.visibility = View.GONE
             mono.visibility = View.VISIBLE; mono.text = initials(ch.name); mono.setTextColor(accentOf(ch))
@@ -2008,22 +2015,23 @@ class MainActivity : AppCompatActivity() {
         portalId: Int = 0
     ): List<Channel> = listed.map { c ->
         val rawLogo = c.logo.trim()
-        val resolvedLogo = when {
+        val explicitLogo = when {
             rawLogo.isBlank() -> ""
             rawLogo.startsWith("http://", true) || rawLogo.startsWith("https://", true) -> rawLogo
             rawLogo.startsWith("/") -> account.origin + rawLogo
             "/" in rawLogo -> "${account.origin}/$rawLogo"
             else -> "${account.origin}/stalker_portal/misc/logos/320/$rawLogo"
         }
+        val rawCat = StalkerProtocol.categoryFor(genres, c.genre, c.name)
         Channel(
             id = c.id,
-            name = c.name,
-            category = StalkerProtocol.categoryFor(genres, c.genre, c.name),
-            logo = resolvedLogo,
+            name = ChannelBranding.cleanChannelName(c.name, rawCat),
+            category = ChannelBranding.cleanCategory(rawCat, c.name),
+            logo = ChannelBranding.resolveLogo(explicitLogo, c.id, c.name),
             portal = true,
             cmd = c.cmd,
             portalId = portalId
-        )
+        ).apply { qualityTag = ChannelBranding.qualityDesignation(c.name, rawCat) }
     }
 
     /** Fast O(1) UI-thread accessor — filtering always happens off the main thread. */
@@ -2610,7 +2618,13 @@ class MainActivity : AppCompatActivity() {
                     val cached = XtreamClient.loadLiveCache(xtreamCacheDir(), account.cacheKey)
                     if (cached.isNotEmpty()) {
                         val mapped = cached.map { ch ->
-                            Channel(id = ch.streamId, name = ch.name, category = ch.categoryName, logo = ch.logo, xtream = true)
+                            Channel(
+                                id = ch.streamId,
+                                name = ChannelBranding.cleanChannelName(ch.name, ch.categoryName),
+                                category = ChannelBranding.cleanCategory(ch.categoryName, ch.name),
+                                logo = ChannelBranding.resolveLogo(ch.logo, ch.streamId, ch.name),
+                                xtream = true
+                            ).apply { qualityTag = ChannelBranding.qualityDesignation(ch.name, ch.categoryName) }
                         }
                         val slice = computeChannelSlice(mapped, xtreamFilterMode, maxPerRow = 250)
                         seedAccents(slice.second)
@@ -2643,7 +2657,13 @@ class MainActivity : AppCompatActivity() {
                         val live = XtreamClient.fetchLiveCatalogue(authedAccount, origin)
                         XtreamClient.saveLiveCache(xtreamCacheDir(), account.cacheKey, live)
                         val mapped = live.map { ch ->
-                            Channel(id = ch.streamId, name = ch.name, category = ch.categoryName, logo = ch.logo, xtream = true)
+                            Channel(
+                                id = ch.streamId,
+                                name = ChannelBranding.cleanChannelName(ch.name, ch.categoryName),
+                                category = ChannelBranding.cleanCategory(ch.categoryName, ch.name),
+                                logo = ChannelBranding.resolveLogo(ch.logo, ch.streamId, ch.name),
+                                xtream = true
+                            ).apply { qualityTag = ChannelBranding.qualityDesignation(ch.name, ch.categoryName) }
                         }
                         val slice = computeChannelSlice(mapped, xtreamFilterMode, maxPerRow = 250)
                         seedAccents(slice.second)
@@ -3051,7 +3071,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         val dlg = AlertDialog.Builder(this)
-            .setView(android.widget.ScrollView(this).apply { addView(container) })
+            .setView(android.widget.ScrollView(this).apply {
+                isFocusable = false
+                isFocusableInTouchMode = false
+                descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+                addView(container)
+            })
             .create()
         dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
         xtreamDialog = dlg
@@ -3238,6 +3263,9 @@ class MainActivity : AppCompatActivity() {
             background = Ui.pill(dp, Accent.SURFACE, 12f).apply {
                 setStroke(px(1).coerceAtLeast(1), 0x4400ECF7)
             }
+            setOnFocusChangeListener { v, f ->
+                (v.background as? GradientDrawable)?.setStroke(px(if (f) 2 else 1).coerceAtLeast(1), if (f) Accent.SIGNAL else 0x4400ECF7)
+            }
         }
         val urlInput = field("Portal URL (e.g. http://new.maxtv.be/stalker_portal/c/)", current.portal)
         val macInput = field("MAC Address (e.g. 00:1A:79:EE:03:9F)", current.mac)
@@ -3272,10 +3300,21 @@ class MainActivity : AppCompatActivity() {
             background = Ui.pill(dp, if (primary) Accent.BRAND else 0xAA19122E.toInt(), 14f).apply {
                 if (!primary) setStroke(px(1).coerceAtLeast(1), 0x44FFFFFF)
             }
+            setOnFocusChangeListener { v, f ->
+                (v.background as? GradientDrawable)?.setStroke(
+                    px(if (f) 2 else if (primary) 0 else 1).coerceAtLeast(if (f) 2 else 0),
+                    if (f) Accent.SIGNAL else 0x44FFFFFF
+                )
+            }
             setOnClickListener { onClick() }
         }
         val dlg = AlertDialog.Builder(this)
-            .setView(android.widget.ScrollView(this).apply { addView(container) })
+            .setView(android.widget.ScrollView(this).apply {
+                isFocusable = false
+                isFocusableInTouchMode = false
+                descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+                addView(container)
+            })
             .create()
         dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
         portalDialog = dlg
@@ -4179,7 +4218,8 @@ class MainActivity : AppCompatActivity() {
                 heroPulse = startDotPulse(heroDot)
                 heroDot.backgroundTintList = ColorStateList.valueOf(if (t.c.v2) Accent.BRAND_LIGHT else Accent.BRAND)
                 (heroDot as? TextView)?.setTextColor(Accent.BRAND_LIGHT)   // over artwork: brighter stop
-                heroBadge.text = (if (t.c.v2) "24/7   ·   " else "") + t.c.category
+                val heroQuality = t.c.qualityTag.ifBlank { ChannelBranding.qualityDesignation(t.c.name, t.c.category) }
+                heroBadge.text = (if (t.c.v2) "24/7   ·   " else "") + t.c.category + "   ·   " + heroQuality
                 heroTitle.text = t.c.name
                 heroChips.addView(chip("▶   Play Live", true).apply { setOnClickListener { performHeroPrimary(t) } })
                 heroChips.addView(chip("Details").apply { setOnClickListener { showHomeChannelDetails(t.c) } })
@@ -4493,8 +4533,9 @@ class MainActivity : AppCompatActivity() {
         if (!healthScanActive) ui.postDelayed(hideInfo, 5000)
     }
     private fun bindInfo(ch: Channel) {
+        val infoQuality = ch.qualityTag.ifBlank { ChannelBranding.qualityDesignation(ch.name, ch.category) }
         infoName.text = ch.name
-        infoCat.text = "${if (ch.v2) "V2 · 24/7" else ch.category}   ${current + 1} of ${shown.size}"
+        infoCat.text = "${if (ch.v2) "V2 · 24/7" else ch.category} · $infoQuality   ${current + 1} of ${shown.size}"
         // The site's top bar names the channel the same way its guide numbers it.
         playerTopTitle.text = "${current + 1} · ${ch.name}"
         // Zapping glitches the channel name into place.
@@ -7599,12 +7640,17 @@ class MainActivity : AppCompatActivity() {
                     chh.name.text = t.c.name
                     val playingNow = layer.visibility == View.VISIBLE && renderedFrame && shown.getOrNull(current)?.key == t.c.key
                     val result = channelPlaybackResults[t.c.key]
+                    val qualityBadge = t.c.qualityTag.ifBlank { ChannelBranding.qualityDesignation(t.c.name, t.c.category) }
                     val (badgeText, badgeColor) = when {
-                        playingNow -> "PLAYING" to Accent.OK
-                        result?.outcome == ChannelPlaybackOutcome.WORKING -> "WORKING" to Accent.OK
+                        playingNow -> "PLAYING · $qualityBadge" to Accent.OK
+                        result?.outcome == ChannelPlaybackOutcome.WORKING -> "WORKING · $qualityBadge" to Accent.OK
                         result?.outcome == ChannelPlaybackOutcome.FAILED -> "FAILED" to Accent.BAD
                         result?.outcome == ChannelPlaybackOutcome.NO_FRAME -> "NO FRAME" to Accent.WARN
-                        else -> "NOT CHECKED" to 0x59FFFFFF
+                        else -> qualityBadge to when (qualityBadge) {
+                            "4K UHD" -> Accent.WARN
+                            "FHD", "HD" -> Accent.SIGNAL
+                            else -> 0x44FFFFFF
+                        }
                     }
                     chh.badge.text = badgeText; chh.badgeBg.setColor(badgeColor)
                     // The badge text keeps the scan verdict; the dot is the live indicator: red, pulsing.
@@ -7623,8 +7669,8 @@ class MainActivity : AppCompatActivity() {
                     watchers.removeAll { it.get() == null || it.get() == nowCaption }
                     watchers.add(WeakReference(nowCaption))
                     val logo = chh.logo; val mono = chh.mono
-                    val fallbackLogo = ExternalEpg.logoFor(t.c.id, t.c.name)
-                    val tileLogo = t.c.logo.trim().ifBlank { fallbackLogo }
+                    val fallbackLogo = ChannelBranding.lookupVerifiedLogo(t.c.name).ifBlank { ExternalEpg.logoFor(t.c.id, t.c.name) }
+                    val tileLogo = ChannelBranding.resolveLogo(t.c.logo, t.c.id, t.c.name)
                     if (tileLogo.isBlank()) {
                         logo.setImageDrawable(null); logo.visibility = View.GONE
                         mono.visibility = View.VISIBLE; mono.text = initials(t.c.name)
