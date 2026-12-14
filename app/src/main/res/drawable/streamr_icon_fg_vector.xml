@@ -4,74 +4,87 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Chrome obsidian tile: brushed metal from graphite to near-black. -->
+    <!-- Machined Obsidian Squircle Base -->
     <path
-        android:pathData="M34,14 L74,14 A20,20 0 0,1 94,34 L94,74 A20,20 0 0,1 74,94 L34,94 A20,20 0 0,1 14,74 L14,34 A20,20 0 0,1 34,14 Z">
+        android:pathData="M32,14 L76,14 A18,18 0 0,1 94,32 L94,76 A18,18 0 0,1 76,94 L32,94 A18,18 0 0,1 14,76 L14,32 A18,18 0 0,1 32,14 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
-                android:startX="54" android:startY="14"
-                android:endX="54" android:endY="94"
-                android:startColor="#FF23232E"
-                android:centerColor="#FF14141B"
-                android:endColor="#FF09090D" />
+                android:startX="22" android:startY="14"
+                android:endX="86" android:endY="94"
+                android:startColor="#FF1D1E2A"
+                android:centerColor="#FF101118"
+                android:endColor="#FF07070B" />
         </aapt:attr>
     </path>
-    <!-- Liquid glass lens: the top half takes a soft specular sheen. -->
+
+    <!-- Upper Glass Specular Lens Highlight -->
     <path
-        android:pathData="M34,14 L74,14 A20,20 0 0,1 94,34 L94,54 L14,54 L14,34 A20,20 0 0,1 34,14 Z">
+        android:pathData="M32,14 L76,14 A18,18 0 0,1 94,32 L94,48 C78,42 30,42 14,48 L14,32 A18,18 0 0,1 32,14 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
                 android:startX="54" android:startY="14"
-                android:endX="54" android:endY="54"
-                android:startColor="#38FFFFFF"
+                android:endX="54" android:endY="48"
+                android:startColor="#2EFFFFFF"
                 android:endColor="#00FFFFFF" />
         </aapt:attr>
     </path>
-    <!-- Film strip perforations down both edges. -->
+
+    <!-- Outer Open Orbital Aperture Arc (Chrome -> Amber) -->
     <path
-        android:pathData="M22,29 L22.1,29 A1.5,1.5 0 0,1 23.6,30.5 L23.6,40.5 A1.5,1.5 0 0,1 22.1,42 L22,42 A1.5,1.5 0 0,1 20.5,40.5 L20.5,30.5 A1.5,1.5 0 0,1 22,29 Z"
-        android:fillColor="#2EFFFFFF" />
-    <path
-        android:pathData="M22,46 L22.1,46 A1.5,1.5 0 0,1 23.6,47.5 L23.6,57.5 A1.5,1.5 0 0,1 22.1,59 L22,59 A1.5,1.5 0 0,1 20.5,57.5 L20.5,47.5 A1.5,1.5 0 0,1 22,46 Z"
-        android:fillColor="#2EFFFFFF" />
-    <path
-        android:pathData="M22,63 L22.1,63 A1.5,1.5 0 0,1 23.6,64.5 L23.6,74.5 A1.5,1.5 0 0,1 22.1,76 L22,76 A1.5,1.5 0 0,1 20.5,74.5 L20.5,64.5 A1.5,1.5 0 0,1 22,63 Z"
-        android:fillColor="#2EFFFFFF" />
-    <path
-        android:pathData="M86,29 L86.1,29 A1.5,1.5 0 0,1 87.6,30.5 L87.6,40.5 A1.5,1.5 0 0,1 86.1,42 L86,42 A1.5,1.5 0 0,1 84.5,40.5 L84.5,30.5 A1.5,1.5 0 0,1 86,29 Z"
-        android:fillColor="#2EFFFFFF" />
-    <path
-        android:pathData="M86,46 L86.1,46 A1.5,1.5 0 0,1 87.6,47.5 L87.6,57.5 A1.5,1.5 0 0,1 86.1,59 L86,59 A1.5,1.5 0 0,1 84.5,57.5 L84.5,47.5 A1.5,1.5 0 0,1 86,46 Z"
-        android:fillColor="#2EFFFFFF" />
-    <path
-        android:pathData="M86,63 L86.1,63 A1.5,1.5 0 0,1 87.6,64.5 L87.6,74.5 A1.5,1.5 0 0,1 86.1,76 L86,76 A1.5,1.5 0 0,1 84.5,74.5 L84.5,64.5 A1.5,1.5 0 0,1 86,63 Z"
-        android:fillColor="#2EFFFFFF" />
-    <!-- The S: one continuous chrome ribbon, white specular at the head, amber at the tail. -->
-    <path
-        android:pathData="M70,40 C70,32 62,28 54,28 C44,28 36,33 36,41 C36,49 44,52 54,54 C64,56 72,60 72,68 C72,76 64,80 54,80 C44,80 36,76 36,68"
-        android:strokeWidth="9"
+        android:pathData="M73,37 A25.5,25.5 0 1,0 73,71"
+        android:strokeWidth="3.6"
         android:strokeLineCap="round"
-        android:strokeLineJoin="round"
         android:fillColor="#00000000">
         <aapt:attr name="android:strokeColor">
             <gradient
                 android:type="linear"
-                android:startX="36" android:startY="28"
-                android:endX="72" android:endY="80"
-                android:startColor="#FFFFFFFF"
-                android:centerColor="#FFDDE6F0"
+                android:startX="29" android:startY="32"
+                android:endX="74" android:endY="76"
+                android:startColor="#FFB9A6FF"
+                android:centerColor="#FFF6F8FA"
                 android:endColor="#FFFFC46B" />
         </aapt:attr>
     </path>
-    <!-- Amber sprocket light at the head of the ribbon. -->
+
+    <!-- Split Play Prism: Upper Specular Chrome Wing -->
     <path
-        android:pathData="M70,36.5 A3.5,3.5 0 1,1 69.99,36.5 Z"
+        android:pathData="M43,39 C43,36.8 45.4,35.5 47.3,36.6 L68.8,48.9 C70.5,49.9 70.3,52.3 68.4,52.7 L45.8,52.7 C44.2,52.7 43,51.4 43,49.8 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="43" android:startY="36"
+                android:endX="69" android:endY="53"
+                android:startColor="#FFFFFFFF"
+                android:endColor="#FFD5DFEB" />
+        </aapt:attr>
+    </path>
+
+    <!-- Split Play Prism: Lower Warm Liquid-Amber Wing -->
+    <path
+        android:pathData="M43,58.2 C43,56.6 44.2,55.3 45.8,55.3 L68.4,55.3 C70.3,55.7 70.5,58.1 68.8,59.1 L47.3,71.4 C45.4,72.5 43,71.2 43,69.0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="43" android:startY="55"
+                android:endX="68" android:endY="72"
+                android:startColor="#FFFFD896"
+                android:endColor="#FFFFA938" />
+        </aapt:attr>
+    </path>
+
+    <!-- Broadcast Beacon Halo & Core in the Aperture Opening -->
+    <path
+        android:pathData="M79,48.5 A5.5,5.5 0 1,1 78.99,48.5 Z"
+        android:fillColor="#38FFC46B" />
+    <path
+        android:pathData="M79,51 A3,3 0 1,1 78.99,51 Z"
         android:fillColor="#FFFFC46B" />
-    <!-- Violet rim light: the glass edge of the tile. -->
+
+    <!-- Precision Chromatic Glass Rim -->
     <path
-        android:pathData="M34,14 L74,14 A20,20 0 0,1 94,34 L94,74 A20,20 0 0,1 74,94 L34,94 A20,20 0 0,1 14,74 L14,34 A20,20 0 0,1 34,14 Z"
+        android:pathData="M32,14 L76,14 A18,18 0 0,1 94,32 L94,76 A18,18 0 0,1 76,94 L32,94 A18,18 0 0,1 14,76 L14,32 A18,18 0 0,1 32,14 Z"
         android:strokeWidth="1.4"
         android:fillColor="#00000000">
         <aapt:attr name="android:strokeColor">
@@ -79,9 +92,9 @@
                 android:type="linear"
                 android:startX="14" android:startY="14"
                 android:endX="94" android:endY="94"
-                android:startColor="#66B9A6FF"
-                android:centerColor="#33FFFFFF"
-                android:endColor="#66FFC46B" />
+                android:startColor="#73B9A6FF"
+                android:centerColor="#38FFFFFF"
+                android:endColor="#73FFC46B" />
         </aapt:attr>
     </path>
 </vector>

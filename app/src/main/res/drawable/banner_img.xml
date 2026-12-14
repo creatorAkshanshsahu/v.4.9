@@ -4,82 +4,113 @@
     android:height="180dp"
     android:viewportWidth="320"
     android:viewportHeight="180">
-    <!-- Liquid Chrome obsidian Leanback banner card -->
+    <!-- Monolith Obsidian Leanback Banner Base -->
     <path android:pathData="M0,0 L320,0 L320,180 L0,180 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
                 android:startX="0" android:startY="0"
                 android:endX="320" android:endY="180"
-                android:startColor="#FF14141D"
-                android:centerColor="#FF0B0B10"
-                android:endColor="#FF050508" />
+                android:startColor="#FF161722"
+                android:centerColor="#FF0D0E14"
+                android:endColor="#FF06060A" />
         </aapt:attr>
     </path>
-    <!-- Soft violet-amber top bloom -->
-    <path android:pathData="M0,0 L320,0 L320,90 L0,90 Z">
+
+    <!-- Soft Ambient Horizon Glow -->
+    <path android:pathData="M0,0 L320,0 L320,96 L0,96 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
                 android:startX="160" android:startY="0"
-                android:endX="160" android:endY="90"
-                android:startColor="#26B9A6FF"
+                android:endX="160" android:endY="96"
+                android:startColor="#24B9A6FF"
                 android:endColor="#00000000" />
         </aapt:attr>
     </path>
-    <!-- Centered Liquid Chrome S cinema tile -->
+
+    <!-- Centered Squircle Seal -->
     <path
-        android:pathData="M134,36 L186,36 A18,18 0 0,1 204,54 L204,106 A18,18 0 0,1 186,124 L134,124 A18,18 0 0,1 116,106 L116,54 A18,18 0 0,1 134,36 Z">
+        android:pathData="M132,32 L188,32 A18,18 0 0,1 206,50 L206,106 A18,18 0 0,1 188,124 L132,124 A18,18 0 0,1 114,106 L114,50 A18,18 0 0,1 132,32 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
-                android:startX="160" android:startY="36"
-                android:endX="160" android:endY="124"
-                android:startColor="#FF262632"
-                android:centerColor="#FF15151C"
-                android:endColor="#FF09090D" />
+                android:startX="120" android:startY="32"
+                android:endX="200" android:endY="124"
+                android:startColor="#FF212230"
+                android:centerColor="#FF12131B"
+                android:endColor="#FF08080C" />
         </aapt:attr>
     </path>
     <path
-        android:pathData="M134,36 L186,36 A18,18 0 0,1 204,54 L204,106 A18,18 0 0,1 186,124 L134,124 A18,18 0 0,1 116,106 L116,54 A18,18 0 0,1 134,36 Z"
+        android:pathData="M132,32 L188,32 A18,18 0 0,1 206,50 L206,106 A18,18 0 0,1 188,124 L132,124 A18,18 0 0,1 114,106 L114,50 A18,18 0 0,1 132,32 Z"
         android:strokeWidth="1.6"
         android:fillColor="#00000000">
         <aapt:attr name="android:strokeColor">
             <gradient
                 android:type="linear"
-                android:startX="116" android:startY="36"
-                android:endX="204" android:endY="124"
-                android:startColor="#88B9A6FF"
-                android:centerColor="#44FFFFFF"
-                android:endColor="#88FFC46B" />
+                android:startX="114" android:startY="32"
+                android:endX="206" android:endY="124"
+                android:startColor="#80B9A6FF"
+                android:centerColor="#40FFFFFF"
+                android:endColor="#80FFC46B" />
         </aapt:attr>
     </path>
-    <!-- Continuous chrome-to-amber S ribbon -->
+
+    <!-- Open Orbital Aperture Ring -->
     <path
-        android:pathData="M178,64 C178,55 169,50 160,50 C148,50 139,56 139,65 C139,74 148,78 160,80 C172,82 181,87 181,96 C181,105 172,110 160,110 C148,110 139,105 139,96"
-        android:strokeWidth="10"
+        android:pathData="M181,59 A28.5,28.5 0 1,0 181,97"
+        android:strokeWidth="4.2"
         android:strokeLineCap="round"
-        android:strokeLineJoin="round"
         android:fillColor="#00000000">
         <aapt:attr name="android:strokeColor">
             <gradient
                 android:type="linear"
-                android:startX="139" android:startY="50"
-                android:endX="181" android:endY="110"
-                android:startColor="#FFFFFFFF"
-                android:centerColor="#FFDDE6F0"
+                android:startX="132" android:startY="52"
+                android:endX="182" android:endY="102"
+                android:startColor="#FFB9A6FF"
+                android:centerColor="#FFF6F8FA"
                 android:endColor="#FFFFC46B" />
         </aapt:attr>
     </path>
-    <!-- Amber cinema sprocket dot -->
-    <path android:pathData="M178,60 A3.8,3.8 0 1,1 177.99,60 Z" android:fillColor="#FFFFC46B" />
-    <!-- Bottom chrome + amber accent hairline -->
-    <path android:pathData="M112,146 L208,146" android:strokeWidth="2.4" android:strokeLineCap="round">
+
+    <!-- Upper Play Prism Wing -->
+    <path
+        android:pathData="M148,61 C148,58.6 150.6,57.2 152.7,58.4 L176.5,72.0 C178.4,73.1 178.1,75.8 176.0,76.3 L151.2,76.3 C149.4,76.3 148,74.9 148,73.1 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="148" android:startY="58"
+                android:endX="177" android:endY="76"
+                android:startColor="#FFFFFFFF"
+                android:endColor="#FFD5DFEB" />
+        </aapt:attr>
+    </path>
+
+    <!-- Lower Play Prism Wing -->
+    <path
+        android:pathData="M148,82.9 C148,81.1 149.4,79.7 151.2,79.7 L176.0,79.7 C178.1,80.2 178.4,82.9 176.5,84.0 L152.7,97.6 C150.6,98.8 148,97.4 148,95.0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="148" android:startY="80"
+                android:endX="176" android:endY="98"
+                android:startColor="#FFFFD896"
+                android:endColor="#FFFFA938" />
+        </aapt:attr>
+    </path>
+
+    <!-- Amber Broadcast Beacon -->
+    <path android:pathData="M188,71.5 A6.5,6.5 0 1,1 187.99,71.5 Z" android:fillColor="#38FFC46B" />
+    <path android:pathData="M188,74.5 A3.5,3.5 0 1,1 187.99,74.5 Z" android:fillColor="#FFFFC46B" />
+
+    <!-- Bottom Chrome-to-Amber Accent Line -->
+    <path android:pathData="M108,146 L212,146" android:strokeWidth="2.4" android:strokeLineCap="round">
         <aapt:attr name="android:strokeColor">
             <gradient
                 android:type="linear"
-                android:startX="112" android:startY="146"
-                android:endX="208" android:endY="146"
+                android:startX="108" android:startY="146"
+                android:endX="212" android:endY="146"
                 android:startColor="#00FFFFFF"
                 android:centerColor="#FFFFFFFF"
                 android:endColor="#FFFFC46B" />
