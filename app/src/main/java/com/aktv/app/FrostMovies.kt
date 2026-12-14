@@ -412,11 +412,16 @@ internal object FrostHttp {
             val request = chain.request()
             val sameOrigin = origin.scheme == request.url.scheme && origin.host == request.url.host && origin.port == request.url.port
             val movieBoxRedirect = !sameOrigin && VidLinkClient.isMovieBoxCdn(request.url.toString())
-            val builder = request.newBuilder().header("User-Agent", TgHttp.USER_AGENT)
+            val builder = request.newBuilder()
+                .header("User-Agent", if (VidLinkClient.isMovieBoxCdn(request.url.toString())) "okhttp/4.12.0" else TgHttp.USER_AGENT)
             source.headers.forEach { (name, value) ->
+                val isMovieBoxReq = VidLinkClient.isMovieBoxCdn(request.url.toString())
+                if (isMovieBoxReq && name.equals("user-agent", true) && value.startsWith("Mozilla/", true)) {
+                    return@forEach
+                }
                 builder.removeHeader(name)
                 val scoped = name.equals("authorization", true) || name.equals("cookie", true) || name.startsWith("x-", true)
-                val foreignRefererOnMovieBox = movieBoxRedirect &&
+                val foreignRefererOnMovieBox = (movieBoxRedirect || isMovieBoxReq) &&
                     (name.equals("referer", true) || name.equals("origin", true)) &&
                     !value.contains("moviebox", true) && !value.contains("inmoviebox", true) && !value.contains("aoneroom", true)
                 if ((!scoped || sameOrigin) && !foreignRefererOnMovieBox) builder.header(name, value)
@@ -435,7 +440,10 @@ internal object FrostHttp {
         val body = response.body ?: return response
         if (response.code !in 200..299) return response
         val ct = response.header("Content-Type").orEmpty().lowercase(Locale.US)
-        if (ct.contains("json") || ct.contains("mpegurl") || ct.contains("dash")) return response
+        if (ct.contains("json") || ct.contains("mpegurl") || ct.contains("dash") ||
+            ct.contains("mp4") || ct.contains("matroska") || ct.contains("webm") || ct.contains("audio/")) {
+            return response
+        }
         return try {
             val source = body.source()
             source.request(512)

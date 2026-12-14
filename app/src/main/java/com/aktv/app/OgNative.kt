@@ -118,7 +118,9 @@ internal object OgNative {
             },
             "autoembed" to {
                 val raw = runCatching { AutoEmbedClient.resolve(title) }.getOrDefault(emptyList())
-                FrostPreflight.keep(raw.take(10), maxWaitSeconds = 3L)
+                val uhd = raw.filter { it.quality.contains("2160") || it.quality.contains("4k", true) }
+                val candidates = (raw.take(10) + uhd).distinctBy { it.identity }
+                FrostPreflight.keep(candidates, maxWaitSeconds = 3L)
             },
             "archive" to {
                 val raw = runCatching { ArchiveOrgClient.resolve(title) }.getOrDefault(emptyList())

@@ -838,7 +838,7 @@ class MoviePlayerActivity : Activity() {
         val budgetMs = if (pinnedOg) 90_000L else 60_000L
         if (SystemClock.elapsedRealtime() - startupAt > budgetMs) { fail("No picture within ${budgetMs / 1000} seconds. Try another source or retry."); return }
         val next = sources.firstOrNull { recovery.take(it) }
-        if (next != null) startSource(next, !isUltraHdSource(next) && softwareRetried.contains(next.provider))
+        if (next != null) startSource(next, softwareRetried.contains(next.provider))
         else nextAlternativeProvider()?.let { resolve(it) } ?: fail(lastFailure.ifBlank { "No playable native movie source. Try again later or select another provider." })
     }
 
@@ -863,15 +863,16 @@ class MoviePlayerActivity : Activity() {
                 spatialAudio.enabled = true
             }
             val capH = if (isUltraHd) 2160 else if (television) 720 else 1080
-            val baseProfile = NativePlaybackPolicy.profile(television, lowMemory, software && !isUltraHd, capH)
+            val baseProfile = NativePlaybackPolicy.profile(television, lowMemory, software, capH)
             val profile = if (isUltraHd) {
                 baseProfile.copy(
-                    synchronous = false,
-                    softwareFirst = false,
+                    // Keep TV MediaCodec synchronous queueing (v5.4.82 fix): async queueing stalls 4K TV decoders.
+                    synchronous = baseProfile.synchronous,
+                    softwareFirst = software,
                     preferAvc = false,
                     maxBitrate = Int.MAX_VALUE,
                     maxFrameRate = Int.MAX_VALUE,
-                    bufferBytes = maxOf(baseProfile.bufferBytes, 64 * 1024 * 1024)
+                    bufferBytes = if (television) 32 * 1024 * 1024 else maxOf(baseProfile.bufferBytes, 64 * 1024 * 1024)
                 )
             } else baseProfile
             val preferHindi = getSharedPreferences("aktv", MODE_PRIVATE).getString("preferred_audio_lang", "hi") != "en" ||
@@ -894,8 +895,13 @@ class MoviePlayerActivity : Activity() {
                 }
                 setParameters(b)
             }
+            val loadControl = if (isUltraHd) {
+                FrostMedia.ultraHdBuffers(profile)
+            } else {
+                FrostMedia.buffers(profile, fastFirstFrame = source.format == VodFormat.MP4)
+            }
             val owner = ExoPlayer.Builder(this, NativePlaybackPolicy.renderers(this, profile))
-                .setTrackSelector(selector).setLoadControl(FrostMedia.buffers(profile, fastFirstFrame = isUltraHd || source.format == VodFormat.MP4))
+                .setTrackSelector(selector).setLoadControl(loadControl)
                 .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build()
             player = owner; view.player = owner
             spatialAudio.attach(owner)
@@ -1127,7 +1133,7 @@ class MoviePlayerActivity : Activity() {
                 // address as the other container before spending the viewer's next provider on it.
                 if (problem.http == null && retryOtherContainer(source, problem)) return@post
                 when {
-                    problem.family == PlaybackDiagnostics.Family.DECODER && !isUltraHdSource(source) && retrySoftware(source) -> Unit
+                    problem.family == PlaybackDiagnostics.Family.DECODER && retrySoftware(source) -> Unit
                     sourceRecovery.refreshNotFound(source.provider, problem.http) ->
                         resolve(source.provider, avoidIdentity = source.identity, fresh = true)
                     recovery.refresh(source.provider, problem.http) -> resolve(source.provider, preferred = source.identity, fresh = true)
@@ -1220,13 +1226,13 @@ class MoviePlayerActivity : Activity() {
                     status.text = "Playing · ${activeSource.label}"
                 }
                 val isUhd = isUltraHdSource(activeSource)
-                val startupBudgetMs = if (pinnedOg || isUhd) 90_000L else 60_000L
+                val startupBudgetMs = if (pinnedOg || isUhd) 120_000L else 60_000L
                 val firstFrameBudgetMs = when {
-                    isUhd -> 28_000L
+                    isUhd -> 45_000L
                     activeSource?.format == VodFormat.MP4 -> 22_000L
                     else -> 16_000L
                 }
-                val rebufferBudgetMs = if (sourceConfirmed) 45_000L else if (isUhd) 26_000L else 18_000L
+                val rebufferBudgetMs = if (sourceConfirmed) 45_000L else if (isUhd) 38_000L else 18_000L
                 when {
                     startupAt > 0 && now - startupAt >= startupBudgetMs -> fail("No picture within ${startupBudgetMs / 1000} seconds. Retry or choose another provider.")
                     !frame && attemptAt > 0 && now - attemptAt >= firstFrameBudgetMs -> {
@@ -1234,7 +1240,7 @@ class MoviePlayerActivity : Activity() {
                         lastFailure = if (isUhd) "4K decoder did not render in ${firstFrameBudgetMs / 1000}s · switching to next available quality."
                             else "No picture from this movie source within ${firstFrameBudgetMs / 1000} seconds."
                         val source = currentSource
-                        if (source == null || (!retryWithoutSubtitles(source) && (isUhd || trace?.canRetryDecoder() != true || !retrySoftware(source)))) {
+                        if (source == null || (!retryWithoutSubtitles(source) && (trace?.canRetryDecoder() != true || !retrySoftware(source)))) {
                             nextSource()
                         }
                     }
@@ -1591,6 +1597,13 @@ class MoviePlayerActivity : Activity() {
         }
         val qualityOptions = mutableListOf<Pair<String, Int>>("Auto (Best)" to Int.MAX_VALUE)
         val sortedHeights = if (heights.isNotEmpty()) heights.sortedDescending() else listOf(1080, 720, 480, 360)
+        val uhdStreamCandidate = (ogCache + sources).firstOrNull {
+            isUltraHdSource(it) && !downSourceIdentities.contains(it.identity)
+        }
+        val activeAlreadyUhd = isUltraHdSource(currentSource)
+        if (2160 !in heights && uhdStreamCandidate != null) {
+            qualityOptions += "4K (2160p)" to 2160
+        }
         for (h in sortedHeights) {
             val label = when {
                 h >= 2160 -> "4K (${h}p)"
@@ -1669,7 +1682,12 @@ class MoviePlayerActivity : Activity() {
             })
         }
         for ((label, maxH) in qualityOptions) {
-            val active = if (maxH == Int.MAX_VALUE) currentMaxH == Int.MAX_VALUE else currentMaxH == maxH
+            val isSwitchTo2160 = maxH == 2160 && 2160 !in heights && uhdStreamCandidate != null && currentSource?.identity != uhdStreamCandidate.identity
+            val active = when {
+                maxH == 2160 && 2160 !in heights -> activeAlreadyUhd
+                maxH == Int.MAX_VALUE -> currentMaxH == Int.MAX_VALUE
+                else -> currentMaxH == maxH
+            }
             val row = LinearLayout(this).apply {
                 id = View.generateViewId()
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -1683,6 +1701,15 @@ class MoviePlayerActivity : Activity() {
                     radiusDp = 12f
                 )
                 setOnClickListener {
+                    dialog?.dismiss()
+                    if (isSwitchTo2160 && uhdStreamCandidate != null) {
+                        desiredPlay = true
+                        pinnedOg = uhdStreamCandidate.provider == FrostProvider.OG
+                        startupAt = SystemClock.elapsedRealtime()
+                        val siblingList = listOf(uhdStreamCandidate) + (ogCache + sources).filter { it.identity != uhdStreamCandidate.identity }
+                        begin(uhdStreamCandidate.provider, uhdStreamCandidate, overrideSources = siblingList)
+                        return@setOnClickListener
+                    }
                     if (owner != null && player === owner) {
                         val b = owner.trackSelectionParameters.buildUpon()
                         if (maxH == Int.MAX_VALUE) {
@@ -1692,7 +1719,6 @@ class MoviePlayerActivity : Activity() {
                         }
                         owner.trackSelectionParameters = b.build()
                     }
-                    dialog?.dismiss()
                     updateWatchTime()
                     Toast.makeText(this@MoviePlayerActivity, "Quality: $label", Toast.LENGTH_SHORT).show()
                 }

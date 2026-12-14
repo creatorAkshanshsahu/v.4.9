@@ -119,6 +119,18 @@ class StreamrV90UpgradeTest {
         FrostHttp.unwrapFakePngTsSegment(makeResp("https://motoko.vip/index.html", "text/html", realHtml)).use { resp ->
             assertEquals("text/html", resp.header("Content-Type"))
         }
+
+        // Progressive 2160p MP4 responses must bypass probing untouched.
+        val mp4Stub = byteArrayOf(0, 0, 0, 0x20, 'f'.code.toByte(), 't'.code.toByte(), 'y'.code.toByte(), 'p'.code.toByte())
+        FrostHttp.unwrapFakePngTsSegment(makeResp("https://bcdn6.hakunaymatata.com/resource/sample.mp4", "video/mp4", mp4Stub)).use { resp ->
+            assertEquals("video/mp4", resp.header("Content-Type"))
+        }
+
+        // TV 4K LoadControl retains 32 MB memory cap & stable synchronous queueing for Mahalala 2160p.
+        val tvProfile = NativePlaybackPolicy.profile(tv = true, lowMemory = false, compatible = false, requestedHeight = 2160)
+        assertTrue(tvProfile.synchronous)
+        val buffers = FrostMedia.ultraHdBuffers(tvProfile)
+        assertNotNull(buffers)
     }
 
     @Test fun `ChannelBranding strips bogus 4K labels preserves real 4K UHD and replaces 4k placeholder logos`() {

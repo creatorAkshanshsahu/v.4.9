@@ -302,8 +302,14 @@ internal object AutoEmbedClient {
                 }
             }
             val finalHeaders = when {
+                VidLinkClient.isMovieBoxCdn(url) -> {
+                    // MovieBox edge CDNs (bcdn6.hakunaymatata.com, etc.) answer HTTP 206 fastest with bare
+                    // okhttp/4.12.0 UA and no foreign Referer, while returning HTTP 428/429 on Chrome UA / nxsha Referer.
+                    apiHeaders.filterKeys {
+                        !it.equals("referer", true) && !it.equals("origin", true) && !it.equals("user-agent", true)
+                    } + mapOf("User-Agent" to "okhttp/4.12.0")
+                }
                 apiHeaders.isNotEmpty() -> apiHeaders
-                VidLinkClient.isMovieBoxCdn(url) -> mapOf("User-Agent" to VidLinkClient.MOVIEBOX_USER_AGENT)
                 else -> mapOf(
                     "User-Agent" to UA,
                     "Referer" to "$PLAYER_SITE/",

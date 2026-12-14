@@ -288,43 +288,66 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
         canvas.drawRect(0f, 0f, w, h, glowPaint)
 
         val short = h < 420 * dp
-        // Atmospheric Netflix-inspired crimson/gold cinema light curtains and anamorphic flare (no protruding double-N bars)
+        // Three sweeping spectral Netflix-style Crimson ribbons rising behind the crest
         val beamIn = window(0.05f, 0.56f)
-        val spectralSpread = window(0.44f, 0.88f)
-        val markIn = window(0.20f, 0.56f)
-        val markSide = minOf(w, h) * (if (short) 0.34f else 0.36f) * (0.86f + 0.14f * markIn)
-        val markCy = h * (if (short) 0.35f else 0.36f)
-        markRect.set(cx - markSide / 2, markCy - markSide / 2, cx + markSide / 2, markCy + markSide / 2)
-
+        val spectralSpread = window(0.56f, 0.88f)
         if (beamIn > 0f) {
-            // Soft anamorphic crimson -> gold horizontal cinema lens sweep behind the crest
-            val flareW = w * (0.22f + 0.32f * beamIn)
-            val flareH = 2.5f * dp
-            flashPaint.shader = android.graphics.LinearGradient(
-                cx - flareW, markCy, cx + flareW, markCy,
-                intArrayOf(Color.TRANSPARENT, Accent.BRAND, Accent.GOLD, Accent.BRAND, Color.TRANSPARENT),
-                floatArrayOf(0f, 0.25f, 0.5f, 0.75f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            flashPaint.alpha = (alpha * 0.72f * (1f - spectralSpread * 0.45f)).toInt().coerceIn(0, 255)
-            canvas.drawRoundRect(cx - flareW, markCy - flareH, cx + flareW, markCy + flareH, flareH, flareH, flashPaint)
-            flashPaint.shader = null
+            val halfW = (if (short) 44f else 56f) * dp * (1f + spectralSpread * 1.4f)
+            val topY = h * 0.16f
+            val botY = h * 0.62f
+            val pillarW = (14f * dp) * (1f - spectralSpread * 0.35f)
+            val leftX = cx - halfW
+            val rightX = cx + halfW
 
-            // Subtle spectral vertical light curtains fanning outward behind the squircle
-            val rays = intArrayOf(0xFFE50914.toInt(), 0xFFFF3B4E.toInt(), 0xFFFFB84D.toInt(), 0xFF7B61FF.toInt())
-            val curtainEnv = minOf(1f, beamIn * 1.4f) * (1f - exit * 0.6f)
-            for (rIdx in -5..5) {
-                val col = rays[kotlin.math.abs(rIdx) % rays.size]
-                val distFade = 1f - kotlin.math.abs(rIdx) / 6.2f
-                val rayAlpha = (alpha * 0.16f * curtainEnv * distFade).toInt().coerceIn(0, 255)
-                flashPaint.color = Ui.alpha(col, rayAlpha / 255f)
-                val rx = cx + rIdx * (18f + spectralSpread * 46f) * dp
-                val rw = (2.5f + (5 - kotlin.math.abs(rIdx)) * 0.7f) * dp
-                canvas.drawRect(rx - rw / 2f, h * 0.14f, rx + rw / 2f, h * 0.78f, flashPaint)
+            // Left deep burgundy pillar
+            flashPaint.shader = null
+            flashPaint.color = Color.argb((alpha * minOf(1f, beamIn * 1.8f) * (1f - spectralSpread * 0.7f)).toInt(), 158, 6, 16)
+            val riseLeft = botY - (botY - topY) * beamIn
+            canvas.drawRect(leftX, riseLeft, leftX + pillarW, botY, flashPaint)
+
+            // Right pillar
+            val riseRight = topY + (botY - topY) * window(0.18f, 0.56f)
+            canvas.drawRect(rightX - pillarW, topY, rightX, riseRight, flashPaint)
+
+            // Central blazing diagonal crimson ribbon fold
+            val diag = window(0.10f, 0.52f)
+            if (diag > 0f) {
+                val p = android.graphics.Path().apply {
+                    moveTo(leftX, riseLeft)
+                    lineTo(leftX + pillarW, riseLeft)
+                    lineTo(leftX + pillarW + (rightX - leftX - pillarW) * diag, riseLeft + (botY - riseLeft) * diag)
+                    lineTo(leftX + (rightX - leftX - pillarW) * diag, riseLeft + (botY - riseLeft) * diag)
+                    close()
+                }
+                flashPaint.shader = android.graphics.LinearGradient(
+                    leftX, riseLeft, rightX, botY,
+                    Color.argb((alpha * (1f - spectralSpread * 0.65f)).toInt(), 255, 68, 78),
+                    Color.argb((alpha * (1f - spectralSpread * 0.65f)).toInt(), 229, 9, 20),
+                    Shader.TileMode.CLAMP
+                )
+                canvas.drawPath(p, flashPaint)
+                flashPaint.shader = null
+            }
+
+            // Subtle spectral vertical flares spreading outward as the logo lands
+            if (spectralSpread > 0.02f) {
+                val rays = intArrayOf(0xFFE50914.toInt(), 0xFFFF3B4E.toInt(), 0xFFFFB84D.toInt(), 0xFF7B61FF.toInt())
+                for (rIdx in -5..5) {
+                    val col = rays[kotlin.math.abs(rIdx) % rays.size]
+                    val rayAlpha = (alpha * 0.24f * spectralSpread * (1f - kotlin.math.abs(rIdx) / 6.5f)).toInt().coerceIn(0, 255)
+                    flashPaint.color = Ui.alpha(col, rayAlpha / 255f)
+                    val rx = cx + rIdx * (26f + spectralSpread * 54f) * dp
+                    val rw = (3f + (5 - kotlin.math.abs(rIdx)) * 0.8f) * dp
+                    canvas.drawRect(rx - rw / 2f, h * 0.14f, rx + rw / 2f, h * 0.78f, flashPaint)
+                }
             }
         }
 
-        // Centered brand squircle crest springs forward cleanly
+        // Centered brand squircle crest springs forward cleanly over the ribbons
+        val markIn = window(0.24f, 0.56f)
+        val markSide = minOf(w, h) * (if (short) 0.28f else 0.30f) * (0.86f + 0.14f * markIn)
+        val markCy = h * (if (short) 0.36f else 0.38f)
+        markRect.set(cx - markSide / 2, markCy - markSide / 2, cx + markSide / 2, markCy + markSide / 2)
         iconMark?.let {
             if (markIn > 0f) {
                 it.colorFilter = null

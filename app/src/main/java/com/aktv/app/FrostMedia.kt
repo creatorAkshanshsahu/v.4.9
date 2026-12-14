@@ -40,6 +40,16 @@ internal object FrostMedia {
         .setBackBuffer(10_000, false).setTargetBufferBytes(profile.bufferBytes)
         .setPrioritizeTimeOverSizeThresholds(true).build()
 
+    fun ultraHdBuffers(profile: NativePlaybackPolicy.Profile): DefaultLoadControl = DefaultLoadControl.Builder()
+        .setBufferDurationsMs(
+            maxOf(profile.minBufferMs, 10_000),
+            maxOf(profile.maxBufferMs, 30_000),
+            2_500,
+            5_000
+        )
+        .setBackBuffer(10_000, false).setTargetBufferBytes(profile.bufferBytes)
+        .setPrioritizeTimeOverSizeThresholds(true).build()
+
     fun item(source: FrostSource): MediaItem = MediaItem.Builder().setMediaId(source.identity)
         .setUri(source.url)
         .setMimeType(
