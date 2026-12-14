@@ -2,6 +2,7 @@ package com.aktv.app
 
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -420,8 +421,61 @@ internal object FrostHttp {
                     !value.contains("moviebox", true) && !value.contains("inmoviebox", true) && !value.contains("aoneroom", true)
                 if ((!scoped || sameOrigin) && !foreignRefererOnMovieBox) builder.header(name, value)
             }
-            chain.proceed(builder.build())
+            val res = chain.proceed(builder.build())
+            unwrapFakePngTsSegment(res)
         }.build()
+    }
+
+    /**
+     * CDNs behind Atlas, Titan, and Nitro stamp a fake 64-byte PNG signature (`89 50 4E 47 ...`)
+     * right ahead of valid MPEG-TS (`0x47 ... 0x47` at +188). Strip that decoy header so ExoPlayer
+     * receives raw MPEG-TS bytes cleanly without changing normal media responses.
+     */
+    internal fun unwrapFakePngTsSegment(response: okhttp3.Response): okhttp3.Response {
+        val body = response.body ?: return response
+        if (response.code !in 200..299) return response
+        val ct = response.header("Content-Type").orEmpty().lowercase(Locale.US)
+        if (ct.contains("html") || ct.contains("json") || ct.contains("mpegurl") || ct.contains("dash")) return response
+        return try {
+            val source = body.source()
+            source.request(512)
+            val peekBuf = source.peek()
+            val probe = ByteArray(512)
+            var n = 0
+            while (n < probe.size) {
+                val read = peekBuf.read(probe, n, probe.size - n)
+                if (read <= 0) break
+                n += read
+            }
+            if (n < 200) return response
+            if (probe[0] != 0x89.toByte() || probe[1] != 0x50.toByte() || probe[2] != 0x4E.toByte() || probe[3] != 0x47.toByte()) {
+                return response
+            }
+            var tsOffset = -1
+            var i = 8
+            while (i + 188 < n && i <= 320) {
+                if (probe[i] == 0x47.toByte() && probe[i + 188] == 0x47.toByte()) {
+                    tsOffset = i
+                    break
+                }
+                i++
+            }
+            if (tsOffset < 0) return response
+            source.skip(tsOffset.toLong())
+            val newLen = body.contentLength().let { if (it > tsOffset) it - tsOffset else -1L }
+            val newBody = object : okhttp3.ResponseBody() {
+                override fun contentType() = "video/mp2t".toMediaTypeOrNull()
+                override fun contentLength() = newLen
+                override fun source() = source
+            }
+            response.newBuilder()
+                .removeHeader("Content-Length")
+                .header("Content-Type", "video/mp2t")
+                .body(newBody)
+                .build()
+        } catch (_: Exception) {
+            response
+        }
     }
 }
 

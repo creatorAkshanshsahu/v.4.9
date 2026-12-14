@@ -30,9 +30,8 @@ internal object FrostPreflight {
         val http = FrostHttp.client(source, client)
         val call = http.newCall(builder.build())
         call.execute().use { response ->
-            // Only a playlist has to be read: a file is proven by its answer, and 8 KB of a film is bandwidth.
-            val body = if (response.isSuccessful && source.format == VodFormat.HLS) response.body?.byteStream()?.let { input ->
-                // One read() is not the whole prefix: a playlist's `#EXTM3U` can arrive in the second one.
+            // Only playlists / DASH MPDs need prefix bytes: an MP4 file is proven by HTTP status + non-HTML content type.
+            val body = if (response.isSuccessful && (source.format == VodFormat.HLS || source.format == VodFormat.DASH)) response.body?.byteStream()?.let { input ->
                 val buffer = ByteArray(PREFIX_BYTES)
                 var total = 0
                 while (total < buffer.size) {
@@ -111,19 +110,24 @@ internal object FrostPreflight {
             body.isBlank() -> Verdict.UNKNOWN
             else -> Verdict.UNKNOWN
         }
+        format == VodFormat.DASH -> when {
+            body.contains("<MPD", true) -> Verdict.ALIVE
+            body.trimStart().startsWith("<html", true) || contentType.contains("html", true) -> Verdict.DEAD
+            else -> Verdict.UNKNOWN
+        }
         format == VodFormat.MP4 -> if (contentType.contains("html", true)) Verdict.DEAD else Verdict.ALIVE
         else -> Verdict.UNKNOWN
     }
 
-    /** Everything but the addresses that answered "this does not exist". */
-    fun keep(sources: List<FrostSource>): List<FrostSource> {
+    /** Everything but the addresses that answered "this does not exist" (bounded fast parallel preflight). */
+    fun keep(sources: List<FrostSource>, maxWaitSeconds: Long = 3L): List<FrostSource> {
         if (sources.isEmpty()) return sources
         if (sources.size == 1) return if (check(sources[0]) != Verdict.DEAD) sources else emptyList()
-        val pool = Executors.newFixedThreadPool(sources.size.coerceAtMost(4)) { r ->
+        val pool = Executors.newFixedThreadPool(sources.size.coerceAtMost(6)) { r ->
             Thread(r, "aktv-vod-preflight").apply { isDaemon = true }
         }
         return try {
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12)
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(maxWaitSeconds)
             val jobs = sources.map { source -> pool.submit(Callable { check(source) }) }
             val alive = ArrayList<FrostSource>(sources.size)
             for ((index, job) in jobs.withIndex()) {

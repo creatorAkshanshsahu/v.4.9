@@ -97,7 +97,13 @@ internal object VodDownloads {
         dir.mkdirs()
         val safeName = titleName.replace(Regex("[^A-Za-z0-9._-]+"), "_").take(48).ifBlank { "video" }
         val suffix = if (title.isSeries) "_S${title.season}E${title.episode}" else ""
-        val ext = if (source.format == VodFormat.HLS) "m3u8" else "mp4"
+        val isMkv = source.quality.contains("MKV", true) || source.url.substringBefore('?').endsWith(".mkv", true)
+        val ext = when {
+            source.format == VodFormat.HLS -> "m3u8"
+            source.format == VodFormat.DASH -> "mpd"
+            isMkv -> "mkv"
+            else -> "mp4"
+        }
         val fileName = "${safeName}${suffix}_${title.id}.$ext"
         val destFile = File(dir, fileName)
         if (destFile.exists()) destFile.delete()

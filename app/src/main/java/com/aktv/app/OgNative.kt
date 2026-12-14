@@ -97,25 +97,28 @@ internal object OgNative {
         cached(title).takeIf { !fresh && it.isNotEmpty() }?.let { return it }
         val found = LinkedHashSet<FrostSource>()
         val notes = mutableListOf<String>()
-        // Run VidRift (#1 main source: Orion, Lyra, Titan, Vela, Atlas, Vexon, BigBang, Evion)
-        // and AutoEmbed (#2 with Hindi/Multi-audio priority), plus VidEmbed, VidLink, and Elfura in parallel.
-        val pool = Executors.newFixedThreadPool(6) { r -> Thread(r, "aktv-og-resolve").apply { isDaemon = true } }
+        // Run active verified resolvers in parallel: VidRift (Orion Hindi/Original MP4 + Atlas/Titan/BigBang HLS),
+        // VidLink (fast Multi-Audio DASH/MP4), AutoEmbed (Nitro/Castle/StreamFlix), and ArchiveHD.
+        val pool = Executors.newFixedThreadPool(4) { r -> Thread(r, "aktv-og-resolve").apply { isDaemon = true } }
         val cs = ExecutorCompletionService<Pair<String, List<FrostSource>>>(pool)
         val resolvers: List<Pair<String, () -> List<FrostSource>>> = listOf(
-            "autoembed" to { runCatching { AutoEmbedClient.resolve(title) }.getOrDefault(emptyList()) },
-            "vidembed" to { runCatching { VidEmbedClient.resolve(title) }.getOrDefault(emptyList()) },
+            "vidrift" to {
+                val raw = runCatching { VidRiftClient.resolve(title) }.getOrDefault(emptyList())
+                val orion = raw.filter { it.scraperName.contains("Orion", true) }
+                val others = FrostPreflight.keep(raw.filterNot { it.scraperName.contains("Orion", true) }.take(6), maxWaitSeconds = 2L)
+                orion + others
+            },
             "vidlink" to {
                 val raw = runCatching { VidLinkClient.resolveDefault(title) }.getOrDefault(emptyList())
-                FrostPreflight.keep(raw)
+                FrostPreflight.keep(raw.take(4), maxWaitSeconds = 2L)
             },
-            "elfura" to {
-                val raw = runCatching { ElfuraClient.resolve(title) }.getOrDefault(emptyList())
-                FrostPreflight.keep(raw)
+            "autoembed" to {
+                val raw = runCatching { AutoEmbedClient.resolve(title) }.getOrDefault(emptyList())
+                FrostPreflight.keep(raw.take(8), maxWaitSeconds = 2L)
             },
-            "vidrift" to { runCatching { VidRiftClient.resolve(title) }.getOrDefault(emptyList()) },
             "archive" to {
                 val raw = runCatching { ArchiveOrgClient.resolve(title) }.getOrDefault(emptyList())
-                FrostPreflight.keep(raw)
+                FrostPreflight.keep(raw, maxWaitSeconds = 2L)
             }
         )
         for ((key, fn) in resolvers) {
@@ -123,7 +126,7 @@ internal object OgNative {
         }
         val collected = LinkedHashMap<String, List<FrostSource>>()
         val startMs = System.currentTimeMillis()
-        val hardDeadlineMs = startMs + 8_000L
+        val hardDeadlineMs = startMs + 5_500L
         var graceDeadlineMs = hardDeadlineMs
         var finished = 0
         try {
@@ -136,8 +139,8 @@ internal object OgNative {
                 val (key, list) = runCatching { f.get() }.getOrNull() ?: continue
                 collected[key] = list
                 if (list.isNotEmpty()) {
-                    val primaryBothDone = collected.containsKey("autoembed") && collected.containsKey("vidembed")
-                    val extraGrace = if (primaryBothDone) 600L else 2_000L
+                    val primaryReady = collected["vidrift"]?.isNotEmpty() == true || collected["vidlink"]?.isNotEmpty() == true
+                    val extraGrace = if (primaryReady) 900L else 1_800L
                     val nextGrace = System.currentTimeMillis() + extraGrace
                     if (nextGrace < graceDeadlineMs) graceDeadlineMs = nextGrace
                 }
@@ -148,23 +151,21 @@ internal object OgNative {
         }
         val vidrift = collected["vidrift"].orEmpty()
         val autoembed = collected["autoembed"].orEmpty()
-        val vidembed = collected["vidembed"].orEmpty()
         val vidlink = collected["vidlink"].orEmpty()
-        val elfura = collected["elfura"].orEmpty()
         val archive = collected["archive"].orEmpty()
-        notes += "AutoEmbed (${AutoEmbedClient.PLAYER_SITE}): " + if (autoembed.isEmpty()) "no source" else "${autoembed.size} source(s)"
-        notes += "VidEmbed (${VidEmbedClient.SITE}): " + if (vidembed.isEmpty()) "no source" else "${vidembed.size} source(s)"
         notes += "VidRift (${VidRiftClient.SITE}): " + if (vidrift.isEmpty()) "no source" else "${vidrift.size} source(s)"
         notes += "Vidlink (${VidLinkClient.SITE}): " + if (vidlink.isEmpty()) "no source" else "${vidlink.size} source(s)"
-        notes += "Elfura ($ELFURA): " + if (elfura.isEmpty()) "no source" else "${elfura.size} source(s)"
+        notes += "AutoEmbed (${AutoEmbedClient.PLAYER_SITE}): " + if (autoembed.isEmpty()) "no source" else "${autoembed.size} source(s)"
         if (archive.isNotEmpty()) notes += "ArchiveHD (${ArchiveOrgClient.SITE}): ${archive.size} source(s)"
-        val ogDirect = (autoembed + vidembed + vidrift + vidlink + elfura + archive)
+        val ogDirect = (vidrift + vidlink + autoembed + archive)
             .distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
             .sortedWith(
                 compareByDescending<FrostSource> {
                     it.language.contains("hindi", true) || it.scraperName.contains("hindi", true)
                 }.thenByDescending {
                     it.language.contains("multi", true) || it.scraperName.contains("multi", true)
+                }.thenBy {
+                    if (it.scraperName.contains("Orion", true) || it.scraperName.contains("VidLink", true)) 0 else 1
                 }.thenBy {
                     if (it.quality.contains("2160") || it.quality.contains("4k", true)) 1 else 0
                 }

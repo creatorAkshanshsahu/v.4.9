@@ -2168,14 +2168,17 @@ class MoviePlayerActivity : Activity() {
         showDialog(d)
     }
     private fun startDownloadCurrent() {
-        val src = currentSource ?: (ogCache + sources).firstOrNull()
+        val all = (listOfNotNull(currentSource) + ogCache + sources).distinctBy { it.identity }
+        // DownloadManager stores single media files reliably; prefer a direct progressive MP4/MKV source
+        // (e.g. VidRift Orion or StreamFlix) over adaptive DASH/HLS playlists when available.
+        val src = all.firstOrNull { it.format == VodFormat.MP4 } ?: all.firstOrNull()
         if (src == null) {
             Toast.makeText(this, "Wait for stream to load before downloading.", Toast.LENGTH_SHORT).show()
             return
         }
         val entry = VodDownloads.enqueue(this, titleName.ifBlank { "Video" }, title, "", src)
         if (entry != null) {
-            Toast.makeText(this, "Downloading ${entry.name} (check Downloads section)", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Downloading ${entry.name} (${src.quality.ifBlank { src.format.name }})", Toast.LENGTH_LONG).show()
         } else {
             Toast.makeText(this, "Download manager unavailable on this device.", Toast.LENGTH_SHORT).show()
         }

@@ -59,8 +59,8 @@ internal object AutoEmbedClient {
         AutoServerEntry("nx_awsply", "AwsPly-[Multi-Lang]", "awsind", "Multi-Lang", "HD/SD/FHD"),
         AutoServerEntry("nx_multibill", "Multi-bill-[Multi-Lang]", "watchout", "Multi-Lang", "HD/SD/FHD"),
         AutoServerEntry("nx_icemango", "Icemango", "icemango", "Hindi / IN", "HD/SD/FHD"),
-        AutoServerEntry("nx_stremfx", "StremFx", "stremfx", "Original", "HD/SD/FHD"),
-        AutoServerEntry("nx_purewave", "PureWave", "purewave", "Original", "HD/SD/FHD"),
+        AutoServerEntry("nx_stremfx", "StremFx", "streamflix", "Original", "HD/SD/FHD"),
+        AutoServerEntry("nx_purewave", "PureWave", "purstream", "Original", "HD/SD/FHD"),
         AutoServerEntry("nx_vixo", "Vixo", "vixolity", "Original", "Auto"),
         AutoServerEntry("nx_multiblue", "Multi-blue-[Multi-Lang]", "bdxs", "Multi-Lang", "HD/SD/FHD"),
         AutoServerEntry("nx_stvvid", "Stvvid", "stvv", "Original", "HD/SD/FHD"),
@@ -534,11 +534,11 @@ internal object AutoEmbedClient {
         val out = ArrayList<FrostSource>()
         val seenUrls = HashSet<String>()
         val primaryEntries = listOf(
-            DEFAULT_NXSHA_SERVERS[0], // Mahalala - [Multi-Lang]
             DEFAULT_NXSHA_SERVERS[3], // Nitro - [Multi-Lang]
-            DEFAULT_NXSHA_SERVERS[5], // Multi-bill-[Multi-Lang] (watchout)
-            DEFAULT_NXSHA_SERVERS[6], // Icemango
-            DEFAULT_NXSHA_SERVERS[4]  // AwsPly-[Multi-Lang]
+            DEFAULT_NXSHA_SERVERS[2], // CastVid
+            DEFAULT_NXSHA_SERVERS[7], // StremFx (StreamFlix MKV/MP4)
+            DEFAULT_NXSHA_SERVERS[4], // AwsPly-[Multi-Lang]
+            DEFAULT_NXSHA_SERVERS[0]  // Mahalala - [Multi-Lang]
         )
         var resolvedSubs: List<FrostSubtitle> = emptyList()
         try {
@@ -552,9 +552,8 @@ internal object AutoEmbedClient {
                 }
             }
             val startMs = System.currentTimeMillis()
-            val hardDeadlineMs = startMs + 7_500L
+            val hardDeadlineMs = startMs + 3_500L
             var graceDeadlineMs = hardDeadlineMs
-            var mahalalaDone = false
             var completed = 0
             while (completed < primaryEntries.size) {
                 val now = System.currentTimeMillis()
@@ -563,8 +562,7 @@ internal object AutoEmbedClient {
                 val done: Future<Pair<String, List<FrostSource>>>? = cs.poll(waitMs, TimeUnit.MILLISECONDS)
                 if (done == null) break
                 completed++
-                val (scraper, list) = runCatching { done.get() }.getOrNull() ?: continue
-                if (scraper == "mahalala") mahalalaDone = true
+                val (_, list) = runCatching { done.get() }.getOrNull() ?: continue
                 var addedHere = false
                 for (src in list) {
                     if (seenUrls.add(src.url)) {
@@ -573,7 +571,7 @@ internal object AutoEmbedClient {
                     }
                 }
                 if (addedHere) {
-                    val afterHitMs = System.currentTimeMillis() + if (mahalalaDone) 800L else 1_800L
+                    val afterHitMs = System.currentTimeMillis() + 700L
                     if (afterHitMs < graceDeadlineMs) graceDeadlineMs = afterHitMs
                 }
             }

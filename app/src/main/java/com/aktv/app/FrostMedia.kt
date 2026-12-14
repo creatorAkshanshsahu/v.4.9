@@ -6,6 +6,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -57,6 +58,9 @@ internal object FrostMedia {
                     DefaultHlsExtractorFactory(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES, true)
                 )
                 .setAllowChunklessPreparation(false)
+                .setLoadErrorHandlingPolicy(VodLoadErrorPolicy())
+                .createMediaSource(mediaItem)
+            VodFormat.DASH -> DashMediaSource.Factory(data)
                 .setLoadErrorHandlingPolicy(VodLoadErrorPolicy())
                 .createMediaSource(mediaItem)
             else -> DefaultMediaSourceFactory(data)

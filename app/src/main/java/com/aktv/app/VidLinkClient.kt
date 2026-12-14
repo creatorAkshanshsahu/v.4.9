@@ -131,7 +131,7 @@ internal class VidLinkClient(
         @Volatile private var defaultHttpClientRef: OkHttpClient? = null
         private val defaultHttpClient: OkHttpClient
             get() = defaultHttpClientRef ?: synchronized(this) {
-                defaultHttpClientRef ?: ElfuraClient.buildSafeHttpClient(7, 10, 14, followSslRedirects = false)
+                defaultHttpClientRef ?: ElfuraClient.buildSafeHttpClient(7, 10, 14, followSslRedirects = true)
                     .also { defaultHttpClientRef = it }
             }
 
@@ -235,25 +235,35 @@ internal class VidLinkClient(
 
             val out = ArrayList<FrostSource>()
 
-            // 1. Adaptive HLS stream (`stream.playlist`)
+            // 1. Adaptive DASH or HLS stream (`stream.playlist` + `stream.playlistHeaders`)
             val playlist = stream.optString("playlist").trim()
             if (playlist.startsWith("https://", ignoreCase = true) || playlist.startsWith("http://", ignoreCase = true)) {
-                val headers = if (streamHeaders.isNotEmpty()) streamHeaders
+                val playlistHeaders = parseHeaders(stream.optJSONObject("playlistHeaders"))
+                val combinedHeaders = if (playlistHeaders.isNotEmpty()) playlistHeaders + streamHeaders else streamHeaders
+                val headers = if (combinedHeaders.isNotEmpty()) combinedHeaders
                 else if (isMovieBoxCdn(playlist)) emptyMap()
                 else defaultWebHeaders
+                val streamType = stream.optString("type").trim().lowercase(Locale.US)
+                val deliveryType = stream.optString("deliveryType").trim().lowercase(Locale.US)
+                val playlistFmt = when {
+                    streamType == "dash" || deliveryType == "dash" || playlist.substringBefore('?').endsWith(".mpd", ignoreCase = true) -> VodFormat.DASH
+                    streamType == "mp4" || playlist.substringBefore('?').endsWith(".mp4", ignoreCase = true) -> VodFormat.MP4
+                    else -> VodFormat.HLS
+                }
                 val base = FrostSource(
                     provider = FrostProvider.OG,
-                    identity = "og:vidlink:$sourceId:hls:${playlist.hashCode()}",
+                    identity = "og:vidlink:$sourceId:${playlistFmt.name.lowercase()}:${playlist.hashCode()}",
                     url = playlist,
-                    format = VodFormat.HLS,
+                    format = playlistFmt,
                     quality = "Auto",
-                    language = "Original",
+                    language = "Multi-Audio",
                     hevc = null,
                     headers = headers,
                     subtitles = captions,
+                    credentialOrigin = playlist,
                     scraperName = "VidLink"
                 )
-                if (isMovieBoxCdn(playlist) && streamHeaders.isEmpty()) out += movieBoxVariants(base)
+                if (isMovieBoxCdn(playlist) && combinedHeaders.isEmpty()) out += movieBoxVariants(base)
                 else out += base
             }
 

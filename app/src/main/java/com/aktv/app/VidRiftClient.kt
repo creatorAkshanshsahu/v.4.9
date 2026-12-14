@@ -22,9 +22,9 @@ import java.util.concurrent.TimeUnit
  */
 internal object VidRiftClient {
     const val SITE = "https://embed.vidrift.net"
-    private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    private const val UA = "okhttp/4.12.0"
 
-    val PROVIDERS = listOf("orion", "lyra", "titan", "vela", "atlas", "vexon", "bigbang", "evion")
+    val PROVIDERS = listOf("orion", "titan", "atlas", "bigbang", "vela", "evion", "vexon")
 
     data class ServerStatus(val id: String, val name: String, val alive: Boolean, val quality: String = "")
 
@@ -83,9 +83,9 @@ internal object VidRiftClient {
         val token = meta.optString("playbackToken", "").trim()
         val out = LinkedHashSet<FrostSource>()
 
-        // 1. Pre-warmed Orion streams embedded directly in embedMeta.
+        // 1. Pre-warmed Orion streams embedded directly in embedMeta (supports Hindi/Original direct MP4).
         meta.optJSONArray("orionStreams")?.let { arr ->
-            parseStreamArray(arr, "Orion", "", title, out)
+            parseStreamArray(arr, "Orion", "", title, out, client)
         }
         // 2. Direct single-URL fallbacks inside embedMeta.
         for ((field, prov) in listOf("bigbangUrl" to "BigBang", "evionUrl" to "Evion", "vexonUrl" to "Vexon", "selfhostUrl" to "VidRift")) {
@@ -97,12 +97,14 @@ internal object VidRiftClient {
 
         if (token.isBlank()) return out.toList()
 
-        // 3. Query VidRift's multi-CDN providers in parallel.
+        // 3. Query VidRift's multi-CDN providers in parallel with early grace once a direct stream arrives.
         val typePath = typePathFor(title)
         val encodedToken = URLEncoder.encode(token, "UTF-8")
         val pool = Executors.newFixedThreadPool(4) { r -> Thread(r, "aktv-vidrift").apply { isDaemon = true } }
-        val tasks = PROVIDERS.map { prov ->
-            pool.submit(Callable {
+        val cs = java.util.concurrent.ExecutorCompletionService<List<FrostSource>>(pool)
+        val queryProvs = if (out.isNotEmpty()) listOf("titan", "atlas", "bigbang", "evion") else PROVIDERS
+        for (prov in queryProvs) {
+            cs.submit {
                 val url = "$SITE/api/source/$typePath?token=$encodedToken&provider=$prov&parent="
                 val req = Request.Builder()
                     .url(url)
@@ -112,30 +114,41 @@ internal object VidRiftClient {
                     .build()
                 try {
                     client.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) return@Callable emptyList<FrostSource>()
+                        if (!resp.isSuccessful) return@submit emptyList<FrostSource>()
                         val body = resp.body?.string().orEmpty()
                         val json = JSONObject(body)
-                        val arr = json.optJSONArray("streams") ?: return@Callable emptyList<FrostSource>()
+                        val arr = json.optJSONArray("streams") ?: return@submit emptyList<FrostSource>()
                         val resLabel = json.optInt("maxRes", 0).let { if (it > 0) "${it}p" else json.optString("quality", "") }
                         val collected = LinkedHashSet<FrostSource>()
-                        parseStreamArray(arr, prettyProvider(prov), resLabel, title, collected)
+                        parseStreamArray(arr, prettyProvider(prov), resLabel, title, collected, client)
                         collected.toList()
                     }
                 } catch (_: Exception) {
                     emptyList()
                 }
-            })
-        }
-        val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(3_800L)
-        for (f in tasks) {
-            val rem = (deadlineNs - System.nanoTime()).coerceAtLeast(50_000_000L)
-            try {
-                out.addAll(f.get(rem, TimeUnit.NANOSECONDS))
-            } catch (_: Exception) {
-                f.cancel(true)
             }
         }
-        pool.shutdownNow()
+        val startMs = System.currentTimeMillis()
+        val hardDeadlineMs = startMs + 2_500L
+        var graceDeadlineMs = hardDeadlineMs
+        var finished = 0
+        try {
+            while (finished < queryProvs.size) {
+                val remMs = minOf(hardDeadlineMs, graceDeadlineMs) - System.currentTimeMillis()
+                if (remMs <= 0L) break
+                val f = cs.poll(remMs, TimeUnit.MILLISECONDS) ?: break
+                finished++
+                val list = runCatching { f.get() }.getOrDefault(emptyList())
+                if (list.isNotEmpty()) {
+                    out.addAll(list)
+                    val nextGrace = System.currentTimeMillis() + 650L
+                    if (nextGrace < graceDeadlineMs) graceDeadlineMs = nextGrace
+                }
+            }
+        } catch (_: Exception) {
+        } finally {
+            pool.shutdownNow()
+        }
         return out.toList()
     }
 
@@ -166,17 +179,28 @@ internal object VidRiftClient {
         return null
     }
 
+    private fun normalizeSiteUrl(raw: String): String {
+        val t = raw.trim()
+        return when {
+            t.startsWith("http://", true) || t.startsWith("https://", true) -> t
+            t.startsWith("/") -> "$SITE$t"
+            else -> ""
+        }
+    }
+
     private fun parseStreamArray(
         arr: JSONArray,
         defaultProvider: String,
         defaultQuality: String,
         title: FrostTitle,
-        out: MutableSet<FrostSource>
+        out: MutableSet<FrostSource>,
+        client: OkHttpClient = baseHttp
     ) {
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
-            val rawUrl = obj.optString("url", "").trim().ifBlank { obj.optString("proxyUrl", "").trim() }
-            if (!rawUrl.startsWith("http", true)) continue
+            val rawUrl = normalizeSiteUrl(obj.optString("url", ""))
+                .ifBlank { normalizeSiteUrl(obj.optString("proxyUrl", "")) }
+            if (rawUrl.isBlank()) continue
             val prov = prettyProvider(obj.optString("provider", defaultProvider).ifBlank { defaultProvider })
             val name = obj.optString("name", "").trim()
             val lang = extractLanguage(name)
@@ -185,10 +209,22 @@ internal object VidRiftClient {
                 if (res > 0) "${res}p" else defaultQuality
             }
             val typeStr = obj.optString("type", "").lowercase()
-            val subs = parseSubtitles(obj.optJSONArray("subtitles"))
+            var subs = parseSubtitles(obj.optJSONArray("subtitles"))
+            if (subs.isEmpty()) {
+                val subListUrl = normalizeSiteUrl(obj.optString("subtitleListUrl", ""))
+                if (subListUrl.isNotBlank()) subs = fetchSubtitleList(subListUrl, client)
+            }
             out += toFrostSource(rawUrl, prov, name, lang, quality, title, subs, typeStr)
         }
     }
+
+    private fun fetchSubtitleList(url: String, client: OkHttpClient): List<FrostSubtitle> = runCatching {
+        client.newCall(Request.Builder().url(url).header("User-Agent", UA).header("Referer", "$SITE/").build()).execute().use { resp ->
+            if (!resp.isSuccessful) return@use emptyList()
+            val root = JSONObject(resp.body?.string().orEmpty())
+            parseSubtitles(root.optJSONArray("tracks") ?: root.optJSONArray("subtitles"))
+        }
+    }.getOrDefault(emptyList())
 
     private fun toFrostSource(
         url: String,
@@ -238,8 +274,8 @@ internal object VidRiftClient {
         val list = ArrayList<FrostSubtitle>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
-            val u = o.optString("url", "").ifBlank { o.optString("file", "") }.trim()
-            if (!u.startsWith("http", true)) continue
+            val u = normalizeSiteUrl(o.optString("url", "").ifBlank { o.optString("file", "") })
+            if (u.isBlank()) continue
             val lang = o.optString("label", "").ifBlank { o.optString("lang", "Subtitles") }
             val mime = if (u.substringBefore('?').endsWith(".srt", true)) "application/x-subrip" else "text/vtt"
             list += FrostSubtitle(url = u, label = lang, language = lang, mime = mime, default = list.isEmpty())
