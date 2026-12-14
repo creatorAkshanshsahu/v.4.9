@@ -159,8 +159,11 @@ internal object NativePlaybackPolicy {
                 .setMaxVideoBitrate(profile.maxBitrate).setMaxVideoFrameRate(profile.maxFrameRate)
                 .setForceLowestBitrate(profile.softwareFirst)
                 .setPreferredVideoMimeTypes(*videoMimes)
-                .setPreferredAudioMimeTypes(*if (profile.preferAvc) arrayOf(MimeTypes.AUDIO_AAC) else emptyArray())
-                .setPreferredAudioLanguages(*if (hindi) arrayOf("hi", "hin", "hi-IN", "Hindi") else emptyArray())
+                .setPreferredAudioLanguages(*if (hindi) arrayOf("hi", "hin", "hi-IN", "hi_IN", "Hindi", "ind") else emptyArray())
+                .setMaxAudioChannelCount(8)
+                .setMaxAudioBitrate(Int.MAX_VALUE)
+                .setAllowAudioMixedDecoderSupportAdaptiveness(true)
+                .setAllowAudioMixedChannelCountAdaptiveness(true)
                 .setViewportSizeToPhysicalDisplaySize(context, true)
                 // A higher-resolution *supported* track is preferable to audio-only when it is the
                 // only variant. On TVs also retain 4.7.2's attempt for an existing codec whose

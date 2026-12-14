@@ -592,6 +592,51 @@ internal object XtreamClient {
         map
     }.getOrDefault(emptyMap())
 
+    fun fetchShortEpg(
+        account: XtreamAccount,
+        streamId: String,
+        workingOrigin: String = account.normalizedOrigin,
+        nowSec: Long = System.currentTimeMillis() / 1000,
+        transport: XtreamTransport = defaultTransport
+    ): Guide? = runCatching {
+        val url = "${apiUrl(workingOrigin, account.username, account.password, "get_short_epg")}&stream_id=$streamId&limit=6"
+        val raw = transport.openReader(url, emptyMap()).use { resp ->
+            if (resp.code !in 200..299) return@runCatching null
+            resp.reader.readText()
+        }
+        val arr = JSONObject(raw).optJSONArray("epg_listings") ?: return@runCatching null
+        val list = ArrayList<Programme>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val rawTitle = o.optString("title").trim()
+            val title = decodeB64OrPlain(rawTitle)
+            if (title.isBlank()) continue
+            val start = o.optString("start_timestamp").toLongOrNull() ?: o.optLong("start_timestamp", 0L)
+            val stop = o.optString("stop_timestamp").toLongOrNull() ?: o.optLong("stop_timestamp", 0L)
+            val desc = decodeB64OrPlain(o.optString("description").trim())
+            val startTxt = o.optString("start").trim().takeLast(8).take(5)
+            val stopTxt = o.optString("end").trim().takeLast(8).take(5)
+            list += Programme(title, start, stop, startTxt, stopTxt, desc, "", "")
+        }
+        if (list.isEmpty()) return@runCatching null
+        val sorted = list.sortedBy { it.start }
+        val now = sorted.firstOrNull { it.start in 1..nowSec && nowSec < it.stop }
+            ?: sorted.firstOrNull { it.start <= 0L }
+        val after = now?.stop?.takeIf { it > 0L } ?: nowSec
+        val next = sorted.firstOrNull { it.start >= after && it != now }
+        val upcoming = sorted.filter { it != now && it != next && it.start >= after }.take(4)
+        if (now == null && next == null) null else Guide(now, next, upcoming, "StarShare EPG")
+    }.getOrNull()
+
+    private fun decodeB64OrPlain(raw: String): String {
+        if (raw.isBlank()) return ""
+        if (raw.contains(' ')) return raw
+        val decoded = runCatching {
+            String(android.util.Base64.decode(raw, android.util.Base64.DEFAULT), Charsets.UTF_8).trim()
+        }.getOrNull().orEmpty()
+        return if (decoded.isNotBlank() && decoded.none { it.isISOControl() && it != '\n' && it != '\r' && it != '\t' }) decoded else raw
+    }
+
     /**
      * Streams a JSON array `[{...}, {...}]` OR object map `{"1": {...}, "2": {...}}` one child object at a
      * time, keeping peak heap usage tiny even on 20 MB+ Xtream catalogues.
@@ -841,7 +886,7 @@ internal object XtreamClient {
                 // Keep open-GOP non-IDR recovery without FLAG_DETECT_ACCESS_UNITS: IPTV broadcasts
                 // frequently omit standard H.264 AUD NALs, and splitting without them causes a black screen.
                 val extractors = DefaultExtractorsFactory()
-                    .setTsExtractorMode(TsExtractor.MODE_SINGLE_PMT)
+                    .setTsExtractorMode(TsExtractor.MODE_MULTI_PMT)
                     .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
                     .setTsExtractorTimestampSearchBytes(600 * 188)
                 val item = MediaItem.Builder()

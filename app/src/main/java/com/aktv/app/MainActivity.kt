@@ -4311,12 +4311,22 @@ class MainActivity : AppCompatActivity() {
         if (!leader) return
         submit(io) {
             val community = try { ExternalEpg.guide(applicationContext, c.id, c.name) } catch (_: Exception) { null }
+            val xtreamEpg = if (!guideHasSchedule(community) && c.xtream) {
+                runCatching {
+                    val base = xtreamAccount()
+                    if (base.isConfigured) {
+                        val acc = xtreamEffectiveAccount(base)
+                        XtreamClient.fetchShortEpg(acc, c.id, xtreamWorkingOrigin(base))
+                    } else null
+                }.getOrNull()
+            } else null
             // The site's own guide only knows the site's channels; a playlist channel is never in it.
-            val tgFallback = if (guideHasSchedule(community) || c.jio || c.portal || c.m3u || c.xtream) null
+            val tgFallback = if (guideHasSchedule(community) || guideHasSchedule(xtreamEpg) || c.jio || c.portal || c.m3u || c.xtream) null
                 else try { Epg.parse(get("$GUIDE/${c.id}", 2)) } catch (_: Exception) { null }
             val guide = community?.takeIf(::guideHasSchedule)
+                ?: xtreamEpg?.takeIf(::guideHasSchedule)
                 ?: tgFallback?.takeIf(::guideHasSchedule)
-                ?: community ?: tgFallback
+                ?: community ?: xtreamEpg ?: tgFallback
                 ?: Guide(null, null, emptyList(), "No schedule currently published")
             Epg.put(c.id, guide)
             val callbacks = synchronized(guideWaiters) { guideWaiters.remove(c.id).orEmpty() }
@@ -4495,35 +4505,43 @@ class MainActivity : AppCompatActivity() {
         spinner.indeterminateTintList = ColorStateList.valueOf(ac)
         // The segmented HUD bar carries its own acid -> magenta -> cyan gradient.
         currentGuideNow = null; currentGuideData = null; programmeGuideCurrentChannel = ch.key
-        infoNow.visibility = View.GONE; infoProgressRow.visibility = View.GONE; infoDesc.visibility = View.GONE
+        infoProgressRow.visibility = View.GONE; infoDesc.visibility = View.GONE
         infoScheduleNext.visibility = View.GONE; infoNext.visibility = View.GONE
-        if (ch.v2) { infoNow.text = "24/7 live channel · programme schedule unavailable"; infoNow.visibility = View.VISIBLE }
-        else if (ch.portal) { infoNow.text = "${portalName(ch.portalId)} portal · programme schedule unavailable"; infoNow.visibility = View.VISIBLE }
-        else if (ch.xtream) { infoNow.text = "StarShare live stream · MPEG-TS / HLS native playback"; infoNow.visibility = View.VISIBLE }
-        else if (ch.m3u) { infoNow.text = "TG TV playlist · programme schedule unavailable"; infoNow.visibility = View.VISIBLE }
-        else fetchGuide(ch) { g -> if (shown.getOrNull(current)?.key == ch.key) fillInfoGuide(g) }
+        if (ch.v2) {
+            infoNow.text = "24/7 live channel · programme schedule unavailable"
+            infoNow.visibility = View.VISIBLE
+        } else {
+            infoNow.text = "NOW PLAYING  ·  Loading live programme guide…"
+            infoNow.visibility = View.VISIBLE
+            fetchGuide(ch) { g -> if (shown.getOrNull(current)?.key == ch.key) fillInfoGuide(g) }
+        }
         showInfo()
         if (television) infoGuideAction.requestFocus()
     }
     private fun fillInfoGuide(g: Guide?) {
+        val ch = shown.getOrNull(current)
         val n = g?.now
         currentGuideData = g
         currentGuideNow = n
         if (n == null) {
-            infoNow.text = if (g?.next != null) "No current programme listing · see Guide for what’s next"
-                else "Programme schedule unavailable · live playback continues"
+            if (ch != null) infoName.text = ch.name
+            infoNow.text = if (g?.next != null) "UP NEXT  ·  ${g.next.title}"
+                else "${ch?.let(::providerMode) ?: "Live TV"} · Live broadcast"
             infoNow.visibility = View.VISIBLE; infoProgressRow.visibility = View.GONE; infoDesc.visibility = View.GONE
-            infoScheduleNext.visibility = View.GONE
+            infoScheduleNext.visibility = if (g?.next == null) View.GONE else View.VISIBLE
+            if (g?.next != null) infoScheduleNext.text = "Starts ${Epg.startOf(g.next)}"
         } else {
-            // The site's bottom block: NOW PLAYING over the programme name, then 20:00 ——— 21:00.
-            if (n.title.isNotBlank()) infoName.text = n.title
+            if (ch != null) infoName.text = ch.name
+            infoNow.text = "NOW PLAYING  ·  ${n.title}"
+            infoNow.visibility = View.VISIBLE
+            if (ch != null) playerTopTitle.text = "${current + 1} · ${ch.name}  ·  ${n.title}"
             infoStart.text = Epg.startOf(n)
             infoEnd.text = epgEnd(n)
             infoProgress.progress = (Epg.progress(n) * 1000).toInt(); infoProgressRow.visibility = View.VISIBLE
-            infoDesc.text = n.desc; infoDesc.visibility = View.GONE
+            infoDesc.text = n.desc.trim()
+            infoDesc.visibility = if (n.desc.isBlank()) View.GONE else View.VISIBLE
             val next = g?.next
             infoScheduleNext.visibility = if (next == null) View.GONE else View.VISIBLE
-            // "Up next: …", the way the site's live footer phrases it.
             if (next != null) infoScheduleNext.text = "Up next:  ${next.title}"
         }
         if (programmeGuideShown && programmeGuideCurrentChannel == shown.getOrNull(current)?.key) {
@@ -4863,16 +4881,26 @@ class MainActivity : AppCompatActivity() {
             return XtreamClient.liveMediaSource(source, liveCfg())
         }
         val data = Streams.factory(source)
+        val tsExtractors: androidx.media3.extractor.ExtractorsFactory = androidx.media3.extractor.DefaultExtractorsFactory()
+            .setTsExtractorMode(androidx.media3.extractor.ts.TsExtractor.MODE_MULTI_PMT)
+            .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
+            .setTsExtractorTimestampSearchBytes(600 * 188)
         val factory: MediaSource.Factory = when (source.type) {
             "hls" -> HlsMediaSource.Factory(data)
                 .setExtractorFactory(DefaultHlsExtractorFactory(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES, true))
                 .setAllowChunklessPreparation(false)
                 .setLoadErrorHandlingPolicy(NativeLoadErrorPolicy())
+            "ts" -> ProgressiveMediaSource.Factory(data, tsExtractors).setLoadErrorHandlingPolicy(NativeLoadErrorPolicy())
             "mp4" -> ProgressiveMediaSource.Factory(data).setLoadErrorHandlingPolicy(NativeLoadErrorPolicy())
             else -> DashMediaSource.Factory(data).setLoadErrorHandlingPolicy(NativeLoadErrorPolicy())
         }
         val item = MediaItem.Builder().setUri(source.url).setLiveConfiguration(liveCfg())
-            .setMimeType(when (source.type) { "hls" -> MimeTypes.APPLICATION_M3U8; "mp4" -> MimeTypes.VIDEO_MP4; else -> MimeTypes.APPLICATION_MPD })
+            .setMimeType(when (source.type) {
+                "hls" -> MimeTypes.APPLICATION_M3U8
+                "ts" -> MimeTypes.VIDEO_MP2T
+                "mp4" -> MimeTypes.VIDEO_MP4
+                else -> MimeTypes.APPLICATION_MPD
+            })
         source.drm?.let { drm ->
             val license = ClearKey.license(drm)
             if (license != null) {
@@ -5001,9 +5029,23 @@ class MainActivity : AppCompatActivity() {
             )
         }
         if (preferHindi) {
-            ts.setParameters(ts.buildUponParameters().setPreferredAudioLanguages("hi", "hin", "en", "eng"))
+            ts.setParameters(
+                ts.buildUponParameters()
+                    .setPreferredAudioLanguages("hi", "hin", "hi-IN", "hi_IN", "Hindi", "ind")
+                    .setMaxAudioChannelCount(8)
+                    .setMaxAudioBitrate(Int.MAX_VALUE)
+                    .setAllowAudioMixedDecoderSupportAdaptiveness(true)
+                    .setAllowAudioMixedChannelCountAdaptiveness(true)
+            )
         } else if (prefLang.isNotBlank()) {
-            ts.setParameters(ts.buildUponParameters().setPreferredAudioLanguage(prefLang))
+            ts.setParameters(
+                ts.buildUponParameters()
+                    .setPreferredAudioLanguage(prefLang)
+                    .setMaxAudioChannelCount(8)
+                    .setMaxAudioBitrate(Int.MAX_VALUE)
+                    .setAllowAudioMixedDecoderSupportAdaptiveness(true)
+                    .setAllowAudioMixedChannelCountAdaptiveness(true)
+            )
         }
         val bw = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(this)
             .setInitialBitrateEstimate(if (profile.softwareFirst) 1_000_000L else if (television) 2_000_000L else 4_000_000L).build()
@@ -5091,38 +5133,40 @@ class MainActivity : AppCompatActivity() {
         if (holder.surface.isValid) callback.surfaceCreated(holder)
     }
 
+    private fun isHindiAudioFormat(f: Format): Boolean {
+        val lang = f.language?.trim().orEmpty().lowercase(Locale.ROOT)
+        val lbl = f.label?.trim().orEmpty().lowercase(Locale.ROOT)
+        val fid = f.id?.trim().orEmpty().lowercase(Locale.ROOT)
+        return lang == "hi" || lang == "hin" || lang == "ind" || lang.startsWith("hi-") || lang.startsWith("hi_") ||
+            lbl.contains("hindi") || lbl == "hi" || fid.contains("hindi")
+    }
+
+    private fun isTamilAudioFormat(f: Format): Boolean {
+        val lang = f.language?.trim().orEmpty().lowercase(Locale.ROOT)
+        val lbl = f.label?.trim().orEmpty().lowercase(Locale.ROOT)
+        return lang == "ta" || lang == "tam" || lang.startsWith("ta-") || lbl.contains("tamil")
+    }
+
     private fun listenerFor(owner: ExoPlayer, trace: PlaybackDiagnostics.Attempt) = object : Player.Listener {
         override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
             if (player !== owner) return
             val prefLang = prefs.getString("preferred_audio_lang", "hi").orEmpty().ifBlank { "hi" }
+            val ch = shown.getOrNull(current)
             val preferHindi = prefLang.equals("hi", true) || prefLang.equals("hin", true) ||
-                shown.getOrNull(current)?.name?.contains("Hindi", true) == true
+                ch?.name?.contains("Hindi", true) == true
             if (preferHindi) {
                 val audioGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
                 val alreadyHindi = audioGroups.any { g ->
-                    (0 until g.length).any { idx ->
-                        if (!g.isTrackSelected(idx)) false else {
-                            val f = g.getTrackFormat(idx)
-                            val lang = f.language.orEmpty()
-                            val lbl = f.label.orEmpty()
-                            lang.equals("hi", true) || lang.equals("hin", true) || lang.startsWith("hi-", true) ||
-                                lbl.contains("hindi", true)
-                        }
-                    }
+                    (0 until g.length).any { idx -> g.isTrackSelected(idx) && isHindiAudioFormat(g.getTrackFormat(idx)) }
                 }
                 if (!alreadyHindi) {
                     outer@ for (g in audioGroups) {
                         for (idx in 0 until g.length) {
                             if (!g.isTrackSupported(idx)) continue
-                            val f = g.getTrackFormat(idx)
-                            val lang = f.language.orEmpty()
-                            val lbl = f.label.orEmpty()
-                            if (lang.equals("hi", true) || lang.equals("hin", true) || lang.startsWith("hi-", true) ||
-                                lbl.contains("hindi", true)
-                            ) {
+                            if (isHindiAudioFormat(g.getTrackFormat(idx))) {
                                 owner.trackSelectionParameters = owner.trackSelectionParameters.buildUpon()
                                     .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-                                    .setPreferredAudioLanguages("hi", "hin", "hi-IN")
+                                    .setPreferredAudioLanguages("hi", "hin", "hi-IN", "hi_IN", "Hindi", "ind")
                                     .addOverride(TrackSelectionOverride(g.mediaTrackGroup, listOf(idx)))
                                     .build()
                                 break@outer
@@ -5775,10 +5819,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun formatAudioTrackLabel(format: Format, fallbackIndex: Int): String {
         val rawLang = format.language?.trim().orEmpty()
+        val langLower = rawLang.lowercase(Locale.ROOT)
         val langName = when {
-            rawLang.isBlank() || rawLang.equals("und", true) -> ""
-            rawLang.equals("hi", true) || rawLang.equals("hin", true) -> "Hindi"
-            rawLang.equals("en", true) || rawLang.equals("eng", true) -> "English"
+            rawLang.isBlank() || langLower == "und" -> ""
+            langLower == "hi" || langLower == "hin" || langLower == "ind" || langLower.startsWith("hi-") || langLower.startsWith("hi_") -> "Hindi"
+            langLower == "ta" || langLower == "tam" || langLower.startsWith("ta-") -> "Tamil"
+            langLower == "te" || langLower == "tel" || langLower.startsWith("te-") -> "Telugu"
+            langLower == "en" || langLower == "eng" || langLower.startsWith("en-") -> "English"
             else -> runCatching {
                 Locale.forLanguageTag(rawLang).getDisplayLanguage(Locale.ENGLISH)
                     .takeIf { it.isNotBlank() && !it.equals(rawLang, true) }
@@ -5904,10 +5951,26 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Default audio set to English", Toast.LENGTH_SHORT).show()
             }
         }
-        // No playable audio on this candidate: another server (TS vs HLS) often carries a decodable mix.
-        if ((audioGroups.isEmpty() || supportedRows == 0) && nativeSources.size > 1) {
-            items += "Try next source (server ${serverIdx + 1} of ${nativeSources.size})…" to {
+        val hasHindiTrack = audioGroups.any { g -> (0 until g.length).any { isHindiAudioFormat(g.getTrackFormat(it)) } }
+        val hasTamilOnly = !hasHindiTrack && audioGroups.any { g -> (0 until g.length).any { isTamilAudioFormat(g.getTrackFormat(it)) } }
+        if ((audioGroups.isEmpty() || supportedRows == 0 || hasTamilOnly) && nativeSources.size > 1) {
+            val hint = if (hasTamilOnly) "Try next source for Hindi audio (SRV ${serverIdx + 1}/${nativeSources.size})…"
+                else "Try next source (server ${serverIdx + 1} of ${nativeSources.size})…"
+            items += hint to {
                 selectNativeServer((serverIdx + 1) % nativeSources.size)
+            }
+        }
+        val activeCh = shown.getOrNull(current)
+        val hindiTwin = if (hasTamilOnly && activeCh != null) {
+            orderedTwins(activeCh).firstOrNull { !it.key.equals(activeCh.key) }
+        } else null
+        if (hindiTwin != null && activeCh != null) {
+            items += "Switch to ${providerMode(hindiTwin)} feed for Hindi audio…" to {
+                swapShownCurrent(hindiTwin)
+                chainTried.add(activeCh.key)
+                bindInfo(hindiTwin)
+                recovery.reset()
+                resolveAndStart(hindiTwin)
             }
         }
         if (hasSubtitles) {

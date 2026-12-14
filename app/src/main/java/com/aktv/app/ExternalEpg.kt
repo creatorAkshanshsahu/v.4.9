@@ -39,15 +39,47 @@ object ExternalEpg {
     @Volatile private var loadedAt = 0L
     @Volatile private var retryAt = 0L
 
+    private val shortAliases = mapOf(
+        "cn" to listOf("cartoonnetwork", "cartoonnetworkhd"),
+        "sab" to listOf("sonysab", "sonysabhd"),
+        "set" to listOf("sonyentertainmenttelevision", "sonyset", "sethd"),
+        "ss1" to listOf("starsports1", "starsports1hd"),
+        "ss1hindi" to listOf("starsports1hindi", "starsports1hindihd"),
+        "ss2" to listOf("starsports2", "starsports2hd"),
+        "starplus" to listOf("starplus", "starplushd"),
+        "colors" to listOf("colors", "colorstv", "colorshd"),
+        "zeetv" to listOf("zeetv", "zeetvhd")
+    )
+
     fun guide(context: Context, channelId: String, name: String = "", nowSec: Long = System.currentTimeMillis() / 1000): Guide? {
         val schedules = loadIndex(context, nowSec) ?: return null
-        val direct = schedules[channelId.takeIf { it.isNotBlank() && it.length <= 32 }.orEmpty()].orEmpty()
-        // A playlist channel is identified by whatever its m3u8 says. When that id is not the one the feed
-        // publishes, the channel's name is the only thing the two lists share, so it is tried as well.
-        val byName = if (direct.isEmpty() && name.isNotBlank()) {
-            aliases[normalize(name)]?.let { schedules[it] }.orEmpty()
-        } else emptyList()
-        return EpgXmlTv.guide(direct.ifEmpty { byName }, nowSec)
+        val directList = schedules[channelId.takeIf { it.isNotBlank() && it.length <= 32 }.orEmpty()].orEmpty()
+        val directGuide = EpgXmlTv.guide(directList, nowSec)
+        if (directGuide?.now != null) return directGuide
+        if (name.isNotBlank()) {
+            val norm = normalize(name)
+            val candidateKeys = buildList {
+                add(norm)
+                shortAliases[norm]?.let(::addAll)
+                if (!norm.endsWith("hd")) add("${norm}hd")
+                if (!norm.endsWith("hindi") && norm.contains("hin")) add(norm.replace("hin", "hindi"))
+            }
+            for (k in candidateKeys) {
+                val id = aliases[k] ?: continue
+                val g = EpgXmlTv.guide(schedules[id].orEmpty(), nowSec)
+                if (g?.now != null || (directGuide == null && g != null)) return g
+            }
+            if (norm.length >= 4) {
+                val fuzzyId = aliases.entries.firstOrNull { (k, _) ->
+                    k.length >= 4 && (k.startsWith(norm) || norm.startsWith(k))
+                }?.value
+                if (fuzzyId != null) {
+                    val g = EpgXmlTv.guide(schedules[fuzzyId].orEmpty(), nowSec)
+                    if (g?.now != null || (directGuide == null && g != null)) return g
+                }
+            }
+        }
+        return directGuide
     }
 
     /** Returns a cached XMLTV channel icon URL by channel id or normalized channel name, if indexed. */
@@ -57,18 +89,21 @@ object ExternalEpg {
         val idHit = channelId.takeIf { it.isNotBlank() && it.length <= 32 }?.let { map[it] }
         if (!idHit.isNullOrBlank()) return idHit
         if (name.isNotBlank()) {
-            val aliasId = aliases[normalize(name)] ?: return ""
+            val norm = normalize(name)
+            val aliasId = aliases[norm] ?: shortAliases[norm]?.firstNotNullOfOrNull { aliases[it] } ?: return ""
             return map[aliasId].orEmpty()
         }
         return ""
     }
 
-    /** "IN | Sony SAB FHD" and "sony sab" are the same channel; region/quality tags are not part of the name. */
+    /** "IN | Sony SAB FHD", "33 · CN HD + (4K)", and "sony sab" are the same channel; region/quality tags are stripped. */
     internal fun normalize(name: String): String =
         // Raw string: in a normal Kotlin string "\b" is a backspace, not a word boundary.
         name.lowercase()
-            .replace(Regex("""^\s*(?:\[?[a-z]{2,3}\]?\s*[:|\-/]\s*)"""), "")
-            .replace(Regex("""\b(fhd|hd|sd|uhd|4k|hevc|1080p|720p|raw|vip|in|ind)\b"""), "")
+            .replace(Regex("""^\s*(?:\[?[a-z0-9]{1,4}\]?\s*[:|\-/·.]\s*)+"""), "")
+            .replace(Regex("""\((?:4k|uhd|fhd|hd|sd|hevc)\)"""), "")
+            .replace(Regex("""\[(?:4k|uhd|fhd|hd|sd|hevc)\]"""), "")
+            .replace(Regex("""\b(fhd|uhd|4k|hd|sd|hevc|1080p|720p|raw|vip|starshare|maxtv|fusion|jio|in|ind)\b"""), "")
             .replace(Regex("[^a-z0-9]"), "")
             .trim()
 

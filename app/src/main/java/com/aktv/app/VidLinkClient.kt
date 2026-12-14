@@ -173,8 +173,8 @@ internal class VidLinkClient(
                 "origin" to MOVIEBOX_ORIGIN
             )
             val out = ArrayList<FrostSource>(3)
-            // `bcdn.hakunaymatata.com` throttles burst Range probes or desktop browser UAs on some edges;
-            // `bcdnxw` is its unthrottled edge mirror with identical signed paths.
+            // `bcdn.hakunaymatata.com` (VidLink mwVault) pairs with unthrottled `bcdnxw`; other CDN edges
+            // such as `bcdn6.hakunaymatata.com` (Mahalala 4K/Hindi) only serve HTTP 206 with referer-less native UA.
             if (parsed.host.equals("bcdn.hakunaymatata.com", ignoreCase = true)) {
                 val mirrorUrl = parsed.newBuilder().host("bcdnxw.hakunaymatata.com").build().toString()
                 out += FrostSource(
@@ -191,8 +191,8 @@ internal class VidLinkClient(
                     scraperName = source.scraperName
                 )
             }
-            // Referer-less native UA variant next: `bcdn.hakunaymatata.com` detector edges reject
-            // browser Referer headers with HTTP 429 while serving HTTP 206 to `okhttp/4.12.0`.
+            // Referer-less native UA variant first for non-bcdn edges (`bcdn6`, etc.): rejects browser
+            // Referer/UA headers with HTTP 428/429 while serving HTTP 206 to `okhttp/4.12.0`.
             out += FrostSource(
                 provider = source.provider,
                 identity = "${source.identity}:mb-noref",

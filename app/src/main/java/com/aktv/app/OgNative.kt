@@ -114,7 +114,7 @@ internal object OgNative {
             },
             "autoembed" to {
                 val raw = runCatching { AutoEmbedClient.resolve(title) }.getOrDefault(emptyList())
-                FrostPreflight.keep(raw.take(8), maxWaitSeconds = 2L)
+                FrostPreflight.keep(raw.take(14), maxWaitSeconds = 2L)
             },
             "archive" to {
                 val raw = runCatching { ArchiveOrgClient.resolve(title) }.getOrDefault(emptyList())
@@ -126,7 +126,7 @@ internal object OgNative {
         }
         val collected = LinkedHashMap<String, List<FrostSource>>()
         val startMs = System.currentTimeMillis()
-        val hardDeadlineMs = startMs + 5_500L
+        val hardDeadlineMs = startMs + 6_200L
         var graceDeadlineMs = hardDeadlineMs
         var finished = 0
         try {
@@ -140,7 +140,8 @@ internal object OgNative {
                 collected[key] = list
                 if (list.isNotEmpty()) {
                     val primaryReady = collected["vidrift"]?.isNotEmpty() == true || collected["vidlink"]?.isNotEmpty() == true
-                    val extraGrace = if (primaryReady) 900L else 1_800L
+                    val nxDone = collected.containsKey("autoembed")
+                    val extraGrace = if (primaryReady && nxDone) 900L else 2_000L
                     val nextGrace = System.currentTimeMillis() + extraGrace
                     if (nextGrace < graceDeadlineMs) graceDeadlineMs = nextGrace
                 }
@@ -164,10 +165,16 @@ internal object OgNative {
                     it.language.contains("hindi", true) || it.scraperName.contains("hindi", true)
                 }.thenByDescending {
                     it.language.contains("multi", true) || it.scraperName.contains("multi", true)
+                }.thenByDescending {
+                    when {
+                        it.quality.contains("2160") || it.quality.contains("4k", true) -> 2160
+                        it.quality.contains("1080") -> 1080
+                        it.quality.contains("720") -> 720
+                        it.quality.contains("480") -> 480
+                        else -> 600
+                    }
                 }.thenBy {
-                    if (it.scraperName.contains("Orion", true) || it.scraperName.contains("VidLink", true)) 0 else 1
-                }.thenBy {
-                    if (it.quality.contains("2160") || it.quality.contains("4k", true)) 1 else 0
+                    if (it.scraperName.contains("Orion", true) || it.scraperName.contains("VidLink", true) || it.scraperName.contains("Mahalala", true)) 0 else 1
                 }
             )
         if (ogDirect.isNotEmpty()) {

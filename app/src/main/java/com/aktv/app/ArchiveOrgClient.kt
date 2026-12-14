@@ -14,8 +14,6 @@ import java.util.concurrent.TimeUnit
  */
 internal object ArchiveOrgClient {
     const val SITE = "https://archive.org"
-    private const val TMDB_BASE = "https://api.themoviedb.org/3"
-    private const val TMDB_KEY = "e86d249e1b4fc2dcd7d1f1cb09a004f8"
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(3, TimeUnit.SECONDS)
@@ -91,25 +89,13 @@ internal object ArchiveOrgClient {
         else -> 480
     }
 
-    private fun lookupTmdbName(title: FrostTitle): Pair<String, String>? = runCatching {
-        val kind = if (title.isSeries) "tv" else "movie"
-        val url = "$TMDB_BASE/$kind/${title.id}?api_key=$TMDB_KEY"
-        client.newCall(Request.Builder().url(url).header("User-Agent", TgHttp.USER_AGENT).build()).execute().use { resp ->
-            if (!resp.isSuccessful) return@use null
-            val j = JSONObject(resp.body?.string().orEmpty())
-            val name = j.optString(if (title.isSeries) "name" else "title").trim()
-            if (name.isBlank()) return@use null
-            val date = j.optString(if (title.isSeries) "first_air_date" else "release_date").take(4)
-            name to date
-        }
-    }.getOrNull()
-
     fun resolve(title: FrostTitle, titleHint: String = "", yearHint: String = ""): List<FrostSource> {
         if (title.isSeries) return emptyList() // Archive.org movie catalog targets feature films
         val (name, year) = if (titleHint.isNotBlank()) {
             titleHint to yearHint
         } else {
-            lookupTmdbName(title) ?: return emptyList()
+            val meta = TmdbMeta.lookup(title)?.takeIf { it.name.isNotBlank() } ?: return emptyList()
+            meta.name to meta.year
         }
         val cleanName = name.replace(Regex("""[^\p{L}\p{N}\s]"""), " ").trim().replace(Regex("""\s+"""), " ")
         if (cleanName.length < 3) return emptyList()

@@ -45,15 +45,17 @@ class NativePlaybackPolicyTest {
         assertEquals(24 * 1024 * 1024, profile.bufferBytes)
     }
 
-    @Test fun `TV track parameters retain the legacy reported-limit fallback while preferring AVC AAC`() {
+    @Test fun `TV track parameters retain the legacy reported-limit fallback while allowing all Hindi audio codecs`() {
         val profile = NativePlaybackPolicy.profile(true, false, false, 1080)
         val selector = NativePlaybackPolicy.tracks(RuntimeEnvironment.getApplication(), profile, hindi = true)
         val parameters = selector.parameters
         assertTrue(parameters.exceedRendererCapabilitiesIfNecessary)
         assertTrue(parameters.exceedVideoConstraintsIfNecessary)
         assertEquals(listOf(MimeTypes.VIDEO_H264), parameters.preferredVideoMimeTypes.toList())
-        assertEquals(listOf(MimeTypes.AUDIO_AAC), parameters.preferredAudioMimeTypes.toList())
-        assertTrue(parameters.preferredAudioLanguages.any { it == "hi" || it == "hin" })
+        assertTrue(parameters.preferredAudioMimeTypes.isEmpty())
+        assertTrue(parameters.allowAudioMixedDecoderSupportAdaptiveness)
+        val lowerLangs = parameters.preferredAudioLanguages.map { it.lowercase() }
+        assertTrue("Expected hi/hi-in/hindi in $lowerLangs", lowerLangs.containsAll(listOf("hi", "hi-in", "hindi")))
         assertEquals(720, parameters.maxVideoHeight)
         selector.release()
     }

@@ -107,7 +107,8 @@
                     android:letterSpacing="0.02" android:includeFontPadding="false"/>
                 <TextView android:id="@+id/infoNow" android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:layout_marginTop="8dp" android:maxLines="1" android:ellipsize="end" android:maxWidth="1100dp"
-                    android:textColor="@color/text" android:textSize="15sp" android:visibility="gone"/>
+                    android:textColor="#FFFFD166" android:textSize="17sp" android:fontFamily="@font/sora_semibold"
+                    android:includeFontPadding="false" android:visibility="gone"/>
                 <TextView android:id="@+id/infoDesc" android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:layout_marginTop="6dp" android:maxLines="2" android:ellipsize="end" android:maxWidth="1100dp"
                     android:textColor="@color/text_dim" android:textSize="12sp" android:visibility="gone"/>

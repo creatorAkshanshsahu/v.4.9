@@ -194,14 +194,16 @@ internal object AutoEmbedClient {
         title: FrostTitle,
         entry: AutoServerEntry,
         preferHindi: Boolean = true,
-        sharedSubtitles: List<FrostSubtitle>? = null
+        sharedSubtitles: List<FrostSubtitle>? = null,
+        imdbIdHint: String? = null
     ): NxshaResolveResult {
         val type = if (title.isSeries) "tv" else "movie"
+        val resolvedImdb = imdbIdHint?.takeIf { it.startsWith("tt") } ?: TmdbMeta.lookup(title)?.imdbId
         val basePayload = JSONObject().apply {
             put("ex_lang", true)
             put("provider", entry.scraper)
             put("tmdbId", title.id)
-            put("imdb_id", JSONObject.NULL)
+            put("imdb_id", resolvedImdb ?: JSONObject.NULL)
             put("type", type)
             if (title.isSeries) {
                 put("season", title.season.coerceAtLeast(1))
@@ -298,7 +300,7 @@ internal object AutoEmbedClient {
             }
             val finalHeaders = when {
                 apiHeaders.isNotEmpty() -> apiHeaders
-                VidLinkClient.isMovieBoxCdn(url) -> emptyMap()
+                VidLinkClient.isMovieBoxCdn(url) -> mapOf("User-Agent" to VidLinkClient.MOVIEBOX_USER_AGENT)
                 else -> mapOf(
                     "User-Agent" to UA,
                     "Referer" to "$PLAYER_SITE/",
@@ -413,10 +415,10 @@ internal object AutoEmbedClient {
     }
 
     private fun playableResRank(q: String): Int = when {
+        q.contains("2160") || q.contains("4k", true) -> 2160
         q.contains("1080") -> 1080
         q.contains("720") -> 720
         q.contains("480") -> 480
-        q.contains("2160") || q.contains("4k", true) -> 420 // Keep 4K selectable, but auto-start 1080p/720p first on TV
         q.contains("360") -> 360
         else -> 600
     }
@@ -530,31 +532,41 @@ internal object AutoEmbedClient {
     }
 
     fun resolve(title: FrostTitle): List<FrostSource> {
-        val pool = Executors.newFixedThreadPool(6) { r -> Thread(r, "aktv-nx-resolve").apply { isDaemon = true } }
+        val pool = Executors.newFixedThreadPool(7) { r -> Thread(r, "aktv-nx-resolve").apply { isDaemon = true } }
         val out = ArrayList<FrostSource>()
         val seenUrls = HashSet<String>()
+        // Mahalala goes first: with a valid `imdb_id` it serves 2160p (4K) + Hindi 1080p direct MP4s.
         val primaryEntries = listOf(
+            DEFAULT_NXSHA_SERVERS[0], // Mahalala - [Multi-Lang] (2160p 4K + Hindi MP4)
             DEFAULT_NXSHA_SERVERS[3], // Nitro - [Multi-Lang]
             DEFAULT_NXSHA_SERVERS[2], // CastVid
             DEFAULT_NXSHA_SERVERS[7], // StremFx (StreamFlix MKV/MP4)
-            DEFAULT_NXSHA_SERVERS[4], // AwsPly-[Multi-Lang]
-            DEFAULT_NXSHA_SERVERS[0]  // Mahalala - [Multi-Lang]
+            DEFAULT_NXSHA_SERVERS[4]  // AwsPly-[Multi-Lang]
         )
         var resolvedSubs: List<FrostSubtitle> = emptyList()
         try {
+            val imdbFuture = pool.submit(Callable { runCatching { TmdbMeta.lookup(title)?.imdbId }.getOrNull() })
             val subFuture = pool.submit(Callable {
                 runCatching { fetchNxshaSubtitles(title) }.getOrDefault(emptyList())
             })
+            val sharedImdb = runCatching { imdbFuture.get(900, TimeUnit.MILLISECONDS) }.getOrNull()
             val cs = ExecutorCompletionService<Pair<String, List<FrostSource>>>(pool)
             for (entry in primaryEntries) {
                 cs.submit {
-                    entry.scraper to resolveNxshaServer(title, entry, preferHindi = true, sharedSubtitles = emptyList()).sources
+                    entry.scraper to resolveNxshaServer(
+                        title,
+                        entry,
+                        preferHindi = true,
+                        sharedSubtitles = emptyList(),
+                        imdbIdHint = sharedImdb
+                    ).sources
                 }
             }
             val startMs = System.currentTimeMillis()
-            val hardDeadlineMs = startMs + 3_500L
+            val hardDeadlineMs = startMs + 4_500L
             var graceDeadlineMs = hardDeadlineMs
             var completed = 0
+            var mahalalaFinished = false
             while (completed < primaryEntries.size) {
                 val now = System.currentTimeMillis()
                 val waitMs = minOf(hardDeadlineMs, graceDeadlineMs) - now
@@ -562,7 +574,8 @@ internal object AutoEmbedClient {
                 val done: Future<Pair<String, List<FrostSource>>>? = cs.poll(waitMs, TimeUnit.MILLISECONDS)
                 if (done == null) break
                 completed++
-                val (_, list) = runCatching { done.get() }.getOrNull() ?: continue
+                val (scraper, list) = runCatching { done.get() }.getOrNull() ?: continue
+                if (scraper == DEFAULT_NXSHA_SERVERS[0].scraper) mahalalaFinished = true
                 var addedHere = false
                 for (src in list) {
                     if (seenUrls.add(src.url)) {
@@ -571,7 +584,8 @@ internal object AutoEmbedClient {
                     }
                 }
                 if (addedHere) {
-                    val afterHitMs = System.currentTimeMillis() + 700L
+                    val waitForMahalala = if (!mahalalaFinished) 2_000L else 700L
+                    val afterHitMs = System.currentTimeMillis() + waitForMahalala
                     if (afterHitMs < graceDeadlineMs) graceDeadlineMs = afterHitMs
                 }
             }
@@ -589,8 +603,6 @@ internal object AutoEmbedClient {
         } else out
         return finalList.sortedWith(
             compareByDescending<FrostSource> { langScore(it.language, preferHindi = true) }
-                .thenBy { if (it.quality.contains("2160") || it.quality.contains("4k", true)) 1 else 0 }
-                .thenBy { if (it.hevc == true && !it.quality.contains("1080")) 1 else 0 }
                 .thenByDescending { playableResRank(it.quality) }
         )
     }
