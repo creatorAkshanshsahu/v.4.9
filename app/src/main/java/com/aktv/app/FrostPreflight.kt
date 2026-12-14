@@ -3,6 +3,7 @@ package com.aktv.app
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 
 /**
@@ -19,14 +20,15 @@ internal object FrostPreflight {
 
     private val client = okhttp3.OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS).readTimeout(6, TimeUnit.SECONDS).callTimeout(8, TimeUnit.SECONDS)
-        .followRedirects(true).followSslRedirects(false).build()
+        .followRedirects(true).followSslRedirects(true).build()
 
     fun check(source: FrostSource): Verdict = try {
         val builder = Request.Builder().url(source.url).get().header("Accept", "*/*").apply {
             if (source.format == VodFormat.MP4) header("Range", "bytes=0-1023")
         }
         // Ask the way the player will ask: same client, same per-source headers.
-        val call = FrostHttp.client(source, client).newCall(builder.build())
+        val http = FrostHttp.client(source, client)
+        val call = http.newCall(builder.build())
         call.execute().use { response ->
             // Only a playlist has to be read: a file is proven by its answer, and 8 KB of a film is bandwidth.
             val body = if (response.isSuccessful && source.format == VodFormat.HLS) response.body?.byteStream()?.let { input ->
@@ -40,10 +42,51 @@ internal object FrostPreflight {
                 }
                 String(buffer, 0, total, Charsets.UTF_8)
             }.orEmpty() else ""
-            verdict(response.code, source.format, body, response.header("Content-Type").orEmpty())
+            val v = verdict(response.code, source.format, body, response.header("Content-Type").orEmpty())
+            if (v == Verdict.ALIVE && source.format == VodFormat.HLS) {
+                val baseUri = response.request.url.toString()
+                if (!verifyHlsReachable(http, baseUri, body)) return Verdict.DEAD
+            }
+            v
         }
     } catch (_: Exception) {
         Verdict.UNKNOWN
+    }
+
+    /** Probe one child playlist / first segment so dead worker CDNs (e.g. HTTP 523/403) are rejected upfront. */
+    private fun verifyHlsReachable(http: okhttp3.OkHttpClient, playlistUrl: String, playlistBody: String): Boolean {
+        val candidate = extractFirstMediaLine(playlistUrl, playlistBody) ?: return true
+        return try {
+            http.newCall(Request.Builder().url(candidate).get().header("Range", "bytes=0-2047").build()).execute().use { resp ->
+                if (resp.code >= 400) return@use false
+                val ct = resp.header("Content-Type").orEmpty().lowercase()
+                if (ct.contains("text/html")) return@use false
+                if (candidate.substringBefore('?').endsWith(".m3u8", true) || ct.contains("mpegurl")) {
+                    val buf = ByteArray(2048)
+                    val n = resp.body?.byteStream()?.read(buf) ?: 0
+                    val childBody = if (n > 0) String(buf, 0, n, Charsets.UTF_8) else ""
+                    val seg = extractFirstMediaLine(resp.request.url.toString(), childBody) ?: return@use true
+                    return@use http.newCall(Request.Builder().url(seg).get().header("Range", "bytes=0-255").build()).execute().use { sResp ->
+                        sResp.code < 400 && !sResp.header("Content-Type").orEmpty().contains("html", true)
+                    }
+                }
+                true
+            }
+        } catch (_: Exception) {
+            true // Slow CDN is UNKNOWN, only explicit >=400 / HTML failure is dead.
+        }
+    }
+
+    private fun extractFirstMediaLine(baseUrl: String, body: String): String? {
+        val line = body.lineSequence().map { it.trim() }.firstOrNull {
+            it.isNotEmpty() && !it.startsWith("#")
+        } ?: return null
+        return runCatching {
+            val resolved = okhttp3.HttpUrl.Builder().let {
+                baseUrl.toHttpUrlOrNull()?.resolve(line)?.toString()
+            }
+            resolved
+        }.getOrNull()
     }
 
     /** Enough of an answer to recognise a playlist, and no more. */

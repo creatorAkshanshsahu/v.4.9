@@ -280,9 +280,11 @@ internal object AutoEmbedClient {
             val parsedQual = if ((rawType == "mkv" || url.substringBefore('?').endsWith(".mkv", true)) && !baseQual.contains("MKV", true)) {
                 "$baseQual · MKV"
             } else baseQual
+            val isHlsUrl = url.contains(".m3u8", true) || url.contains("getm3u8", true) || url.contains("playlist", true)
             val format = when {
-                rawType == "mp4" || rawType == "mkv" || ((url.contains(".mp4", true) || url.contains(".mkv", true)) && !url.contains(".m3u8", true) && rawType != "hls" && rawType != "m3u8") -> VodFormat.MP4
                 rawType == "dash" || url.contains(".mpd", true) -> VodFormat.DASH
+                rawType == "hls" || rawType == "m3u8" || isHlsUrl -> VodFormat.HLS
+                rawType == "mp4" || rawType == "mkv" || url.contains(".mp4", true) || url.contains(".mkv", true) -> VodFormat.MP4
                 else -> VodFormat.HLS
             }
             val apiHeaders = LinkedHashMap<String, String>()

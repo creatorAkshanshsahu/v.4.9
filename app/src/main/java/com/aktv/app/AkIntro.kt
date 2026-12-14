@@ -102,11 +102,11 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
     private var soundLoaded = false
 
     private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 1400L
+        duration = 1750L
         interpolator = LinearInterpolator()
         addUpdateListener {
             progress = it.animatedValue as Float
-            if (it.currentPlayTime >= 1000L) reveal()
+            if (it.currentPlayTime >= 1300L) reveal()
             invalidate()
         }
         addListener(object : AnimatorListenerAdapter() {
@@ -258,144 +258,158 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        val exit = window(0.90f, 1f)
-        val a = 1f - exit
+        val exit = window(0.84f, 1f)
+        val a = (1f - exit).coerceIn(0f, 1f)
         val alpha = (255 * a).toInt()
-        val t = progress * 4.4f
-        ink.color = Color.argb(alpha, 7, 9, 12)
+        val cx = w / 2f; val cy = h / 2f
+
+        // Pure Velvet Cinema Black backdrop
+        ink.color = Color.argb(alpha, 4, 4, 7)
         canvas.drawRect(0f, 0f, w, h, ink)
 
-        // Horizon bloom and Luma TV ice-blue grid rolling toward the viewer.
-        val horizon = h * 0.66f
-        val grid = window(0.06f, 0.30f)
-        glowPaint.shader = RadialGradient(w / 2f, horizon, maxOf(w, h) * 0.55f,
-            intArrayOf(Color.argb((alpha * 0.36f * grid).toInt(), 184, 229, 255), Color.argb((alpha * 0.16f * grid).toInt(), 125, 184, 217), Color.TRANSPARENT),
-            floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, 0f, w, h, glowPaint)
-        gridPaint.strokeWidth = maxOf(1f, 1.2f * dp)
-        val cx = w / 2f
-        gridPaint.color = Color.argb((alpha * 0.30f * grid).toInt(), 184, 229, 255)
-        for (i in -16..16) canvas.drawLine(cx + i * w * 0.012f, horizon, cx + i * w * 0.13f, h, gridPaint)
-        val phase = (t * 0.6f) % 1f
-        for (k in 0 until 16) {
-            val z = 1f + k - phase
-            val y = horizon + (h - horizon) / z
-            if (y > h) continue
-            val near = ((y - horizon) / (h - horizon)).coerceIn(0f, 1f)
-            gridPaint.color = Color.argb((alpha * grid * (0.08f + 0.45f * near)).toInt(), 184, 229, 255)
-            canvas.drawLine(0f, y, w, y, gridPaint)
-        }
-        gridPaint.color = Color.argb((alpha * 0.65f * grid).toInt(), 213, 238, 252)
-        canvas.drawLine(0f, horizon, w, horizon, gridPaint)
+        // Subtle zoom-through-camera push in the final beat like Netflix's Ta-Dum reveal
+        val zoom = 1f + exit * 0.24f
+        canvas.save()
+        canvas.scale(zoom, zoom, cx, cy)
 
-        // Terminal boot lines, top-left.
-        termPaint.textSize = (if (h < 420 * dp) 9.5f else 11.5f) * dp
-        termPaint.alpha = (alpha * 0.9f).toInt()
-        val lineH = termPaint.textSize * 1.45f
-        var y = 28f * dp + termPaint.textSize
-        CyberBoot.LINES.forEachIndexed { i, line ->
-            val n = CyberBoot.typed(i, progress)
-            if (n > 0) {
-                termPaint.color = if (line.endsWith("ONLINE") && n == line.length) Accent.ACID else Accent.BRAND_LIGHT
-                termPaint.alpha = (alpha * 0.9f).toInt()
-                val shown = line.substring(0, n)
-                canvas.drawText(shown, 28f * dp, y, termPaint)
-                if (n < line.length && ((t * 6).toInt() % 2 == 0)) {
-                    val cw = termPaint.measureText(shown)
-                    canvas.drawRect(28f * dp + cw + 2 * dp, y - termPaint.textSize * 0.8f, 28f * dp + cw + 2 * dp + termPaint.textSize * 0.55f, y + 2 * dp, termPaint)
+        // Expanding Cinema Crimson + Gold radial spotlight
+        val spotIn = window(0.02f, 0.45f)
+        val spotR = maxOf(w, h) * (0.28f + 0.34f * spotIn)
+        glowPaint.shader = RadialGradient(
+            cx, h * 0.46f, maxOf(1f, spotR),
+            intArrayOf(
+                Color.argb((alpha * 0.50f * spotIn).toInt(), 229, 9, 20),
+                Color.argb((alpha * 0.22f * spotIn).toInt(), 255, 184, 77),
+                Color.TRANSPARENT
+            ),
+            floatArrayOf(0f, 0.46f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, glowPaint)
+
+        val short = h < 420 * dp
+        // Three sweeping spectral Netflix-style Crimson ribbons rising behind the crest
+        val beamIn = window(0.05f, 0.56f)
+        val spectralSpread = window(0.56f, 0.88f)
+        if (beamIn > 0f) {
+            val halfW = (if (short) 44f else 56f) * dp * (1f + spectralSpread * 1.4f)
+            val topY = h * 0.16f
+            val botY = h * 0.62f
+            val pillarW = (14f * dp) * (1f - spectralSpread * 0.35f)
+            val leftX = cx - halfW
+            val rightX = cx + halfW
+
+            // Left deep burgundy pillar
+            flashPaint.shader = null
+            flashPaint.color = Color.argb((alpha * minOf(1f, beamIn * 1.8f) * (1f - spectralSpread * 0.7f)).toInt(), 158, 6, 16)
+            val riseLeft = botY - (botY - topY) * beamIn
+            canvas.drawRect(leftX, riseLeft, leftX + pillarW, botY, flashPaint)
+
+            // Right pillar
+            val riseRight = topY + (botY - topY) * window(0.18f, 0.56f)
+            canvas.drawRect(rightX - pillarW, topY, rightX, riseRight, flashPaint)
+
+            // Central blazing diagonal crimson ribbon fold
+            val diag = window(0.10f, 0.52f)
+            if (diag > 0f) {
+                val p = android.graphics.Path().apply {
+                    moveTo(leftX, riseLeft)
+                    lineTo(leftX + pillarW, riseLeft)
+                    lineTo(leftX + pillarW + (rightX - leftX - pillarW) * diag, riseLeft + (botY - riseLeft) * diag)
+                    lineTo(leftX + (rightX - leftX - pillarW) * diag, riseLeft + (botY - riseLeft) * diag)
+                    close()
+                }
+                flashPaint.shader = android.graphics.LinearGradient(
+                    leftX, riseLeft, rightX, botY,
+                    Color.argb((alpha * (1f - spectralSpread * 0.65f)).toInt(), 255, 68, 78),
+                    Color.argb((alpha * (1f - spectralSpread * 0.65f)).toInt(), 229, 9, 20),
+                    Shader.TileMode.CLAMP
+                )
+                canvas.drawPath(p, flashPaint)
+                flashPaint.shader = null
+            }
+
+            // Subtle spectral vertical flares spreading outward as the logo lands
+            if (spectralSpread > 0.02f) {
+                val rays = intArrayOf(0xFFE50914.toInt(), 0xFFFF3B4E.toInt(), 0xFFFFB84D.toInt(), 0xFF7B61FF.toInt())
+                for (rIdx in -5..5) {
+                    val col = rays[kotlin.math.abs(rIdx) % rays.size]
+                    val rayAlpha = (alpha * 0.24f * spectralSpread * (1f - kotlin.math.abs(rIdx) / 6.5f)).toInt().coerceIn(0, 255)
+                    flashPaint.color = Ui.alpha(col, rayAlpha / 255f)
+                    val rx = cx + rIdx * (26f + spectralSpread * 54f) * dp
+                    val rw = (3f + (5 - kotlin.math.abs(rIdx)) * 0.8f) * dp
+                    canvas.drawRect(rx - rw / 2f, h * 0.14f, rx + rw / 2f, h * 0.78f, flashPaint)
                 }
             }
-            y += lineH
         }
 
-        // Logo mark glitches in, then the wordmark (carrying the "BY AKSHANSH SAHU" credit).
-        val short = h < 420 * dp
-        val markIn = window(0.24f, 0.46f)
-        val markSide = minOf(w, h) * (if (short) 0.28f else 0.30f) * (0.9f + 0.1f * markIn)
+        // Centered brand squircle crest springs forward cleanly over the ribbons
+        val markIn = window(0.24f, 0.56f)
+        val markSide = minOf(w, h) * (if (short) 0.28f else 0.30f) * (0.86f + 0.14f * markIn)
         val markCy = h * (if (short) 0.36f else 0.38f)
         markRect.set(cx - markSide / 2, markCy - markSide / 2, cx + markSide / 2, markCy + markSide / 2)
-        iconMark?.let { if (markIn > 0f) drawGlitched(canvas, it, markRect, (alpha * minOf(1f, markIn * 1.6f)).toInt(), (1f - markIn) + glitchBurst(0.70f), (progress * 60).toInt()) }
-        val wordIn = window(0.42f, 0.64f)
+        iconMark?.let {
+            if (markIn > 0f) {
+                it.colorFilter = null
+                it.alpha = (alpha * minOf(1f, markIn * 1.5f)).toInt()
+                it.setBounds(markRect.left.toInt(), markRect.top.toInt(), markRect.right.toInt(), markRect.bottom.toInt())
+                it.draw(canvas)
+            }
+        }
+
+        // Cinema Wordmark + Crimson Rule + "BY AKSHANSH SAHU"
+        val wordIn = window(0.40f, 0.70f)
         if (wordIn > 0f) {
             val wordAlpha = (alpha * minOf(1f, wordIn * 1.6f)).toInt()
             val wordTop = markRect.bottom + 14f * dp
             labelPaint.apply {
                 typeface = soraBold ?: rajdhani ?: Typeface.DEFAULT_BOLD
-                textSize = (if (short) 30f else 40f) * dp
+                textSize = (if (short) 28f else 38f) * dp
                 textAlign = Paint.Align.CENTER
-                letterSpacing = 0.14f
+                letterSpacing = 0.26f - 0.10f * wordIn
                 color = Color.WHITE
                 this.alpha = wordAlpha
             }
             val titleY = wordTop + labelPaint.textSize
             canvas.drawText("STREAMR", cx, titleY, labelPaint)
+
+            // Sweeping Crimson -> Gold hairline rule
+            val lineHalf = (74f * dp) * wordIn
+            gridPaint.strokeWidth = maxOf(1.5f, 1.5f * dp)
+            gridPaint.shader = android.graphics.LinearGradient(
+                cx - lineHalf, 0f, cx + lineHalf, 0f,
+                intArrayOf(Color.TRANSPARENT, Accent.BRAND, Accent.GOLD, Color.TRANSPARENT),
+                null, Shader.TileMode.CLAMP
+            )
+            gridPaint.alpha = wordAlpha
+            canvas.drawLine(cx - lineHalf, titleY + 7f * dp, cx + lineHalf, titleY + 7f * dp, gridPaint)
+            gridPaint.shader = null
+
             labelPaint.apply {
-                textSize = (if (short) 10f else 12f) * dp
-                letterSpacing = 0.24f
-                color = Accent.BRAND
-                this.alpha = (wordAlpha * 0.9f).toInt()
+                typeface = soraBold ?: rajdhani ?: Typeface.DEFAULT_BOLD
+                textSize = (if (short) 10.5f else 12.5f) * dp
+                letterSpacing = 0.26f
+                color = Accent.ACID
+                this.alpha = wordAlpha
             }
-            canvas.drawText("BY AKSHANSH SAHU", cx, titleY + 18f * dp, labelPaint)
-            wordRect.set(cx - 140f * dp, wordTop, cx + 140f * dp, titleY + 24f * dp)
+            canvas.drawText("BY AKSHANSH SAHU", cx, titleY + 24f * dp, labelPaint)
+            wordRect.set(cx - 150f * dp, wordTop, cx + 150f * dp, titleY + 30f * dp)
         }
-
-        // CRT scanlines over everything drawn so far.
-        scanPaint.alpha = alpha
-        canvas.drawRect(0f, 0f, w, h, scanPaint)
-
-        // HUD frame: acid brackets in the four corners.
-        hudPaint.strokeWidth = 2f * dp; hudPaint.alpha = (alpha * window(0.0f, 0.12f)).toInt()
-        val m = 14f * dp; val L = 26f * dp
-        canvas.drawLine(m, m, m + L, m, hudPaint); canvas.drawLine(m, m, m, m + L, hudPaint)
-        canvas.drawLine(w - m, m, w - m - L, m, hudPaint); canvas.drawLine(w - m, m, w - m, m + L, hudPaint)
-        canvas.drawLine(m, h - m, m + L, h - m, hudPaint); canvas.drawLine(m, h - m, m, h - m - L, hudPaint)
-        canvas.drawLine(w - m, h - m, w - m - L, h - m, hudPaint); canvas.drawLine(w - m, h - m, w - m, h - m - L, hudPaint)
-
-        // Exit: the picture collapses to a bright scan line, then lets the shelf through.
-        if (exit > 0f) {
-            flashPaint.color = Color.argb((255 * (1f - exit) * 0.8f).toInt(), 184, 229, 255)
-            val half = (h / 2f) * (1f - exit)
-            canvas.drawRect(0f, h / 2f - maxOf(1.5f * dp, half * 0.02f), w, h / 2f + maxOf(1.5f * dp, half * 0.02f), flashPaint)
-        }
-    }
-
-    /** A short second glitch burst around [at] so the logo twitches once after it lands. */
-    private fun glitchBurst(at: Float): Float {
-        val d = kotlin.math.abs(progress - at)
-        return if (d < 0.015f) (1f - d / 0.015f) * 0.6f else 0f
+        canvas.restore()
     }
 
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
         val w = width.toFloat(); val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        val alpha = (255 * (1f - window(0.90f, 1f))).toInt()
+        val alpha = (255 * (1f - window(0.84f, 1f))).toInt()
         val cx = w / 2f
-        // Segmented sync bar with a percentage readout.
-        val segments = 24
-        val barW = minOf(w * 0.42f, 360f * dp); val segGap = 3f * dp
-        val segW = (barW - segGap * (segments - 1)) / segments; val segH = 5f * dp
-        val left = cx - barW / 2; val top = h - 46f * dp
-        val filled = (window(0.04f, 0.88f) * segments).toInt()
-        for (i in 0 until segments) {
-            segPaint.color = if (i < filled) Accent.ACID else Color.argb(60, 152, 175, 213)
-            segPaint.alpha = (alpha * (if (i < filled) 1f else 0.6f)).toInt()
-            val x = left + i * (segW + segGap)
-            canvas.drawRect(x, top, x + segW, top + segH, segPaint)
-        }
-        labelPaint.typeface = rajdhani ?: Typeface.DEFAULT_BOLD
-        labelPaint.textSize = 12f * dp; labelPaint.letterSpacing = 0.18f
-        labelPaint.color = Accent.ACID; labelPaint.alpha = alpha
-        labelPaint.textAlign = Paint.Align.LEFT
-        canvas.drawText("SYNC", left, top - 7f * dp, labelPaint)
-        labelPaint.textAlign = Paint.Align.RIGHT
-        canvas.drawText(String.format(java.util.Locale.ROOT, "%03d%%", (window(0.04f, 0.88f) * 100).toInt()), left + barW, top - 7f * dp, labelPaint)
-        hintPaint.textSize = 10.5f * dp; hintPaint.alpha = (alpha * 0.7f).toInt()
-        hintPaint.typeface = rajdhani
-        hintPaint.letterSpacing = 0.12f
-        val soundHint = if (soundEnabled) "SOUND ON" else "MUTED"
-        canvas.drawText("$soundHint  //  TAP OR PRESS ANY KEY TO SKIP", cx, h - 18f * dp, hintPaint)
+        hintPaint.textSize = 10.5f * dp; hintPaint.alpha = (alpha * 0.65f).toInt()
+        hintPaint.typeface = rajdhani ?: Typeface.DEFAULT_BOLD
+        hintPaint.letterSpacing = 0.14f
+        val soundHint = if (soundEnabled) "CINEMA AUDIO ON" else "MUTED"
+        canvas.drawText("$soundHint   ·   TAP OR PRESS ANY KEY", cx, h - 22f * dp, hintPaint)
         val half = 120f * dp
-        soundTarget.set(cx - half, h - 44f * dp, cx + half, h)
+        soundTarget.set(cx - half, h - 46f * dp, cx + half, h)
     }
 }

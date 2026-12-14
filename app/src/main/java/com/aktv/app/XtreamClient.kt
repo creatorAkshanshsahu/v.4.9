@@ -4,12 +4,14 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import androidx.media3.extractor.ts.TsExtractor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -819,7 +821,10 @@ internal object XtreamClient {
                     .setMimeType(MimeTypes.APPLICATION_M3U8)
                     .build()
                 HlsMediaSource.Factory(data)
-                    .setAllowChunklessPreparation(true)
+                    .setExtractorFactory(
+                        DefaultHlsExtractorFactory(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES, true)
+                    )
+                    .setAllowChunklessPreparation(false)
                     .setLoadErrorHandlingPolicy(NativeLoadErrorPolicy())
                     .createMediaSource(item)
             }
@@ -833,11 +838,12 @@ internal object XtreamClient {
                     .createMediaSource(item)
             }
             else -> {
+                // Keep open-GOP non-IDR recovery without FLAG_DETECT_ACCESS_UNITS: IPTV broadcasts
+                // frequently omit standard H.264 AUD NALs, and splitting without them causes a black screen.
                 val extractors = DefaultExtractorsFactory()
-                    .setTsExtractorFlags(
-                        DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
-                            DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
-                    )
+                    .setTsExtractorMode(TsExtractor.MODE_SINGLE_PMT)
+                    .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
+                    .setTsExtractorTimestampSearchBytes(600 * 188)
                 val item = MediaItem.Builder()
                     .setUri(source.url)
                     .setLiveConfiguration(liveCfg)

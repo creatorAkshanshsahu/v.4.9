@@ -1,25 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Left-to-right obsidian shadow so hero copy reads cleanly -->
+    <!-- Left-to-right velvet obsidian shadow so hero copy reads cleanly -->
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="0"
-                android:startColor="#F508080C"
-                android:centerColor="#8808080C"
+                android:startColor="#F507060B"
+                android:centerColor="#8A07060B"
                 android:centerX="0.46"
-                android:endColor="#1008080C"/>
+                android:endColor="#1207060B"/>
         </shape>
     </item>
-    <!-- Bottom-to-top cinema fade into #08080C Liquid Chrome obsidian canvas -->
+    <!-- Bottom-to-top cinema fade into #07060B Cinema Velvet Obsidian canvas -->
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="90"
-                android:startColor="#FF08080C"
-                android:centerColor="#6608080C"
+                android:startColor="#FF07060B"
+                android:centerColor="#6E07060B"
                 android:centerY="0.35"
-                android:endColor="#0008080C"/>
+                android:endColor="#0007060B"/>
         </shape>
     </item>
 </layer-list>

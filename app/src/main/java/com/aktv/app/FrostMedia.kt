@@ -6,10 +6,13 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory
+import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 
 /** VOD source construction must never inherit the live player's target offset or channel DRM. */
 internal object FrostMedia {
@@ -45,8 +48,22 @@ internal object FrostMedia {
                 .setSelectionFlags(if (track.default) C.SELECTION_FLAG_DEFAULT else 0).build()
         }).build()
 
-    fun create(source: FrostSource): MediaSource = DefaultMediaSourceFactory(OkHttpDataSource.Factory(FrostHttp.client(source)))
-        .setLoadErrorHandlingPolicy(VodLoadErrorPolicy()).createMediaSource(item(source))
+    fun create(source: FrostSource): MediaSource {
+        val data = OkHttpDataSource.Factory(FrostHttp.client(source))
+        val mediaItem = item(source)
+        return when (source.format) {
+            VodFormat.HLS -> HlsMediaSource.Factory(data)
+                .setExtractorFactory(
+                    DefaultHlsExtractorFactory(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES, true)
+                )
+                .setAllowChunklessPreparation(false)
+                .setLoadErrorHandlingPolicy(VodLoadErrorPolicy())
+                .createMediaSource(mediaItem)
+            else -> DefaultMediaSourceFactory(data)
+                .setLoadErrorHandlingPolicy(VodLoadErrorPolicy())
+                .createMediaSource(mediaItem)
+        }
+    }
 }
 
 internal class VodLoadErrorPolicy : DefaultLoadErrorHandlingPolicy() {

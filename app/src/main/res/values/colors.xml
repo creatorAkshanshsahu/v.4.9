@@ -1,46 +1,46 @@
 <resources>
-    <!-- STREAMR Liquid Chrome: polished metal on obsidian, liquid amber accent, violet glow. -->
-    <color name="abyss">#08080C</color>
-    <color name="night">#050508</color>
-    <color name="surface">#131318</color>
-    <color name="surface_hi">#1C1C24</color>
-    <!-- Brand primary (Liquid Chrome) & accent (amber / violet mist). -->
-    <color name="brand">#E7EDF4</color>
+    <!-- STREAMR Cinema Velvet Crimson: deep velvet obsidian, cinema crimson, electric indigo, and champagne gold. -->
+    <color name="abyss">#07060B</color>
+    <color name="night">#030306</color>
+    <color name="surface">#13111A</color>
+    <color name="surface_hi">#1E1A27</color>
+    <!-- Brand primary (Cinema Crimson) & warm champagne gold accent. -->
+    <color name="brand">#E50914</color>
     <color name="brand_light">#FFFFFF</color>
-    <color name="brand_deep">#9BA8B7</color>
-    <color name="brand_tile">#08080C</color>
-    <color name="crimson">#E7EDF4</color>
-    <color name="crimson_bright">#FFFFFF</color>
-    <color name="crimson_deep">#9BA8B7</color>
-    <color name="wine">#1B1B24</color>
+    <color name="brand_deep">#9E0610</color>
+    <color name="brand_tile">#07060B</color>
+    <color name="crimson">#E50914</color>
+    <color name="crimson_bright">#FF3B4E</color>
+    <color name="crimson_deep">#9E0610</color>
+    <color name="wine">#220B13</color>
     <color name="gloss_hi">#FFFFFFFF</color>
-    <color name="signal">#E7EDF4</color>
+    <color name="signal">#E50914</color>
     <color name="ion">#FFFFFF</color>
-    <color name="indigo">#8A93A0</color>
-    <color name="live">#FFC46B</color>
-    <color name="gold">#FFC46B</color>
-    <color name="text">#F6F8FA</color>
-    <color name="text_dim">#9AA3AE</color>
-    <color name="text_faint">#6F7885</color>
+    <color name="indigo">#7B61FF</color>
+    <color name="live">#FFB84D</color>
+    <color name="gold">#FFB84D</color>
+    <color name="text">#F8FAFC</color>
+    <color name="text_dim">#9BA3B4</color>
+    <color name="text_faint">#6B7385</color>
     <color name="glass">#17FFFFFF</color>
-    <color name="glass_deep">#EB08080C</color>
-    <color name="border">#29E7EDF4</color>
+    <color name="glass_deep">#EB07060B</color>
+    <color name="border">#33E50914</color>
     <!-- Flix / home tokens. -->
-    <color name="flix_top">#08080C</color>
-    <color name="flix_mid">#0E0E13</color>
-    <color name="flix_bot">#09090D</color>
-    <color name="flix_container">#D909090D</color>
-    <color name="flix_ink">#0B0B0F</color>
-    <color name="flix_muted">#6F7885</color>
-    <color name="flix_faint">#8A93A0</color>
-    <color name="flix_pill">#131318</color>
-    <color name="flix_pill_hi">#1C1C24</color>
-    <color name="flix_tab_idle">#8A93A0</color>
+    <color name="flix_top">#07060B</color>
+    <color name="flix_mid">#100C16</color>
+    <color name="flix_bot">#08070C</color>
+    <color name="flix_container">#D908070C</color>
+    <color name="flix_ink">#08070C</color>
+    <color name="flix_muted">#6B7385</color>
+    <color name="flix_faint">#8C94A6</color>
+    <color name="flix_pill">#13111A</color>
+    <color name="flix_pill_hi">#1E1A27</color>
+    <color name="flix_tab_idle">#9BA3B4</color>
     <color name="flix_chip">#14FFFFFF</color>
-    <color name="flix_chip_selected">#EDF2F7</color>
+    <color name="flix_chip_selected">#E50914</color>
     <color name="flix_card">#17FFFFFF</color>
-    <color name="flix_caption">#C7CED8</color>
-    <color name="flix_poster_meta">#9AA3AE</color>
-    <color name="flix_paper">#F6F8FA</color>
-    <color name="flix_dim">#9AA3AE</color>
+    <color name="flix_caption">#CBD5E1</color>
+    <color name="flix_poster_meta">#9BA3B4</color>
+    <color name="flix_paper">#F8FAFC</color>
+    <color name="flix_dim">#9BA3B4</color>
 </resources>

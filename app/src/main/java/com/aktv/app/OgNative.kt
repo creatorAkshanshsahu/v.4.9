@@ -68,7 +68,7 @@ internal object OgNative {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS).readTimeout(12, TimeUnit.SECONDS).callTimeout(20, TimeUnit.SECONDS)
-        .followRedirects(true).followSslRedirects(false).build()
+        .followRedirects(true).followSslRedirects(true).build()
 
     /** The application context, so a page whose stream only exists after its scripts run can still be read. */
     @Volatile var appContext: Context? = null
@@ -99,7 +99,7 @@ internal object OgNative {
         val notes = mutableListOf<String>()
         // Run VidRift (#1 main source: Orion, Lyra, Titan, Vela, Atlas, Vexon, BigBang, Evion)
         // and AutoEmbed (#2 with Hindi/Multi-audio priority), plus VidEmbed, VidLink, and Elfura in parallel.
-        val pool = Executors.newFixedThreadPool(5) { r -> Thread(r, "aktv-og-resolve").apply { isDaemon = true } }
+        val pool = Executors.newFixedThreadPool(6) { r -> Thread(r, "aktv-og-resolve").apply { isDaemon = true } }
         val cs = ExecutorCompletionService<Pair<String, List<FrostSource>>>(pool)
         val resolvers: List<Pair<String, () -> List<FrostSource>>> = listOf(
             "autoembed" to { runCatching { AutoEmbedClient.resolve(title) }.getOrDefault(emptyList()) },
@@ -112,7 +112,11 @@ internal object OgNative {
                 val raw = runCatching { ElfuraClient.resolve(title) }.getOrDefault(emptyList())
                 FrostPreflight.keep(raw)
             },
-            "vidrift" to { runCatching { VidRiftClient.resolve(title) }.getOrDefault(emptyList()) }
+            "vidrift" to { runCatching { VidRiftClient.resolve(title) }.getOrDefault(emptyList()) },
+            "archive" to {
+                val raw = runCatching { ArchiveOrgClient.resolve(title) }.getOrDefault(emptyList())
+                FrostPreflight.keep(raw)
+            }
         )
         for ((key, fn) in resolvers) {
             cs.submit { key to fn() }
@@ -147,12 +151,14 @@ internal object OgNative {
         val vidembed = collected["vidembed"].orEmpty()
         val vidlink = collected["vidlink"].orEmpty()
         val elfura = collected["elfura"].orEmpty()
+        val archive = collected["archive"].orEmpty()
         notes += "AutoEmbed (${AutoEmbedClient.PLAYER_SITE}): " + if (autoembed.isEmpty()) "no source" else "${autoembed.size} source(s)"
         notes += "VidEmbed (${VidEmbedClient.SITE}): " + if (vidembed.isEmpty()) "no source" else "${vidembed.size} source(s)"
         notes += "VidRift (${VidRiftClient.SITE}): " + if (vidrift.isEmpty()) "no source" else "${vidrift.size} source(s)"
         notes += "Vidlink (${VidLinkClient.SITE}): " + if (vidlink.isEmpty()) "no source" else "${vidlink.size} source(s)"
         notes += "Elfura ($ELFURA): " + if (elfura.isEmpty()) "no source" else "${elfura.size} source(s)"
-        val ogDirect = (autoembed + vidembed + vidrift + vidlink + elfura)
+        if (archive.isNotEmpty()) notes += "ArchiveHD (${ArchiveOrgClient.SITE}): ${archive.size} source(s)"
+        val ogDirect = (autoembed + vidembed + vidrift + vidlink + elfura + archive)
             .distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
             .sortedWith(
                 compareByDescending<FrostSource> {

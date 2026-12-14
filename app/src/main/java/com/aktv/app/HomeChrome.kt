@@ -66,19 +66,9 @@ internal object HomeChrome {
             text = "S"
         }
         root.findViewById<View>(R.id.flixBellBox).apply {
-            visibility = if (profileVisible) View.VISIBLE else View.GONE
+            visibility = View.GONE
         }
-        root.findViewById<TextView>(R.id.flixBell).apply {
-            layoutParams.width = px(38); layoutParams.height = px(38)
-            text = ""
-            val icon = androidx.core.content.res.ResourcesCompat.getDrawable(root.resources, R.drawable.ic_bell, root.context.theme)
-            val size = px(18)
-            icon?.setBounds(0, 0, size, size)
-            setCompoundDrawables(icon, null, null, null)
-            compoundDrawablePadding = 0
-            gravity = Gravity.CENTER_VERTICAL or Gravity.START
-            setPadding(px(10), 0, 0, 0)
-        }
+        root.findViewById<TextView>(R.id.flixBell).visibility = View.GONE
         root.findViewById<TextView>(R.id.navVersion).visibility = View.GONE
         for (id in listOf(R.id.segLive, R.id.segJio, R.id.segPortal, R.id.segFusion, R.id.segSites, R.id.segSeries, R.id.segStar)) {
             root.findViewById<TextView>(id)?.apply {
@@ -230,18 +220,25 @@ internal object HomeChrome {
         if (landscape) {
             lp.width = ((if (compact) 176 else 200) * dp).toInt()
             lp.height = ((if (compact) 99 else 113) * dp).toInt()
+            Ui.clipRounded(tile, 18f)
+            tile.findViewById<View>(R.id.trendingImage)?.let { Ui.clipRounded(it, 18f) }
         } else if (!poster) {
-            // 16:9 artwork with navy ink copy straight on the white glass card.
+            // 16:9 artwork with crisp rounded glass card clipping.
             lp.width = ((if (compact) 168 else 216) * dp).toInt()
             lp.height = ((if (compact) 95 else 122) * dp).toInt()
+            Ui.clipRounded(tile, 18f)
             tile.findViewById<ImageView>(R.id.logo)?.layoutParams?.apply { width = ((if (compact) 46 else 62) * dp).toInt(); height = width }
             tile.findViewById<TextView>(R.id.name)?.textSize = if (compact) 11f else 13f
         } else {
-            // 7:10 artwork with the title and counters beneath it, as in the reference rail.
+            // 7:10 artwork clipped to exact 18dp rounded rect matching the focus selection overlay.
             val width = ((if (compact) 104 else 116) * dp).toInt()
             lp.width = width
             lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
-            tile.findViewById<View>(R.id.posterArt)?.layoutParams?.apply { this.width = width; height = posterArtHeight(width) }
+            tile.findViewById<View>(R.id.posterArt)?.let { art ->
+                art.layoutParams?.apply { this.width = width; height = posterArtHeight(width) }
+                Ui.clipRounded(art, 18f)
+            }
+            tile.findViewById<View>(R.id.poster)?.let { img -> Ui.clipRounded(img, 18f) }
             tile.findViewById<TextView>(R.id.posterRank)?.apply {
                 textSize = if (compact) 34f else 40f
             }

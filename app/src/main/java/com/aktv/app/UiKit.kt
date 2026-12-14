@@ -61,66 +61,62 @@ internal object ImmersiveUi {
 }
 
 /**
- * STREAMR Chrome palette (Liquid Chrome identity): polished metal on an obsidian ground,
- * a liquid-glass amber accent, and a violet glow for depth.
- *  - ground: obsidian `#08080C`,
- *  - primary: chrome `#E7EDF4` (specular white on focus),
- *  - accent: liquid amber `#FFC46B` (LIVE, counters, focus glow),
- *  - secondary: violet mist `#B9A6FF` (the cool half of every glass gradient).
+ * STREAMR Cinema Velvet Crimson palette: deep velvet obsidian ground, cinema crimson primary,
+ * champagne gold LIVE highlights, and midnight indigo-violet glass.
  */
 object Accent {
-    val ABYSS = 0xFF08080C.toInt()
-    val NIGHT = 0xFF050508.toInt()
-    val SURFACE = 0xFF131318.toInt()
-    val SURFACE_HI = 0xFF1C1C24.toInt()
-    /** Primary Liquid Chrome: active pills, focus rings, seek thumb. */
-    val BRAND = 0xFFE7EDF4.toInt()
-    /** Specular white: the hot edge of every chrome highlight. */
+    val ABYSS = 0xFF07060B.toInt()
+    val NIGHT = 0xFF030306.toInt()
+    val SURFACE = 0xFF13111A.toInt()
+    val SURFACE_HI = 0xFF1E1A27.toInt()
+    /** Primary Cinema Crimson: active pills, progress bars, primary focus glow. */
+    val BRAND = 0xFFE50914.toInt()
+    /** Specular white: crisp inner edge of focus rings and glints. */
     val BRAND_LIGHT = 0xFFFFFFFF.toInt()
-    /** Brushed steel: the shaded edge of the chrome gradient. */
-    val BRAND_DEEP = 0xFF9BA8B7.toInt()
+    /** Deep velvet crimson: shaded wing of cinema highlights. */
+    val BRAND_DEEP = 0xFF9E0610.toInt()
     val CRIMSON = BRAND
-    val CRIMSON_BRIGHT = BRAND_LIGHT
+    val CRIMSON_BRIGHT = 0xFFFF3B4E.toInt()
     val CRIMSON_DEEP = BRAND_DEEP
-    val WINE = 0xFF1B1B24.toInt()
+    val WINE = 0xFF220B13.toInt()
     /** Specular highlight in gloss gradients. */
     val GLOSS_HI = 0xFFFFFFFF.toInt()
     val SIGNAL = BRAND
     val ION = BRAND_LIGHT
-    val INDIGO = 0xFF8A93A0.toInt()
-    val DEEP = 0xFF0E0E13.toInt()
-    /** LIVE wears the amber accent so it reads warm against cold chrome. */
-    val LIVE = 0xFFFFC46B.toInt()
-    /** True live coral red: channel-tile dots and the channel hero's pulse. */
-    val LIVE_DOT = 0xFFFF6B5E.toInt()
-    val GOLD = 0xFFFFC46B.toInt()
-    val TEXT = 0xFFF6F8FA.toInt()
-    val DIM = 0xFF9AA3AE.toInt()
-    val FAINT = 0xFF6F7885.toInt()
+    val INDIGO = 0xFF8C94A6.toInt()
+    val DEEP = 0xFF0D0B12.toInt()
+    /** LIVE wears champagne gold so it reads clearly against dark velvet and crimson. */
+    val LIVE = 0xFFFFB84D.toInt()
+    /** Electric coral-red dot for pulsing LIVE channel beacons. */
+    val LIVE_DOT = 0xFFFF2E43.toInt()
+    val GOLD = 0xFFFFB84D.toInt()
+    val TEXT = 0xFFF8FAFC.toInt()
+    val DIM = 0xFF9BA3B4.toInt()
+    val FAINT = 0xFF6B7385.toInt()
 
-    /** Liquid amber highlight on the primary CTA. */
-    val ACID = 0xFFFFE0A8.toInt()
-    /** Violet mist: the cool mid-stop of every Liquid Chrome gradient. */
-    val VIOLET = 0xFFB9A6FF.toInt()
-    /** Deep violet bloom for the aurora background. */
-    val INDIGO_GLOW = 0xFF241E38.toInt()
+    /** Champagne amber highlight for focus glints & creator credit. */
+    val ACID = 0xFFFFD166.toInt()
+    /** Midnight electric violet for secondary glass gradients. */
+    val VIOLET = 0xFF7B61FF.toInt()
+    /** Deep velvet crimson-indigo bloom. */
+    val INDIGO_GLOW = 0xFF21132E.toInt()
     /** Status colours for the channel scan badge, tuned for glass. */
-    val OK = 0xFF7ED9A6.toInt()
-    val WARN = 0xFFFFC46B.toInt()
-    val BAD = 0xFFFF6B5E.toInt()
+    val OK = 0xFF22C55E.toInt()
+    val WARN = 0xFFFFB84D.toInt()
+    val BAD = 0xFFFF3B57.toInt()
 
-    /** Liquid Chrome gradient: chrome -> violet mist -> amber. */
-    fun aurora(): IntArray = intArrayOf(BRAND, VIOLET, 0xFFFFC46B.toInt())
+    /** Cinema Crimson gradient: crimson -> scarlet -> champagne gold. */
+    fun aurora(): IntArray = intArrayOf(BRAND, CRIMSON_BRIGHT, GOLD)
 
-    /** Gloss stops: specular white -> chrome -> brushed steel edge. */
+    /** Gloss stops: specular white -> crimson -> deep burgundy edge. */
     fun glossStops(): IntArray = intArrayOf(BRAND_LIGHT, BRAND, BRAND_DEEP)
 
-    /** Wordmark stops, left to right: white -> liquid amber. */
-    val WORDMARK_STOPS = intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFC46B.toInt())
+    /** Wordmark stops, left to right: white -> champagne gold. */
+    val WORDMARK_STOPS = intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFB84D.toInt())
 
-    /** Chrome violet arc: 252..298 degrees. */
-    const val ARC_START = 252f
-    const val ARC_SPAN = 46f
+    /** Moody Sapphire-Indigo channel card arc: 232..284 degrees. */
+    const val ARC_START = 232f
+    const val ARC_SPAN = 52f
 
     /**
      * Makes any logo colour usable as a cyber card tint. Sampled hues are folded onto the
@@ -182,19 +178,62 @@ object Ui {
     fun pill(dp: Float, color: Int, radiusDp: Float = 100f) =
         GradientDrawable().apply { cornerRadius = radiusDp * dp; setColor(color) }
 
+    /** Explicit hardware-accelerated rounded clipping so poster images match focus overlays seamlessly. */
+    fun clipRounded(v: View, radiusDp: Float) {
+        val r = radiusDp * v.resources.displayMetrics.density
+        v.outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, r)
+            }
+        }
+        v.clipToOutline = true
+    }
+
     /**
      * List-row background driven by view state: electric cyan ring + cyber glass when focused,
      * magenta tint when activated, [rest] otherwise.
      */
-    fun focusBg(dp: Float, radiusDp: Float, rest: Int = Color.TRANSPARENT, active: Int = 0x29FFC46B) =
+    fun focusBg(dp: Float, radiusDp: Float, rest: Int = Color.TRANSPARENT, active: Int = 0x33E50914) =
         StateListDrawable().apply {
             addState(
                 intArrayOf(android.R.attr.state_focused),
-                pill(dp, 0x301B1C26, radiusDp).apply { setStroke((2 * dp).toInt().coerceAtLeast(2), Accent.BRAND_LIGHT) }
+                pill(dp, 0x3820121C, radiusDp).apply { setStroke((2 * dp).toInt().coerceAtLeast(2), Accent.BRAND_LIGHT) }
             )
             addState(intArrayOf(android.R.attr.state_activated), pill(dp, active, radiusDp))
             addState(intArrayOf(), pill(dp, rest, radiusDp))
         }
+}
+
+/**
+ * Hardware + Canvas-path rounded FrameLayout so poster artwork, gradients, and scrims never show
+ * sharp square edges inside rounded focus selection rings across any Android TV GPU or software pass.
+ */
+class RoundedCardFrame @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : android.widget.FrameLayout(context, attrs, defStyleAttr) {
+    private val clipPath = Path()
+    private val clipRect = RectF()
+    private val radiusPx = 18f * resources.displayMetrics.density
+
+    init {
+        Ui.clipRounded(this, 18f)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        clipPath.reset()
+        clipRect.set(0f, 0f, w.toFloat(), h.toFloat())
+        clipPath.addRoundRect(clipRect, radiusPx, radiusPx, Path.Direction.CW)
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        val save = canvas.save()
+        if (!clipPath.isEmpty) canvas.clipPath(clipPath)
+        super.dispatchDraw(canvas)
+        canvas.restoreToCount(save)
+    }
 }
 
 /**

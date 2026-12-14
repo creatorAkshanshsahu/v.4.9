@@ -1,100 +1,123 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
+    xmlns:aapt="http://schemas.android.com/apk/res-auto"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Machined Obsidian Squircle Base -->
+    <!-- Cinema Velvet Obsidian Squircle Base -->
     <path
         android:pathData="M32,14 L76,14 A18,18 0 0,1 94,32 L94,76 A18,18 0 0,1 76,94 L32,94 A18,18 0 0,1 14,76 L14,32 A18,18 0 0,1 32,14 Z">
-        <aapt:attr name="android:fillColor">
+        <aapt:attr name="android:fillColor" xmlns:aapt="http://schemas.android.com/aapt">
             <gradient
                 android:type="linear"
-                android:startX="22" android:startY="14"
-                android:endX="86" android:endY="94"
-                android:startColor="#FF1D1E2A"
-                android:centerColor="#FF101118"
-                android:endColor="#FF07070B" />
+                android:startX="18" android:startY="14"
+                android:endX="90" android:endY="94"
+                android:startColor="#FF240B14"
+                android:centerColor="#FF110A12"
+                android:endColor="#FF050508" />
         </aapt:attr>
     </path>
 
-    <!-- Upper Glass Specular Lens Highlight -->
+    <!-- Crimson Cinema Ambient Halo -->
     <path
-        android:pathData="M32,14 L76,14 A18,18 0 0,1 94,32 L94,48 C78,42 30,42 14,48 L14,32 A18,18 0 0,1 32,14 Z">
-        <aapt:attr name="android:fillColor">
+        android:pathData="M54,18 A28,28 0 1,1 53.99,18 Z">
+        <aapt:attr name="android:fillColor" xmlns:aapt="http://schemas.android.com/aapt">
+            <gradient
+                android:type="radial"
+                android:centerX="54" android:centerY="42" android:gradientRadius="32"
+                android:startColor="#55E50914"
+                android:centerColor="#1EE50914"
+                android:endColor="#00000000" />
+        </aapt:attr>
+    </path>
+
+    <!-- Upper Glass Specular Sweep -->
+    <path
+        android:pathData="M32,14 L76,14 A18,18 0 0,1 94,32 L94,45 C74,39 34,39 14,45 L14,32 A18,18 0 0,1 32,14 Z">
+        <aapt:attr name="android:fillColor" xmlns:aapt="http://schemas.android.com/aapt">
             <gradient
                 android:type="linear"
                 android:startX="54" android:startY="14"
-                android:endX="54" android:endY="48"
-                android:startColor="#2EFFFFFF"
+                android:endX="54" android:endY="45"
+                android:startColor="#28FFFFFF"
                 android:endColor="#00FFFFFF" />
         </aapt:attr>
     </path>
 
-    <!-- Outer Open Orbital Aperture Arc (Chrome -> Amber) -->
+    <!-- Netflix-inspired Folded Ribbon Cinema Crest (S-Ribbon + Play Shard) -->
+    <!-- Back shadow ribbon leg -->
     <path
-        android:pathData="M73,37 A25.5,25.5 0 1,0 73,71"
-        android:strokeWidth="3.6"
-        android:strokeLineCap="round"
-        android:fillColor="#00000000">
-        <aapt:attr name="android:strokeColor">
+        android:pathData="M38,24 L45,24 L45,58 L38,58 Z"
+        android:fillColor="#FF8C0610" />
+    <!-- Diagonal folded crimson ribbon connecting legs into Play Prism -->
+    <path
+        android:pathData="M38,24 L45,24 L62,56 L55,56 Z">
+        <aapt:attr name="android:fillColor" xmlns:aapt="http://schemas.android.com/aapt">
             <gradient
                 android:type="linear"
-                android:startX="29" android:startY="32"
-                android:endX="74" android:endY="76"
-                android:startColor="#FFB9A6FF"
-                android:centerColor="#FFF6F8FA"
-                android:endColor="#FFFFC46B" />
+                android:startX="38" android:startY="24"
+                android:endX="62" android:endY="56"
+                android:startColor="#FFFF4D58"
+                android:endColor="#FFE50914" />
         </aapt:attr>
     </path>
-
-    <!-- Split Play Prism: Upper Specular Chrome Wing -->
+    <!-- Front glowing Cinema Play Prism locking against right ribbon -->
     <path
-        android:pathData="M43,39 C43,36.8 45.4,35.5 47.3,36.6 L68.8,48.9 C70.5,49.9 70.3,52.3 68.4,52.7 L45.8,52.7 C44.2,52.7 43,51.4 43,49.8 Z">
-        <aapt:attr name="android:fillColor">
+        android:pathData="M48,26 C48,24.4 49.8,23.5 51.2,24.3 L70.2,35.6 C71.6,36.4 71.6,38.4 70.2,39.2 L55.4,48.0 C54.0,48.8 52.3,47.8 52.3,46.2 Z">
+        <aapt:attr name="android:fillColor" xmlns:aapt="http://schemas.android.com/aapt">
             <gradient
                 android:type="linear"
-                android:startX="43" android:startY="36"
-                android:endX="69" android:endY="53"
+                android:startX="48" android:startY="24"
+                android:endX="71" android:endY="48"
                 android:startColor="#FFFFFFFF"
-                android:endColor="#FFD5DFEB" />
+                android:centerColor="#FFFFE2B0"
+                android:endColor="#FFFFB84D" />
+        </aapt:attr>
+    </path>
+    <!-- Live Signal Beacon -->
+    <path
+        android:pathData="M67,50 A3.2,3.2 0 1,1 66.99,50 Z"
+        android:fillColor="#FFFF3B4E" />
+
+    <!-- Tracked Wordmark: STREAMR -->
+    <path
+        android:strokeColor="#FFF8FAFC"
+        android:strokeWidth="1.25"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M 40.6,72.2 C 40.3,71.7 39.6,71.5 39.0,71.5 C 37.9,71.5 37.4,72.1 37.4,72.8 C 37.4,73.6 38.2,73.8 39.1,74.1 C 40.1,74.4 40.8,74.7 40.8,75.5 C 40.8,76.3 40.1,76.7 39.0,76.7 C 38.1,76.7 37.6,76.4 37.2,75.8 M 42.2,71.5 L 45.8,71.5 M 44.0,71.5 L 44.0,76.7 M 47.2,76.7 L 47.2,71.5 L 49.5,71.5 C 50.4,71.5 50.8,72.2 50.8,72.9 C 50.8,73.7 50.3,74.1 49.5,74.1 L 47.2,74.1 M 49.3,74.1 L 50.8,76.7 M 55.6,71.5 L 52.2,71.5 L 52.2,76.7 L 55.6,76.7 M 52.2,74.1 L 54.9,74.1 M 57.2,76.7 L 59.0,71.5 L 60.8,76.7 M 57.8,75.0 L 60.2,75.0 M 62.2,76.7 L 62.2,71.5 L 64.0,74.5 L 65.8,71.5 L 65.8,76.7 M 67.2,76.7 L 67.2,71.5 L 69.5,71.5 C 70.4,71.5 70.8,72.2 70.8,72.9 C 70.8,73.7 70.3,74.1 69.5,74.1 L 67.2,74.1 M 69.3,74.1 L 70.8,76.7" />
+
+    <!-- Subtle Hairline Crimson-Gold Rule -->
+    <path android:pathData="M34,78.6 L74,78.6" android:strokeWidth="0.8">
+        <aapt:attr name="android:strokeColor" xmlns:aapt="http://schemas.android.com/aapt">
+            <gradient android:type="linear" android:startX="34" android:startY="78.6" android:endX="74" android:endY="78.6"
+                android:startColor="#00E50914" android:centerColor="#FFFFB84D" android:endColor="#00E50914" />
         </aapt:attr>
     </path>
 
-    <!-- Split Play Prism: Lower Warm Liquid-Amber Wing -->
+    <!-- Creator Attribution: BY AKSHANSH SAHU -->
     <path
-        android:pathData="M43,58.2 C43,56.6 44.2,55.3 45.8,55.3 L68.4,55.3 C70.3,55.7 70.5,58.1 68.8,59.1 L47.3,71.4 C45.4,72.5 43,71.2 43,69.0 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="linear"
-                android:startX="43" android:startY="55"
-                android:endX="68" android:endY="72"
-                android:startColor="#FFFFD896"
-                android:endColor="#FFFFA938" />
-        </aapt:attr>
-    </path>
+        android:strokeColor="#FFFFD166"
+        android:strokeWidth="0.9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M 29.3,80.5 L 29.3,83.9 L 30.8,83.9 C 31.4,83.9 31.5,83.4 31.5,83.0 C 31.5,82.4 31.1,82.2 30.6,82.2 L 29.3,82.2 M 30.6,82.2 C 31.1,82.2 31.4,81.9 31.4,81.3 C 31.4,80.8 31.1,80.5 30.6,80.5 L 29.3,80.5 M 32.4,80.5 L 33.5,82.3 L 34.6,80.5 M 33.5,82.3 L 33.5,83.9 M 38.7,83.9 L 39.8,80.5 L 40.9,83.9 M 39.1,82.8 L 40.5,82.8 M 41.9,80.5 L 41.9,83.9 M 44.1,80.5 L 42.1,82.2 L 44.1,83.9 M 47.1,81.0 C 46.9,80.6 46.5,80.5 46.1,80.5 C 45.5,80.5 45.1,80.9 45.1,81.3 C 45.1,81.9 45.6,82.0 46.2,82.2 C 46.8,82.4 47.2,82.6 47.2,83.1 C 47.2,83.6 46.8,83.9 46.1,83.9 C 45.6,83.9 45.2,83.7 45.0,83.3 M 48.2,80.5 L 48.2,83.9 M 50.4,80.5 L 50.4,83.9 M 48.2,82.2 L 50.4,82.2 M 51.3,83.9 L 52.4,80.5 L 53.5,83.9 M 51.7,82.8 L 53.1,82.8 M 54.5,83.9 L 54.5,80.5 L 56.7,83.9 L 56.7,80.5 M 59.7,81.0 C 59.5,80.6 59.1,80.5 58.7,80.5 C 58.1,80.5 57.7,80.9 57.7,81.3 C 57.7,81.9 58.2,82.0 58.8,82.2 C 59.4,82.4 59.8,82.6 59.8,83.1 C 59.8,83.6 59.4,83.9 58.7,83.9 C 58.2,83.9 57.8,83.7 57.6,83.3 M 60.8,80.5 L 60.8,83.9 M 63.0,80.5 L 63.0,83.9 M 60.8,82.2 L 63.0,82.2 M 69.2,81.0 C 68.9,80.6 68.6,80.5 68.2,80.5 C 67.5,80.5 67.2,80.9 67.2,81.3 C 67.2,81.9 67.7,82.0 68.2,82.2 C 68.8,82.4 69.3,82.6 69.3,83.1 C 69.3,83.6 68.8,83.9 68.2,83.9 C 67.6,83.9 67.3,83.7 67.1,83.3 M 70.2,83.9 L 71.3,80.5 L 72.4,83.9 M 70.6,82.8 L 72.0,82.8 M 73.4,80.5 L 73.4,83.9 M 75.6,80.5 L 75.6,83.9 M 73.4,82.2 L 75.6,82.2 M 76.5,80.5 L 76.5,82.9 C 76.5,83.6 77.0,83.9 77.6,83.9 C 78.2,83.9 78.7,83.6 78.7,82.9 L 78.7,80.5" />
 
-    <!-- Broadcast Beacon Halo & Core in the Aperture Opening -->
-    <path
-        android:pathData="M79,48.5 A5.5,5.5 0 1,1 78.99,48.5 Z"
-        android:fillColor="#38FFC46B" />
-    <path
-        android:pathData="M79,51 A3,3 0 1,1 78.99,51 Z"
-        android:fillColor="#FFFFC46B" />
-
-    <!-- Precision Chromatic Glass Rim -->
+    <!-- Precision Crimson-Gold Rim -->
     <path
         android:pathData="M32,14 L76,14 A18,18 0 0,1 94,32 L94,76 A18,18 0 0,1 76,94 L32,94 A18,18 0 0,1 14,76 L14,32 A18,18 0 0,1 32,14 Z"
-        android:strokeWidth="1.4"
+        android:strokeWidth="1.5"
         android:fillColor="#00000000">
-        <aapt:attr name="android:strokeColor">
+        <aapt:attr name="android:strokeColor" xmlns:aapt="http://schemas.android.com/aapt">
             <gradient
                 android:type="linear"
                 android:startX="14" android:startY="14"
                 android:endX="94" android:endY="94"
-                android:startColor="#73B9A6FF"
-                android:centerColor="#38FFFFFF"
-                android:endColor="#73FFC46B" />
+                android:startColor="#AAE50914"
+                android:centerColor="#55FFFFFF"
+                android:endColor="#AAFFB84D" />
         </aapt:attr>
     </path>
 </vector>

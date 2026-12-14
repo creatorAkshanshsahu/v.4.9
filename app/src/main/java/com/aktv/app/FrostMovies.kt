@@ -403,7 +403,7 @@ internal object TgNative {
 internal object FrostHttp {
     private val base = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
-        .followRedirects(true).followSslRedirects(false).build()
+        .followRedirects(true).followSslRedirects(true).build()
 
     fun client(source: FrostSource, transport: OkHttpClient = base): OkHttpClient {
         val origin = source.credentialOrigin.toHttpUrl()

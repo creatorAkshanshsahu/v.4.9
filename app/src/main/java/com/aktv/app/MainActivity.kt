@@ -35,9 +35,11 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.drm.*
+import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.TrackSelectionDialogBuilder
@@ -611,11 +613,10 @@ class MainActivity : AppCompatActivity() {
         searchBtn.background = searchBg
         searchBtn.setOnFocusChangeListener { _, _ -> styleSegs() }
         searchBtn.setOnClickListener { openSearch() }
-        // Flix home: the bell asks GitHub, the hero cards play, the pill reshapes the shelves.
-        findViewById<View>(R.id.flixBell)?.apply {
-            setOnClickListener { checkForUpdates(interactive = true, force = true) }
-            setOnFocusChangeListener { v, f -> focusAnim(v, f) }
-        }
+        // Flix home: bell removed per UX polish; updates available inside About/Profile sheet.
+        findViewById<View>(R.id.flixBellBox)?.visibility = View.GONE
+        findViewById<View>(R.id.flixBell)?.visibility = View.GONE
+        findViewById<View>(R.id.lumaHeroBellBtn)?.visibility = View.GONE
         val heroClip = object : android.view.ViewOutlineProvider() {
             override fun getOutline(view: View, outline: android.graphics.Outline) {
                 outline.setRoundRect(0, 0, view.width, view.height, 20f * dp)
@@ -1210,23 +1211,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupLumaTvChrome() {
         // 1. Luma Cinematic Entrance Overlay
-        val intro = findViewById<FrameLayout>(R.id.lumaIntroLayer)
-        if (intro != null && !safeMode && !crashScreen) {
-            intro.visibility = View.VISIBLE
-            intro.alpha = 1f
-            var dismissed = false
-            val dismissIntro = {
-                if (!dismissed) {
-                    dismissed = true
-                    intro.animate().alpha(0f).setDuration(380).withEndAction {
-                        intro.visibility = View.GONE
-                    }.start()
-                }
-            }
-            intro.setOnClickListener { dismissIntro() }
-            intro.setOnKeyListener { _, _, _ -> dismissIntro(); true }
-            ui.postDelayed({ if (!isFinishing && !isDestroyed) dismissIntro() }, 1650L)
-        }
+        // 1. Unified Netflix-style entrance uses AkIntroView (R.id.splash); keep duplicate overlay hidden.
+        findViewById<View>(R.id.lumaIntroLayer)?.visibility = View.GONE
 
         // 2. TV Floating Left Glass Sidebar & Full-Bleed Hero Overlay (keeps mobile layout untouched)
         val sideNav = findViewById<LinearLayout>(R.id.lumaSideNav) ?: return
@@ -1391,22 +1377,21 @@ class MainActivity : AppCompatActivity() {
             navContainer.addView(row)
         }
 
-        // All TV tabs directly in the liquid-glass sidebar
-        addNavVectorItem(R.drawable.ic_luma_home, "Live TV", tabIds[0]) { switchTab(tabIds[0]) }
+        // All TV tabs directly in the liquid-glass sidebar with distinct section icons (no notification bell)
+        addNavVectorItem(R.drawable.ic_luma_livetv, "Live TV", tabIds[0]) { switchTab(tabIds[0]) }
         lumaSidebarEntries.firstOrNull()?.row?.let { firstRow ->
             val firstId = View.generateViewId()
             firstRow.id = firstId
             findViewById<View>(R.id.heroMedia)?.nextFocusLeftId = firstId
         }
-        addNavVectorItem(R.drawable.ic_luma_live, "JioTV", tabIds[1]) { switchTab(tabIds[1]) }
-        addNavVectorItem(R.drawable.ic_luma_live, "maxTV", tabIds[2]) { switchTab(tabIds[2]) }
-        addNavVectorItem(R.drawable.ic_luma_live, "Fusion", tabIds[3]) { switchTab(tabIds[3]) }
+        addNavVectorItem(R.drawable.ic_luma_jiotv, "JioTV", tabIds[1]) { switchTab(tabIds[1]) }
+        addNavVectorItem(R.drawable.ic_luma_maxtv, "maxTV", tabIds[2]) { switchTab(tabIds[2]) }
+        addNavVectorItem(R.drawable.ic_luma_fusion, "Fusion", tabIds[3]) { switchTab(tabIds[3]) }
         addNavVectorItem(R.drawable.ic_luma_movies, "Movies", tabIds[4]) { switchTab(tabIds[4]) }
         addNavVectorItem(R.drawable.ic_luma_series, "Series", tabIds[5]) { switchTab(tabIds[5]) }
-        addNavVectorItem(R.drawable.ic_luma_live, "StarShare", tabIds[6]) { switchTab(tabIds[6]) }
+        addNavVectorItem(R.drawable.ic_luma_starshare, "StarShare", tabIds[6]) { switchTab(tabIds[6]) }
         addNavVectorItem(R.drawable.ic_luma_bookmark, "My List", null) { switchTab(8) }
         addNavVectorItem(R.drawable.ic_luma_search, "Search", null) { openSearch() }
-        addNavVectorItem(R.drawable.ic_luma_bell, "Updates", null) { checkForUpdates(interactive = true, force = true) }
 
         // Bottom AS Avatar row
         val avatarRow = LinearLayout(this).apply {
@@ -1463,15 +1448,24 @@ class MainActivity : AppCompatActivity() {
                 cornerRadius = 100f * dp
                 setColor(when {
                     focused -> FlixColors.PAPER
-                    active -> if (anyFocused) 0x2EFFC46B else 0xF2F6F8FA.toInt()
+                    active -> if (anyFocused) 0x38E50914 else 0xFFE50914.toInt()
                     else -> Color.TRANSPARENT
                 })
-                if (focused) setStroke((1.5f * dp).toInt().coerceAtLeast(1), Accent.LIVE)
+                if (focused) setStroke((1.5f * dp).toInt().coerceAtLeast(1), Accent.BRAND)
             }
-            val darkInk = focused || (active && !anyFocused)
-            entry.label.setTextColor(if (darkInk) FlixColors.INK else if (active) Accent.LIVE else FlixColors.PAPER)
+            val darkInk = focused
+            entry.label.setTextColor(when {
+                darkInk -> FlixColors.INK
+                active && anyFocused -> Accent.LIVE
+                else -> FlixColors.PAPER
+            })
             val iconView = (0 until entry.row.childCount).map { entry.row.getChildAt(it) }.filterIsInstance<ImageView>().firstOrNull()
-            iconView?.setColorFilter(if (darkInk) FlixColors.INK else if (active) Accent.LIVE else FlixColors.PAPER)
+            iconView?.setColorFilter(when {
+                darkInk -> FlixColors.INK
+                active && anyFocused -> Accent.LIVE
+                active -> Color.WHITE
+                else -> 0xFFC5CDDC.toInt()
+            })
         }
     }
 
@@ -4870,7 +4864,10 @@ class MainActivity : AppCompatActivity() {
         }
         val data = Streams.factory(source)
         val factory: MediaSource.Factory = when (source.type) {
-            "hls" -> HlsMediaSource.Factory(data).setLoadErrorHandlingPolicy(NativeLoadErrorPolicy())
+            "hls" -> HlsMediaSource.Factory(data)
+                .setExtractorFactory(DefaultHlsExtractorFactory(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES, true))
+                .setAllowChunklessPreparation(false)
+                .setLoadErrorHandlingPolicy(NativeLoadErrorPolicy())
             "mp4" -> ProgressiveMediaSource.Factory(data).setLoadErrorHandlingPolicy(NativeLoadErrorPolicy())
             else -> DashMediaSource.Factory(data).setLoadErrorHandlingPolicy(NativeLoadErrorPolicy())
         }
@@ -4976,11 +4973,33 @@ class MainActivity : AppCompatActivity() {
         val channel = shown.getOrNull(current)
         // A stale "compatible" flag saved by an older build must not put StarShare/portal TS on software decoding.
         val singleRenditionLive = channel != null && (channel.portal || channel.xtream)
-        val profile = NativePlaybackPolicy.profile(television, lowEnd, compatiblePlayback && !singleRenditionLive, startCap())
+        val baseProfile = NativePlaybackPolicy.profile(television, lowEnd, compatiblePlayback && !singleRenditionLive, startCap())
+        val profile = if (singleRenditionLive) {
+            // Single-rendition IPTV MPEG-TS/HLS (StarShare / maxTV): do not disable async MediaCodec queueing
+            // or cap bitrate/resolution at 720p/3Mbps, which stalls or blacks out 1080p/4K H.264 channels.
+            baseProfile.copy(
+                height = 2160,
+                synchronous = false,
+                softwareFirst = false,
+                allowReportedCapabilityExceedance = true,
+                maxBitrate = Int.MAX_VALUE,
+                maxFrameRate = Int.MAX_VALUE
+            )
+        } else baseProfile
         val stable = stablePicture(channel)
         val prefLang = prefs.getString("preferred_audio_lang", "hi").orEmpty().ifBlank { "hi" }
         val preferHindi = prefLang.startsWith("hi", true) || channel?.name?.contains("Hindi", true) == true
         val ts = NativePlaybackPolicy.tracks(this, profile, preferHindi)
+        if (singleRenditionLive) {
+            ts.setParameters(
+                ts.buildUponParameters()
+                    .clearVideoSizeConstraints()
+                    .setMaxVideoBitrate(Int.MAX_VALUE)
+                    .setMaxVideoFrameRate(Int.MAX_VALUE)
+                    .setExceedVideoConstraintsIfNecessary(true)
+                    .setExceedRendererCapabilitiesIfNecessary(true)
+            )
+        }
         if (preferHindi) {
             ts.setParameters(ts.buildUponParameters().setPreferredAudioLanguages("hi", "hin", "en", "eng"))
         } else if (prefLang.isNotBlank()) {
@@ -4989,11 +5008,8 @@ class MainActivity : AppCompatActivity() {
         val bw = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(this)
             .setInitialBitrateEstimate(if (profile.softwareFirst) 1_000_000L else if (television) 2_000_000L else 4_000_000L).build()
         val loadControl = when {
-            // Portal and StarShare live links are single-rendition MPEG-TS with 6–10 s segments and
-            // transcode jitter: they need segment margin plus a starting cushion, or every tune opens
-            // with a stall that the picture keeper then chases. Site streams keep their profile.
             channel != null && (channel.portal || channel.xtream) -> androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                .setBufferDurationsMs(15_000, 45_000, 2500, 5000).setBackBuffer(0, false)
+                .setBufferDurationsMs(12_000, 40_000, 1200, 2500).setBackBuffer(0, false)
                 .setTargetBufferBytes(profile.bufferBytes).setPrioritizeTimeOverSizeThresholds(true).build()
             stable -> androidx.media3.exoplayer.DefaultLoadControl.Builder()
                 .setBufferDurationsMs(10_000, 30_000, 1500, 4000).setBackBuffer(0, false)
@@ -5126,9 +5142,6 @@ class MainActivity : AppCompatActivity() {
                     if (renderedFrame || !expectsVideo()) {
                         spinner.visibility = View.GONE; playMsg(null)
                         if (!expectsVideo()) { startupBudget.rendered(); providerWindow.rendered() }
-                    } else {
-                        spinner.visibility = View.GONE
-                        playMsg(null)
                     }
                 }
                 // A mid-playback stall is honest feedback, not a silent frozen frame: the spinner
@@ -7499,8 +7512,8 @@ class MainActivity : AppCompatActivity() {
             val l = when (t) { 0 -> R.layout.item_tile; 1 -> R.layout.item_poster; 3 -> R.layout.item_trending; 5 -> R.layout.item_skeleton; else -> R.layout.item_hint }
             val v = LayoutInflater.from(p.context).inflate(l, p, false)
             HomeChrome.styleTile(v, poster = t == 1 || t == 5, landscape = t == 3, compact = compact, dp = dp)
-            if (t == 0) { v.background = GlassKit.card(dp, 20f, Accent.BRAND).apply { restAlpha = 0.18f; activeAlpha = 0.24f; focusAlpha = 0.32f }; v.clipToOutline = true }
-            else if (t != 1 && t != 3 && t != 5) { v.background = Ui.pill(dp, FlixColors.CARD, 20f); v.clipToOutline = true }
+            if (t == 0) { v.background = GlassKit.card(dp, 18f, Accent.BRAND).apply { restAlpha = 0.18f; activeAlpha = 0.24f; focusAlpha = 0.34f }; Ui.clipRounded(v, 18f) }
+            else if (t != 1 && t != 3 && t != 5) { v.background = Ui.pill(dp, FlixColors.CARD, 18f); Ui.clipRounded(v, 18f) }
             return when (t) { 0 -> ChVH(v); 5 -> SkelVH(v); else -> VH(v) }
         }
         override fun onViewRecycled(h: VH) { (h as? ChVH)?.stopPulse(); (h as? SkelVH)?.stopBreath(); super.onViewRecycled(h) }

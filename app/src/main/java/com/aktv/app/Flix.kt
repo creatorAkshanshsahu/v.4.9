@@ -10,29 +10,23 @@ package com.aktv.app
  * the rules are unit-tested here without a device.
  */
 internal object FlixColors {
-    val SCREEN_TOP = 0xFF08080C.toInt()
-    val SCREEN_MID = 0xFF0E0E13.toInt()
-    val SCREEN_BOT = 0xFF09090D.toInt()
-    /** The big container the whole screen sits in: obsidian over a subtle violet bloom. */
-    val CONTAINER = 0xD909090D.toInt()
-    /** Deep ink for copy on the chrome-white selected tab/chip. */
-    val INK = 0xFF0B0B0F.toInt()
-    /** Near-white copy for dark surfaces, and its dimmer companion. */
-    val PAPER = 0xFFF6F8FA.toInt()
-    val DIM = 0xFF9AA3AE.toInt()
-    val MUTED = 0xFF6F7885.toInt()
-    val FAINT = 0xFF8A93A0.toInt()
-    /** The graphite of the tab pill and the sort/filter pill. */
-    val PILL = 0xFF131318.toInt()
-    val PILL_HI = 0xFF1C1C24.toInt()
-    val TAB_IDLE = 0xFF8A93A0.toInt()
+    val SCREEN_TOP = 0xFF07060B.toInt()
+    val SCREEN_MID = 0xFF100C16.toInt()
+    val SCREEN_BOT = 0xFF08070C.toInt()
+    val CONTAINER = 0xD908070C.toInt()
+    val INK = 0xFF08070C.toInt()
+    val PAPER = 0xFFF8FAFC.toInt()
+    val DIM = 0xFF9BA3B4.toInt()
+    val MUTED = 0xFF6B7385.toInt()
+    val FAINT = 0xFF8C94A6.toInt()
+    val PILL = 0xFF13111A.toInt()
+    val PILL_HI = 0xFF1E1A27.toInt()
+    val TAB_IDLE = 0xFF9BA3B4.toInt()
     val CHIP = 0x14FFFFFF
-    val CHIP_SELECTED = 0xFFEDF2F7.toInt()
-    /** Channel tiles: frosted glass that still takes a breath of the channel's own tint. */
+    val CHIP_SELECTED = 0xFFE50914.toInt()
     val CARD = 0x17FFFFFF
-    val CAPTION = 0xFFC7CED8.toInt()
-    /** The counters under a poster: rating amber, divider and year pale. */
-    val POSTER_META = 0xFF9AA3AE.toInt()
+    val CAPTION = 0xFFCBD5E1.toInt()
+    val POSTER_META = 0xFF9BA3B4.toInt()
     val GOLD = Accent.GOLD
     val RED = Accent.LIVE_DOT
 }

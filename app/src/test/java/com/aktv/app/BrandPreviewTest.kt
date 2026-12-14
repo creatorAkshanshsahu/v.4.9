@@ -37,6 +37,14 @@ class BrandPreviewTest {
             root.addView(mark, FrameLayout.LayoutParams(560, 480, Gravity.CENTER))
             capture(root, 960, 540, File(output, "brand-mark.webp"))
 
+            val bannerRoot = FrameLayout(activity).apply { setBackgroundColor(Accent.ABYSS) }
+            val banner = ImageView(activity).apply {
+                setImageResource(R.drawable.banner_img); scaleType = ImageView.ScaleType.FIT_CENTER
+                contentDescription = "STREAMR TV banner preview"
+            }
+            bannerRoot.addView(banner, FrameLayout.LayoutParams(640, 360, Gravity.CENTER))
+            capture(bannerRoot, 960, 540, File(output, "brand-banner.webp"))
+
             activity.getSharedPreferences("aktv", Context.MODE_PRIVATE).edit().putBoolean("intro_sound_enabled", false).commit()
             val introRoot = FrameLayout(activity).apply { setBackgroundColor(Accent.ABYSS) }
             val intro = AkIntroView(activity)

@@ -1,4 +1,4 @@
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<com.aktv.app.RoundedCardFrame xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="246dp" android:layout_height="138dp" android:layout_margin="8dp"
     android:focusable="true" android:clickable="true" android:clipToOutline="true"
     android:foreground="@drawable/monolith_focus_ring" android:background="@drawable/monolith_card_bg">
@@ -9,7 +9,7 @@
         android:textColor="#FFF6F8FA" android:textSize="22sp" android:fontFamily="@font/sora_bold"
         android:includeFontPadding="false" android:visibility="gone"/>
     <TextView android:id="@+id/fav" android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:layout_gravity="top|end" android:layout_margin="12dp" android:text="♥" android:textColor="#FFFFC46B"
+        android:layout_gravity="top|end" android:layout_margin="12dp" android:text="♥" android:textColor="#FFFFB84D"
         android:textSize="14sp" android:visibility="gone"/>
     <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:layout_gravity="top|start" android:layout_margin="12dp"
@@ -17,7 +17,7 @@
         android:background="@drawable/monolith_live_pill"
         android:paddingStart="8dp" android:paddingEnd="8dp" android:paddingTop="3dp" android:paddingBottom="3dp">
         <View android:id="@+id/healthDot" android:layout_width="5dp" android:layout_height="5dp"
-            android:layout_marginEnd="5dp" android:background="@drawable/dot" android:backgroundTint="#FFFF5E66"/>
+            android:layout_marginEnd="5dp" android:background="@drawable/dot" android:backgroundTint="#FFFF2E43"/>
         <TextView android:id="@+id/liveBadge" android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:text="LIVE" android:textColor="#FFF6F8FA"
             android:textSize="8sp" android:fontFamily="@font/sora_bold" android:letterSpacing="0.10"
@@ -34,4 +34,4 @@
             android:layout_marginTop="3dp" android:maxLines="1" android:ellipsize="end" android:textColor="#FFC7CED8"
             android:textSize="11sp" android:fontFamily="@font/manrope"/>
     </LinearLayout>
-</FrameLayout>
+</com.aktv.app.RoundedCardFrame>
