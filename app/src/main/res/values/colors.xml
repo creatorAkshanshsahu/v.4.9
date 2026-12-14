@@ -1,46 +1,46 @@
 <resources>
-    <!-- Luma TV Obsidian + Ice-Blue Frost Glass palette (from luma-tv-project). -->
-    <color name="abyss">#07090C</color>
-    <color name="night">#050709</color>
-    <color name="surface">#10151A</color>
-    <color name="surface_hi">#182028</color>
-    <!-- Brand primary (Ice Blue Frost) & accent (Sky Mist). -->
-    <color name="brand">#B8E5FF</color>
-    <color name="brand_light">#D5EEFC</color>
-    <color name="brand_deep">#7DB8D9</color>
-    <color name="brand_tile">#07090C</color>
-    <color name="crimson">#B8E5FF</color>
-    <color name="crimson_bright">#D5EEFC</color>
-    <color name="crimson_deep">#7DB8D9</color>
-    <color name="wine">#15222E</color>
+    <!-- STREAMR Liquid Chrome: polished metal on obsidian, liquid amber accent, violet glow. -->
+    <color name="abyss">#08080C</color>
+    <color name="night">#050508</color>
+    <color name="surface">#131318</color>
+    <color name="surface_hi">#1C1C24</color>
+    <!-- Brand primary (Liquid Chrome) & accent (amber / violet mist). -->
+    <color name="brand">#E7EDF4</color>
+    <color name="brand_light">#FFFFFF</color>
+    <color name="brand_deep">#9BA8B7</color>
+    <color name="brand_tile">#08080C</color>
+    <color name="crimson">#E7EDF4</color>
+    <color name="crimson_bright">#FFFFFF</color>
+    <color name="crimson_deep">#9BA8B7</color>
+    <color name="wine">#1B1B24</color>
     <color name="gloss_hi">#FFFFFFFF</color>
-    <color name="signal">#AEE1FF</color>
-    <color name="ion">#D5EEFC</color>
-    <color name="indigo">#7F8A95</color>
-    <color name="live">#B8E5FF</color>
-    <color name="gold">#FBBF24</color>
-    <color name="text">#F4F6F8</color>
-    <color name="text_dim">#909BA4</color>
-    <color name="text_faint">#6F7A83</color>
+    <color name="signal">#E7EDF4</color>
+    <color name="ion">#FFFFFF</color>
+    <color name="indigo">#8A93A0</color>
+    <color name="live">#FFC46B</color>
+    <color name="gold">#FFC46B</color>
+    <color name="text">#F6F8FA</color>
+    <color name="text_dim">#9AA3AE</color>
+    <color name="text_faint">#6F7885</color>
     <color name="glass">#17FFFFFF</color>
-    <color name="glass_deep">#EB07090C</color>
-    <color name="border">#29B8E5FF</color>
-    <!-- Flix / Luma home tokens. -->
-    <color name="flix_top">#07090C</color>
-    <color name="flix_mid">#0C1218</color>
-    <color name="flix_bot">#080A0D</color>
-    <color name="flix_container">#D9080A0D</color>
-    <color name="flix_ink">#0B1013</color>
-    <color name="flix_muted">#6F7A83</color>
-    <color name="flix_faint">#7F8A95</color>
-    <color name="flix_pill">#10151A</color>
-    <color name="flix_pill_hi">#182028</color>
-    <color name="flix_tab_idle">#88939E</color>
+    <color name="glass_deep">#EB08080C</color>
+    <color name="border">#29E7EDF4</color>
+    <!-- Flix / home tokens. -->
+    <color name="flix_top">#08080C</color>
+    <color name="flix_mid">#0E0E13</color>
+    <color name="flix_bot">#09090D</color>
+    <color name="flix_container">#D909090D</color>
+    <color name="flix_ink">#0B0B0F</color>
+    <color name="flix_muted">#6F7885</color>
+    <color name="flix_faint">#8A93A0</color>
+    <color name="flix_pill">#131318</color>
+    <color name="flix_pill_hi">#1C1C24</color>
+    <color name="flix_tab_idle">#8A93A0</color>
     <color name="flix_chip">#14FFFFFF</color>
-    <color name="flix_chip_selected">#E6F2F8</color>
+    <color name="flix_chip_selected">#EDF2F7</color>
     <color name="flix_card">#17FFFFFF</color>
-    <color name="flix_caption">#C1C8CD</color>
-    <color name="flix_poster_meta">#909BA4</color>
-    <color name="flix_paper">#F4F6F8</color>
-    <color name="flix_dim">#909BA4</color>
+    <color name="flix_caption">#C7CED8</color>
+    <color name="flix_poster_meta">#9AA3AE</color>
+    <color name="flix_paper">#F6F8FA</color>
+    <color name="flix_dim">#9AA3AE</color>
 </resources>

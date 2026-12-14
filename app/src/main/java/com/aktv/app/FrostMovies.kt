@@ -401,7 +401,8 @@ internal object TgNative {
 
 /** Independent VOD transport. Never applies Jio token rewriting, live offsets or ClearKey overrides. */
 internal object FrostHttp {
-    private val base = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS)
+    private val base = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .followRedirects(true).followSslRedirects(false).build()
 
     fun client(source: FrostSource, transport: OkHttpClient = base): OkHttpClient {

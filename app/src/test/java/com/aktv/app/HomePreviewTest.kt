@@ -67,7 +67,7 @@ class HomePreviewTest {
                 setImageResource(if (movies) R.drawable.home_nature_art else R.drawable.home_sports_art)
             }
             root.findViewById<ImageView>(R.id.heroLogo).apply {
-                setImageResource(R.drawable.streamr_mark)
+                setImageResource(R.drawable.streamr_icon_fg_vector)
                 visibility = if (movies) View.GONE else View.VISIBLE
             }
             root.findViewById<View>(R.id.heroLogoCaption).visibility = View.GONE

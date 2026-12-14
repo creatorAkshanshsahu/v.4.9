@@ -272,6 +272,8 @@ class MoviePlayerActivity : Activity() {
                 intArrayOf(0xEB0C0C0E.toInt(), 0x800C0C0E.toInt(), Color.TRANSPARENT))
         }, FrameLayout.LayoutParams(-1, px(220), Gravity.BOTTOM))
 
+        val screenHdp = resources.displayMetrics.heightPixels / dp
+        val compactH = screenHdp < 460f
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         }
@@ -287,10 +289,11 @@ class MoviePlayerActivity : Activity() {
             }
         }
         actionButtons += back
-        topBar.addView(back, LinearLayout.LayoutParams(px(46), px(46)))
+        val backSize = px(if (compactH) 40 else 46)
+        topBar.addView(back, LinearLayout.LayoutParams(backSize, backSize))
         val titles = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(px(14), 0, px(14), 0)
+            setPadding(px(12), 0, px(12), 0)
         }
         topBar.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
         val rajdhani = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.rajdhani_bold)
@@ -311,15 +314,15 @@ class MoviePlayerActivity : Activity() {
             textSize = 11f; setTextColor(0xFFB7B4AE.toInt()); typeface = rajdhani; letterSpacing = 0.08f
             text = ""
         }
-        topRightCol.addView(hud, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(6); rightMargin = px(4) })
+        topRightCol.addView(hud, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(4); rightMargin = px(4) })
 
         titles.addView(TextView(this).apply {
             text = if (title.isSeries) "//  NOW PLAYING · SERIES" else "//  NOW PLAYING · MOVIE"
-            textSize = 11f; letterSpacing = 0.24f; setTextColor(Accent.ACID); typeface = rajdhani
+            textSize = if (compactH) 10f else 11f; letterSpacing = 0.24f; setTextColor(Accent.ACID); typeface = rajdhani
             setShadowLayer(px(6).toFloat(), 0f, 0f, 0xCC000000.toInt())
         }, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = px(2) })
         heading = TextView(this).apply {
-            textSize = 28f; setTextColor(Accent.TEXT); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            textSize = if (compactH) 21f else 26f; setTextColor(Accent.TEXT); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             letterSpacing = 0.02f
             typeface = rajdhani
             includeFontPadding = false
@@ -327,42 +330,42 @@ class MoviePlayerActivity : Activity() {
         }
         titles.addView(heading, LinearLayout.LayoutParams(-1, -2))
         episodeLine = TextView(this).apply {
-            textSize = 13f; letterSpacing = 0.02f; setTextColor(Accent.DIM); maxLines = 1
+            textSize = 12f; letterSpacing = 0.02f; setTextColor(Accent.DIM); maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.manrope)
             setShadowLayer(px(6).toFloat(), 0f, px(1).toFloat(), 0xAA000000.toInt())
         }
-        titles.addView(episodeLine, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(3) })
+        titles.addView(episodeLine, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(2) })
         val topRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP or Gravity.CENTER_VERTICAL
         }
-        topRow.addView(topBar, LinearLayout.LayoutParams(0, -2, 1f))
+        topRow.addView(topBar, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = px(12) })
         topRow.addView(topRightCol, LinearLayout.LayoutParams(-2, -2))
         overlay.addView(topRow, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
-            leftMargin = px(32); rightMargin = px(28); topMargin = px(22)
+            leftMargin = px(if (compactH) 20 else 32); rightMargin = px(if (compactH) 20 else 28); topMargin = px(if (compactH) 14 else 22)
         })
 
         val info = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, 0, 0, px(8))
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        // Elapsed over duration, the one piece of state the site keeps at the bottom of the watch screen.
+        // Single compact horizontal telemetry strip cleanly above action buttons so center Play/Pause never overlaps.
         timeLine = TextView(this).apply {
-            textSize = 17f; letterSpacing = 0.08f; setTextColor(Accent.TEXT); maxLines = 1
+            textSize = if (compactH) 14f else 16f; letterSpacing = 0.08f; setTextColor(Accent.TEXT); maxLines = 1
             typeface = rajdhani
             setShadowLayer(px(6).toFloat(), 0f, px(1).toFloat(), 0xAA000000.toInt())
         }
-        info.addView(timeLine, LinearLayout.LayoutParams(-1, -2))
+        info.addView(timeLine, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = px(12) })
         status = TextView(this).apply {
-            textSize = 11f; setTextColor(Accent.TEXT); maxLines = 2
-            setPadding(px(12), px(7), px(12), px(7))
+            textSize = 11f; setTextColor(Accent.TEXT); maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             background = HudPanelDrawable(dp, 8f, 0.72f)
-            setPadding(px(16), px(8), px(16), px(8))
+            setPadding(px(12), px(6), px(12), px(6))
         }
-        info.addView(status, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(12) })
-        val maxInfoWidth = (resources.displayMetrics.widthPixels - px(90)).coerceAtLeast(px(260)).coerceAtMost(px(860))
+        info.addView(status, LinearLayout.LayoutParams(-2, -2))
+        val maxInfoWidth = (resources.displayMetrics.widthPixels - px(180)).coerceAtLeast(px(240)).coerceAtMost(px(760))
         overlay.addView(info, FrameLayout.LayoutParams(maxInfoWidth, -2, Gravity.BOTTOM or Gravity.START).apply {
-            leftMargin = px(42); bottomMargin = px(190)
+            leftMargin = px(if (compactH) 24 else 36); bottomMargin = px(if (compactH) 114 else 138)
         })
 
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -384,7 +387,7 @@ class MoviePlayerActivity : Activity() {
             isHorizontalScrollBarEnabled = false; clipToPadding = false; addView(row)
         }
         overlay.addView(scroll, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
-            leftMargin = px(36); rightMargin = px(36); bottomMargin = px(104)
+            leftMargin = px(if (compactH) 24 else 36); rightMargin = px(if (compactH) 24 else 36); bottomMargin = px(if (compactH) 66 else 86)
         })
 
         // VidRift white rounded "Skip intro" pill above bottom-right of scrub bar.
@@ -402,7 +405,7 @@ class MoviePlayerActivity : Activity() {
             isFocusable = true; isClickable = true
         }
         overlay.addView(skipIntroBtn, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply {
-            rightMargin = px(28); bottomMargin = px(152)
+            rightMargin = px(28); bottomMargin = px(if (compactH) 114 else 138)
         })
         io.submit {
             val intro = VidRiftClient.fetchSkipIntro(title.id, title.isSeries, title.season, title.episode)
@@ -494,19 +497,37 @@ class MoviePlayerActivity : Activity() {
 
     private fun px(value: Int) = (value * dp).toInt()
     private fun button(label: String, click: () -> Unit): TextView {
+        val compact = resources.displayMetrics.heightPixels / dp < 460f
+        val primary = label.startsWith("Next")
+        fun styleButton(tv: TextView, focused: Boolean) {
+            tv.setTextColor(if (focused) 0xFF08080C.toInt() else 0xFFF6F8FA.toInt())
+            tv.background = GradientDrawable().apply {
+                cornerRadius = 100f * dp
+                setColor(when {
+                    focused -> 0xFFF6F8FA.toInt()
+                    primary -> 0x38FFC46B
+                    else -> 0xD914151E.toInt()
+                })
+                setStroke(
+                    px(1).coerceAtLeast(1),
+                    when {
+                        focused -> 0xFFFFC46B.toInt()
+                        primary -> 0xCCFFC46B.toInt()
+                        else -> 0x3DE7EDF4
+                    }
+                )
+            }
+        }
         val action = TextView(this).apply {
-            text = label; textSize = 14f; setTextColor(Accent.TEXT); gravity = Gravity.CENTER
-            isFocusable = true; isClickable = true; setPadding(px(22), px(12), px(22), px(12))
-            layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginEnd = px(12) }
+            text = label; textSize = if (compact) 12f else 13f; gravity = Gravity.CENTER
+            isFocusable = true; isClickable = true
+            setPadding(px(if (compact) 14 else 18), px(if (compact) 7 else 9), px(if (compact) 14 else 18), px(if (compact) 7 else 9))
+            layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginEnd = px(if (compact) 8 else 10) }
             typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
-            // Aurora Glass control row: frosted ink glass, or magenta glass for "Next episode";
-            // focus melts into the STREAMR aurora with a white rim, a light sweep and a springy lift.
-            val primary = label.startsWith("Next")
-            background = GlassDrawable(dp, 14f, glassTint = if (primary) Accent.BRAND else Accent.SURFACE_HI,
-                restAlpha = if (primary) 0.92f else 0.72f, activeAlpha = if (primary) 0.92f else 0.72f,
-                focusAlpha = if (primary) 0.92f else 0.72f, focusFill = Accent.aurora())
+            styleButton(this, false)
             setOnFocusChangeListener { v, focused ->
-                Motion.focus(v, focused, scale = 1.07f, liftDp = 9f, glow = Accent.BRAND_LIGHT)
+                styleButton(v as TextView, focused)
+                Motion.focus(v, focused, scale = 1.07f, liftDp = 8f, glow = Accent.LIVE)
                 if (focused) {
                     setOverlayVisible(true)
                     if (!failed) view.showController()
@@ -661,8 +682,14 @@ class MoviePlayerActivity : Activity() {
                     val ordered = VodSourceOrder.prioritize(list, favored, avoidIdentity)
                     val first = ordered.firstOrNull()
                     val rememberedFirst = preferred == null && first != null && first.identity == favored
-                    val isVidEmbedFirst = first?.scraperName?.startsWith("VidEmbed", true) == true
-                    if (rememberedFirst || isVidEmbedFirst || !probed.add(nextProvider)) {
+                    val isDirectOg = first != null && nextProvider == FrostProvider.OG && (
+                        first.credentialOrigin == AutoEmbedClient.PLAYER_SITE ||
+                        first.scraperName.startsWith("VidEmbed", true) ||
+                        first.scraperName.startsWith("VidRift", true) ||
+                        first.scraperName.startsWith("VidLink", true) ||
+                        list.size > 1
+                    )
+                    if (rememberedFirst || isDirectOg || !probed.add(nextProvider)) {
                         sources = ordered
                         startupAt = SystemClock.elapsedRealtime()
                         message("Starting ${first?.label.orEmpty()}…", true)
@@ -704,14 +731,22 @@ class MoviePlayerActivity : Activity() {
         }
     }
 
+    private fun isUltraHdSource(source: FrostSource?): Boolean {
+        val q = source?.quality ?: return false
+        return q.contains("2160") || q.contains("4k", true) ||
+            q.contains("2024", true) || q.contains("vision", true) ||
+            q.contains("hdr", true) || Regex("""\bDV\b""").containsMatchIn(q)
+    }
+
     private fun nextSource() {
         if (!foreground || failed) return
         currentSource?.let(::forgetFailedSource)
         captureProgress(); releasePlayer(); dialog?.dismiss()
         if (startupAt == 0L) startupAt = SystemClock.elapsedRealtime()
-        if (SystemClock.elapsedRealtime() - startupAt > 60_000) { fail("No picture within 60 seconds. Try another source or retry."); return }
+        val budgetMs = if (pinnedOg) 90_000L else 60_000L
+        if (SystemClock.elapsedRealtime() - startupAt > budgetMs) { fail("No picture within ${budgetMs / 1000} seconds. Try another source or retry."); return }
         val next = sources.firstOrNull { recovery.take(it) }
-        if (next != null) startSource(next, softwareRetried.contains(next.provider))
+        if (next != null) startSource(next, !isUltraHdSource(next) && softwareRetried.contains(next.provider))
         else nextAlternativeProvider()?.let { resolve(it) } ?: fail(lastFailure.ifBlank { "No playable native movie source. Try again later or select another provider." })
     }
 
@@ -725,16 +760,24 @@ class MoviePlayerActivity : Activity() {
             when (source.format) { VodFormat.DASH -> PlaybackDiagnostics.Media.DASH; VodFormat.HLS -> PlaybackDiagnostics.Media.HLS; VodFormat.MP4 -> PlaybackDiagnostics.Media.FILE },
             PlaybackDiagnostics.Drm.NONE, false, software)
         trace = attempt
-        message("${source.label}\nStarting native playback${if (software) " · compatible decoder" else ""}…", true)
+        val isUltraHd = isUltraHdSource(source)
+        message("${source.label}\n${if (isUltraHd) "Loading 4K stream…" else "Starting native playback${if (software) " · compatible decoder" else ""}…"}", true)
         attemptAt = SystemClock.elapsedRealtime(); bufferingAt = 0
         try {
             val dvOn = NativePlaybackPolicy.isDolbyVisionEnabled(this)
             NativePlaybackPolicy.applyWindowHdrMode(this, dvOn)
-            val isUltraHd = source.quality.contains("2160") || source.quality.contains("4k", true) ||
-                source.quality.contains("2024", true) || source.quality.contains("vision", true) ||
-                source.quality.contains("hdr", true) || Regex("""\bDV\b""").containsMatchIn(source.quality)
             val capH = if (isUltraHd) 2160 else if (television) 720 else 1080
-            val profile = NativePlaybackPolicy.profile(television, lowMemory, software, capH)
+            val baseProfile = NativePlaybackPolicy.profile(television, lowMemory, software && !isUltraHd, capH)
+            val profile = if (isUltraHd) {
+                baseProfile.copy(
+                    synchronous = false,
+                    softwareFirst = false,
+                    preferAvc = false,
+                    maxBitrate = Int.MAX_VALUE,
+                    maxFrameRate = Int.MAX_VALUE,
+                    bufferBytes = maxOf(baseProfile.bufferBytes, 64 * 1024 * 1024)
+                )
+            } else baseProfile
             val preferHindi = getSharedPreferences("aktv", MODE_PRIVATE).getString("preferred_audio_lang", "hi") != "en" ||
                 source.language.contains("Hindi", true)
             val selector = FrostMedia.tracks(this, profile, preferHindi).apply {
@@ -749,13 +792,14 @@ class MoviePlayerActivity : Activity() {
                 if (isUltraHd) {
                     b.clearVideoSizeConstraints()
                         .setMaxVideoBitrate(Int.MAX_VALUE)
+                        .setMaxVideoFrameRate(Int.MAX_VALUE)
                         .setExceedVideoConstraintsIfNecessary(true)
                         .setExceedRendererCapabilitiesIfNecessary(true)
                 }
                 setParameters(b)
             }
             val owner = ExoPlayer.Builder(this, NativePlaybackPolicy.renderers(this, profile))
-                .setTrackSelector(selector).setLoadControl(FrostMedia.buffers(profile))
+                .setTrackSelector(selector).setLoadControl(FrostMedia.buffers(profile, fastFirstFrame = isUltraHd || source.format == VodFormat.MP4))
                 .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build()
             player = owner; view.player = owner
             spatialAudio.attach(owner)
@@ -948,8 +992,7 @@ class MoviePlayerActivity : Activity() {
                     }
                 }
             }
-            val isUltraHdSource = currentSource?.let { it.quality.contains("2160") || it.quality.contains("4k", true) || it.quality.contains("2024", true) } == true
-            val minimum = if (television || isUltraHdSource) C.FORMAT_EXCEEDS_CAPABILITIES else C.FORMAT_HANDLED
+            val minimum = if (television || isUltraHdSource(currentSource)) C.FORMAT_EXCEEDS_CAPABILITIES else C.FORMAT_HANDLED
             for (type in listOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO)) {
                 val groups = tracks.groups.filter { it.type == type }
                 if (groups.isNotEmpty() && groups.none { it.isSelected } && groups.all { group ->
@@ -988,7 +1031,7 @@ class MoviePlayerActivity : Activity() {
                 // address as the other container before spending the viewer's next provider on it.
                 if (problem.http == null && retryOtherContainer(source, problem)) return@post
                 when {
-                    problem.family == PlaybackDiagnostics.Family.DECODER && retrySoftware(source) -> Unit
+                    problem.family == PlaybackDiagnostics.Family.DECODER && !isUltraHdSource(source) && retrySoftware(source) -> Unit
                     sourceRecovery.refreshNotFound(source.provider, problem.http) ->
                         resolve(source.provider, avoidIdentity = source.identity, fresh = true)
                     recovery.refresh(source.provider, problem.http) -> resolve(source.provider, preferred = source.identity, fresh = true)
@@ -1080,16 +1123,22 @@ class MoviePlayerActivity : Activity() {
                     sourceConfirmed = true
                     status.text = "Playing · ${activeSource.label}"
                 }
-                val rebufferBudgetMs = if (sourceConfirmed) 45_000L else 18_000L
+                val isUhd = isUltraHdSource(activeSource)
+                val startupBudgetMs = if (pinnedOg || isUhd) 90_000L else 60_000L
+                val firstFrameBudgetMs = when {
+                    isUhd -> 28_000L
+                    activeSource?.format == VodFormat.MP4 -> 22_000L
+                    else -> 16_000L
+                }
+                val rebufferBudgetMs = if (sourceConfirmed) 45_000L else if (isUhd) 26_000L else 18_000L
                 when {
-                    startupAt > 0 && now - startupAt >= 60_000 -> fail("No picture within 60 seconds. Retry or choose another provider.")
-                    // A source that has not produced a picture in sixteen seconds is buffering, not starting:
-                    // move on rather than leave the viewer watching a spinner.
-                    !frame && attemptAt > 0 && now - attemptAt >= 16_000 -> {
+                    startupAt > 0 && now - startupAt >= startupBudgetMs -> fail("No picture within ${startupBudgetMs / 1000} seconds. Retry or choose another provider.")
+                    !frame && attemptAt > 0 && now - attemptAt >= firstFrameBudgetMs -> {
                         trace?.timeout()
-                        lastFailure = "No picture from this movie source within 16 seconds."
+                        lastFailure = if (isUhd) "4K decoder did not render in ${firstFrameBudgetMs / 1000}s · switching to next available quality."
+                            else "No picture from this movie source within ${firstFrameBudgetMs / 1000} seconds."
                         val source = currentSource
-                        if (source == null || (!retryWithoutSubtitles(source) && (trace?.canRetryDecoder() != true || !retrySoftware(source)))) {
+                        if (source == null || (!retryWithoutSubtitles(source) && (isUhd || trace?.canRetryDecoder() != true || !retrySoftware(source)))) {
                             nextSource()
                         }
                     }
@@ -1206,7 +1255,7 @@ class MoviePlayerActivity : Activity() {
         return "Off"
     }
 
-    private fun settingsPanelCard(strokeColor: Int = 0xFF243248.toInt(), fillColor: Int = 0xF50B111E.toInt(), radiusDp: Float = 16f) =
+    private fun settingsPanelCard(strokeColor: Int = 0x33E7EDF4.toInt(), fillColor: Int = 0xF50B0C11.toInt(), radiusDp: Float = 20f) =
         GradientDrawable().apply {
             setColor(fillColor)
             cornerRadius = radiusDp * dp
@@ -1431,15 +1480,16 @@ class MoviePlayerActivity : Activity() {
                     setPadding(px(14), px(10), px(14), px(10))
                     layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(6) }
                     background = settingsPanelCard(
-                        strokeColor = if (active) 0xFFFACC15.toInt() else 0xFF223047.toInt(),
-                        fillColor = if (active) 0xFF292510.toInt() else 0xFF101826.toInt(),
-                        radiusDp = 10f
+                        strokeColor = if (active) 0xFFFFC46B.toInt() else 0x2CE7EDF4.toInt(),
+                        fillColor = if (active) 0xFF1F1B14.toInt() else 0xFF13141B.toInt(),
+                        radiusDp = 12f
                     )
                     setOnClickListener {
                         dialog?.dismiss()
                         if (!active) {
                             desiredPlay = true
                             pinnedOg = variant.provider == FrostProvider.OG
+                            startupAt = SystemClock.elapsedRealtime()
                             val siblingList = listOf(variant) + serverVariants.filter { it.identity != variant.identity }
                             begin(variant.provider, variant, overrideSources = siblingList)
                         }
@@ -1473,9 +1523,9 @@ class MoviePlayerActivity : Activity() {
                 setPadding(px(14), px(11), px(14), px(11))
                 layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(6) }
                 background = settingsPanelCard(
-                    strokeColor = if (active) 0xFF06B6D4.toInt() else 0xFF223047.toInt(),
-                    fillColor = if (active) 0xFF0C2233.toInt() else 0xFF101826.toInt(),
-                    radiusDp = 10f
+                    strokeColor = if (active) 0xFFFFC46B.toInt() else 0x2CE7EDF4.toInt(),
+                    fillColor = if (active) 0xFF1F1B14.toInt() else 0xFF13141B.toInt(),
+                    radiusDp = 12f
                 )
                 setOnClickListener {
                     if (owner != null && player === owner) {
@@ -1493,10 +1543,10 @@ class MoviePlayerActivity : Activity() {
             }
             row.addView(TextView(this).apply {
                 text = label; textSize = 14f
-                setTextColor(if (active) 0xFF22D3EE.toInt() else Color.WHITE)
+                setTextColor(if (active) 0xFFFFC46B.toInt() else Color.WHITE)
                 typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
             }, LinearLayout.LayoutParams(0, -2, 1f))
-            if (active) row.addView(TextView(this).apply { text = "✓"; textSize = 15f; setTextColor(0xFF06B6D4.toInt()) })
+            if (active) row.addView(TextView(this).apply { text = "✓"; textSize = 15f; setTextColor(0xFFFFC46B.toInt()) })
             listBox.addView(row)
         }
 
@@ -1509,7 +1559,7 @@ class MoviePlayerActivity : Activity() {
         val speedBtn = TextView(this).apply {
             text = "Speed: ${playbackSpeed}x"; textSize = 13f; setTextColor(Color.WHITE)
             isFocusable = true; isClickable = true; setPadding(px(12), px(8), px(12), px(8))
-            background = settingsPanelCard(0xFF223047.toInt(), 0xFF101826.toInt(), 10f)
+            background = settingsPanelCard(0x2CE7EDF4.toInt(), 0xFF13141B.toInt(), 12f)
             setOnClickListener {
                 val next = speeds[(speeds.indexOf(playbackSpeed) + 1) % speeds.size]
                 playbackSpeed = next
@@ -1519,13 +1569,13 @@ class MoviePlayerActivity : Activity() {
         }
         val atmosBtn = TextView(this).apply {
             text = if (spatialAudio.enabled) "Atmos: On" else "Atmos: Off"
-            textSize = 13f; setTextColor(if (spatialAudio.enabled) 0xFF22D3EE.toInt() else Color.WHITE)
+            textSize = 13f; setTextColor(if (spatialAudio.enabled) 0xFFFFC46B.toInt() else Color.WHITE)
             isFocusable = true; isClickable = true; setPadding(px(12), px(8), px(12), px(8))
-            background = settingsPanelCard(0xFF223047.toInt(), 0xFF101826.toInt(), 10f)
+            background = settingsPanelCard(0x2CE7EDF4.toInt(), 0xFF13141B.toInt(), 12f)
             setOnClickListener {
                 spatialAudio.enabled = !spatialAudio.enabled
                 text = if (spatialAudio.enabled) "Atmos: On" else "Atmos: Off"
-                setTextColor(if (spatialAudio.enabled) 0xFF22D3EE.toInt() else Color.WHITE)
+                setTextColor(if (spatialAudio.enabled) 0xFFFFC46B.toInt() else Color.WHITE)
                 Toast.makeText(this@MoviePlayerActivity, spatialAudio.statusLabel(player), Toast.LENGTH_SHORT).show()
             }
         }
@@ -1533,7 +1583,7 @@ class MoviePlayerActivity : Activity() {
             text = if (cropBlackBars) "Aspect: Fill" else "Aspect: Fit"
             textSize = 13f; setTextColor(Color.WHITE)
             isFocusable = true; isClickable = true; setPadding(px(12), px(8), px(12), px(8))
-            background = settingsPanelCard(0xFF223047.toInt(), 0xFF101826.toInt(), 10f)
+            background = settingsPanelCard(0x2CE7EDF4.toInt(), 0xFF13141B.toInt(), 12f)
             setOnClickListener {
                 cropBlackBars = !cropBlackBars
                 applyAspectOrCrop()
@@ -1545,11 +1595,11 @@ class MoviePlayerActivity : Activity() {
             var dvEnabled = NativePlaybackPolicy.isDolbyVisionEnabled(this@MoviePlayerActivity)
             fun syncLabel() {
                 text = if (dvEnabled) "Vision: On" else "Vision: Off"
-                setTextColor(if (dvEnabled) 0xFF22D3EE.toInt() else Color.WHITE)
+                setTextColor(if (dvEnabled) 0xFFFFC46B.toInt() else Color.WHITE)
             }
             syncLabel()
             textSize = 12f; isFocusable = true; isClickable = true; setPadding(px(10), px(8), px(10), px(8))
-            background = settingsPanelCard(0xFF223047.toInt(), 0xFF101826.toInt(), 10f)
+            background = settingsPanelCard(0x2CE7EDF4.toInt(), 0xFF13141B.toInt(), 12f)
             setOnClickListener {
                 dvEnabled = !dvEnabled
                 NativePlaybackPolicy.setDolbyVisionEnabled(this@MoviePlayerActivity, dvEnabled)
@@ -1605,11 +1655,11 @@ class MoviePlayerActivity : Activity() {
             typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_bold)
         }, LinearLayout.LayoutParams(0, -2, 1f))
         val testBtn = TextView(this).apply {
-            text = "Refresh"; textSize = 12f; setTextColor(0xFF04131C.toInt())
+            text = "Refresh"; textSize = 12f; setTextColor(0xFF08080C.toInt())
             typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
-            setPadding(px(12), px(6), px(12), px(6))
+            setPadding(px(14), px(6), px(14), px(6))
             isFocusable = true; isClickable = true
-            background = GradientDrawable().apply { cornerRadius = 10f * dp; setColor(0xFF06B6D4.toInt()) }
+            background = GradientDrawable().apply { cornerRadius = 100f * dp; setColor(0xFFFFC46B.toInt()) }
         }
         header.addView(testBtn, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = px(10) })
         header.addView(TextView(this).apply {
@@ -1635,29 +1685,29 @@ class MoviePlayerActivity : Activity() {
                 setPadding(px(14), px(12), px(14), px(12))
                 layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8) }
                 background = settingsPanelCard(
-                    strokeColor = if (active) 0xFF06B6D4.toInt() else if (isDown) 0xFF7F1D1D.toInt() else 0xFF223047.toInt(),
-                    fillColor = if (active) 0xFF0C2233.toInt() else 0xFF101826.toInt(),
-                    radiusDp = 12f
+                    strokeColor = if (active) 0xFFFFC46B.toInt() else if (isDown) 0xFF7F1D1D.toInt() else 0x2CE7EDF4.toInt(),
+                    fillColor = if (active) 0xFF1F1B14.toInt() else 0xFF13141B.toInt(),
+                    radiusDp = 14f
                 )
                 setOnFocusChangeListener { v, focused ->
                     (v.background as? GradientDrawable)?.setStroke(px(1).coerceAtLeast(2),
-                        if (focused) 0xFF06B6D4.toInt() else if (active) 0xFF06B6D4.toInt() else if (isDown) 0xFF7F1D1D.toInt() else 0xFF223047.toInt())
+                        if (focused) 0xFFFFFFFF.toInt() else if (active) 0xFFFFC46B.toInt() else if (isDown) 0xFF7F1D1D.toInt() else 0x2CE7EDF4.toInt())
                 }
                 setOnClickListener { onClick() }
             }
             val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             left.addView(TextView(this).apply {
                 text = titleText; textSize = 15f
-                setTextColor(if (active) 0xFF22D3EE.toInt() else if (isDown) 0xFF94A3B8.toInt() else Color.WHITE)
+                setTextColor(if (active) 0xFFFFC46B.toInt() else if (isDown) 0xFF9AA3AE.toInt() else Color.WHITE)
                 typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
             })
             left.addView(TextView(this).apply {
                 text = subText; textSize = 12f; typeface = Typeface.MONOSPACE
-                setTextColor(if (isDown) 0xFFF87171.toInt() else 0xFF94A3B8.toInt())
+                setTextColor(if (isDown) 0xFFF87171.toInt() else 0xFF9AA3AE.toInt())
             })
             card.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
             when {
-                active -> card.addView(TextView(this).apply { text = "✓ Active"; textSize = 12f; setTextColor(0xFF06B6D4.toInt()) })
+                active -> card.addView(TextView(this).apply { text = "✓ Active"; textSize = 12f; setTextColor(0xFFFFC46B.toInt()) })
                 isDown -> card.addView(TextView(this).apply {
                     text = "Down"; textSize = 11f; setTextColor(0xFFFCA5A5.toInt())
                     setPadding(px(8), px(3), px(8), px(3))
@@ -1686,6 +1736,7 @@ class MoviePlayerActivity : Activity() {
                     dialog?.dismiss()
                     desiredPlay = true
                     pinnedOg = src.provider == FrostProvider.OG
+                    startupAt = SystemClock.elapsedRealtime()
                     begin(src.provider, src)
                 }
             }
@@ -1696,7 +1747,10 @@ class MoviePlayerActivity : Activity() {
             for (nx in nxshaServers) {
                 if (resolvedNames.any { it.equals(nx.name.lowercase()) }) continue
                 val active = activeName.equals(nx.name, true)
-                val isDown = downSourceIdentities.contains(nx.id) || !nx.status.equals("online", true)
+                val statusLower = nx.status.trim().lowercase()
+                val isMarkedOffline = statusLower == "offline" || statusLower == "down" ||
+                    statusLower == "maintenance" || statusLower == "disabled"
+                val isDown = downSourceIdentities.contains(nx.id) || isMarkedOffline
                 addServerCard(
                     nx.name,
                     "${nx.language}  ·  ${nx.quality}  ·  Nxsha Native",
@@ -1706,6 +1760,7 @@ class MoviePlayerActivity : Activity() {
                     dialog?.dismiss()
                     desiredPlay = true
                     pinnedOg = true
+                    startupAt = SystemClock.elapsedRealtime()
                     message("Connecting ${nx.name}…", true)
                     val preferHi = prefs.getString("preferred_audio_lang", "hi").orEmpty().let { it.isBlank() || it.equals("hi", true) || it.equals("hin", true) }
                     val reqTitle = title
@@ -1714,6 +1769,7 @@ class MoviePlayerActivity : Activity() {
                         ui.post {
                             if (!this@MoviePlayerActivity.foreground || isDestroyed || title != reqTitle) return@post
                             if (res.sources.isNotEmpty()) {
+                                downSourceIdentities.removeAll { it == nx.id || it.startsWith("${nx.id}_") }
                                 ogCache = (res.sources + ogCache).distinctBy { it.identity }
                                 begin(FrostProvider.OG, res.sources.first(), overrideSources = res.sources)
                             } else {
@@ -1746,6 +1802,7 @@ class MoviePlayerActivity : Activity() {
                     dialog?.dismiss()
                     desiredPlay = true
                     pinnedOg = true
+                    startupAt = SystemClock.elapsedRealtime()
                     message("Connecting ${entry.name}…", true)
                     io.submit {
                         val fetched = VidEmbedClient.resolveEmbedServer(entry, title)
@@ -1988,25 +2045,25 @@ class MoviePlayerActivity : Activity() {
                 setPadding(px(14), px(10), px(14), px(10))
                 layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(6) }
                 background = settingsPanelCard(
-                    strokeColor = if (active) 0xFF06B6D4.toInt() else 0xFF223047.toInt(),
-                    fillColor = if (active) 0xFF0C2233.toInt() else 0xFF101826.toInt(),
-                    radiusDp = 10f
+                    strokeColor = if (active) 0xFFFFC46B.toInt() else 0x2CE7EDF4.toInt(),
+                    fillColor = if (active) 0xFF1F1B14.toInt() else 0xFF13141B.toInt(),
+                    radiusDp = 12f
                 )
                 setOnClickListener { dialog?.dismiss(); onClick() }
             }
             val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             left.addView(TextView(this).apply {
                 text = label; textSize = 14f
-                setTextColor(if (active) 0xFF22D3EE.toInt() else Color.WHITE)
+                setTextColor(if (active) 0xFFFFC46B.toInt() else Color.WHITE)
                 typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
             })
             if (!sub.isNullOrBlank()) {
                 left.addView(TextView(this).apply {
-                    text = sub; textSize = 11f; typeface = Typeface.MONOSPACE; setTextColor(0xFF94A3B8.toInt())
+                    text = sub; textSize = 11f; typeface = Typeface.MONOSPACE; setTextColor(0xFF9AA3AE.toInt())
                 })
             }
             row.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
-            if (active) row.addView(TextView(this).apply { text = "✓"; textSize = 15f; setTextColor(0xFF06B6D4.toInt()) })
+            if (active) row.addView(TextView(this).apply { text = "✓"; textSize = 15f; setTextColor(0xFFFFC46B.toInt()) })
             listBox.addView(row)
         }
 

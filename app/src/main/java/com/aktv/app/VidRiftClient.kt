@@ -29,9 +29,9 @@ internal object VidRiftClient {
     data class ServerStatus(val id: String, val name: String, val alive: Boolean, val quality: String = "")
 
     private val baseHttp = OkHttpClient.Builder()
-        .connectTimeout(7, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
-        .callTimeout(12, TimeUnit.SECONDS)
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(5, TimeUnit.SECONDS)
+        .callTimeout(7, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 
@@ -126,7 +126,7 @@ internal object VidRiftClient {
                 }
             })
         }
-        val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(6_000L)
+        val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(3_800L)
         for (f in tasks) {
             val rem = (deadlineNs - System.nanoTime()).coerceAtLeast(50_000_000L)
             try {

@@ -6,9 +6,9 @@
 
     <!-- search: on-screen keyboard on the left, live results on the right -->
     <FrameLayout android:id="@+id/searchLayer" android:layout_width="match_parent" android:layout_height="match_parent"
-        android:background="#EB060410" android:visibility="gone" android:clickable="true">
+        android:background="#F508080C" android:visibility="gone" android:clickable="true">
         <com.aktv.app.AuroraView android:id="@+id/searchAurora" android:layout_width="match_parent" android:layout_height="match_parent"
-            android:alpha="0.5" android:importantForAccessibility="no"/>
+            android:alpha="0.0" android:visibility="gone" android:importantForAccessibility="no"/>
         <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
             android:id="@+id/searchBody" android:layout_marginStart="28dp" android:layout_marginEnd="28dp" android:layout_marginTop="24dp"
             android:layout_marginBottom="36dp" android:orientation="horizontal">
@@ -148,7 +148,7 @@
             android:letterSpacing="0.14" android:shadowColor="#CC000000" android:shadowRadius="8" android:text="LINKING…"/>
         <!-- programme guide: dedicated EPG panel, separate from the channel-zap drawer -->
         <View android:id="@+id/programmeGuideScrim" android:layout_width="match_parent" android:layout_height="match_parent"
-            android:background="#CC07090C" android:visibility="gone" android:clickable="true" android:focusable="false"/>
+            android:background="#CC08080C" android:visibility="gone" android:clickable="true" android:focusable="false"/>
         <LinearLayout android:id="@+id/programmeGuidePanel" android:layout_width="440dp" android:layout_height="match_parent"
             android:layout_gravity="end" android:layout_margin="16dp" android:orientation="vertical" android:padding="24dp"
             android:background="@drawable/guide_panel" android:visibility="gone" android:clickable="true" android:focusable="true">

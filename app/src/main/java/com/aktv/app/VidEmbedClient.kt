@@ -113,20 +113,15 @@ internal object VidEmbedClient {
             runCatching { fetchHealth(title, baseUrl, client) }.getOrDefault(emptyMap())
         })
         val directSources = parseResponse(body, baseUrl, client)
-        val toulouseSources = try {
-            toulouseFuture.get(6_000L, TimeUnit.MILLISECONDS)
-        } catch (_: Exception) {
-            toulouseFuture.cancel(true)
-            emptyList()
+        val subDeadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(if (directSources.isNotEmpty()) 2_200L else 4_800L)
+        fun <T> awaitSub(f: Future<T>, fallback: T, capMs: Long): T {
+            val rem = minOf((subDeadlineNs - System.nanoTime()).coerceAtLeast(50_000_000L), TimeUnit.MILLISECONDS.toNanos(capMs))
+            return try { f.get(rem, TimeUnit.NANOSECONDS) } catch (_: Exception) { f.cancel(true); fallback }
         }
-        val lyonSources = try {
-            lyonFuture.get(6_000L, TimeUnit.MILLISECONDS)
-        } catch (_: Exception) {
-            lyonFuture.cancel(true)
-            emptyList()
-        }
+        val toulouseSources = awaitSub(toulouseFuture, emptyList(), 4_500L)
+        val lyonSources = awaitSub(lyonFuture, emptyList(), 3_500L)
         val healthMap = try {
-            healthFuture.get(2_500L, TimeUnit.MILLISECONDS)
+            healthFuture.get(700L, TimeUnit.MILLISECONDS)
         } catch (_: Exception) {
             healthFuture.cancel(true)
             emptyMap()

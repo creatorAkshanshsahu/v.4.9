@@ -2,15 +2,19 @@
     android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
     android:clipChildren="false" android:clipToPadding="false">
     <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:layout_marginStart="12dp" android:layout_marginTop="4dp" android:orientation="horizontal"
-        android:gravity="center_vertical" android:baselineAligned="true">
+        android:layout_marginStart="12dp" android:layout_marginTop="6dp" android:orientation="horizontal"
+        android:gravity="center_vertical" android:baselineAligned="false">
+        <View android:layout_width="3dp" android:layout_height="15dp"
+            android:layout_marginEnd="9dp" android:background="#FFFFC46B"/>
         <TextView android:id="@+id/rowTitle" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:textColor="#FFFFFFFF" android:textSize="18sp" android:fontFamily="@font/sora_bold" android:letterSpacing="0.01"/>
+            android:textColor="#FFF6F8FA" android:textSize="18sp" android:fontFamily="@font/sora_bold" android:letterSpacing="0.02"/>
         <TextView android:id="@+id/rowCount" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginStart="10dp" android:textColor="#FF64748B" android:textSize="11sp"
+            android:layout_marginStart="10dp" android:paddingStart="8dp" android:paddingEnd="8dp" android:paddingTop="2dp" android:paddingBottom="2dp"
+            android:background="@drawable/monolith_glass_pill"
+            android:textColor="#FF9AA3AE" android:textSize="10.5sp"
             android:fontFamily="@font/sora_semibold" android:visibility="gone"/>
     </LinearLayout>
     <androidx.recyclerview.widget.RecyclerView android:id="@+id/rowList" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:clipChildren="false" android:clipToPadding="false"
-        android:paddingTop="8dp" android:paddingBottom="16dp" android:paddingStart="4dp" android:paddingEnd="120dp"/>
+        android:paddingTop="8dp" android:paddingBottom="18dp" android:paddingStart="4dp" android:paddingEnd="140dp"/>
 </LinearLayout>

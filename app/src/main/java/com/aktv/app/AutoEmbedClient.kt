@@ -9,7 +9,9 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.concurrent.Callable
+import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
@@ -195,7 +197,7 @@ internal object AutoEmbedClient {
         sharedSubtitles: List<FrostSubtitle>? = null
     ): NxshaResolveResult {
         val type = if (title.isSeries) "tv" else "movie"
-        val payload = JSONObject().apply {
+        val basePayload = JSONObject().apply {
             put("ex_lang", true)
             put("provider", entry.scraper)
             put("tmdbId", title.id)
@@ -206,29 +208,53 @@ internal object AutoEmbedClient {
                 put("episode", title.episode.coerceAtLeast(1))
             }
         }
-        val q = URLEncoder.encode(encryptNxshaPayload(payload), "UTF-8")
         val referer = if (title.isSeries) {
             "$PLAYER_SITE/embed/tv/${title.id}/${title.season.coerceAtLeast(1)}/${title.episode.coerceAtLeast(1)}"
         } else {
             "$PLAYER_SITE/embed/movie/${title.id}"
         }
-        val subs = sharedSubtitles ?: fetchNxshaSubtitles(title)
-        val json = runCatching {
-            http.newCall(
-                Request.Builder()
-                    .url("$PLAYER_SITE/api/sources?q=$q")
-                    .header("User-Agent", UA)
-                    .header("Referer", referer)
-                    .header("Origin", PLAYER_SITE)
-                    .build()
-            ).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
-                val body = resp.body?.string().orEmpty()
-                if (body.isBlank()) return@use null
-                val root = JSONObject(body)
-                root.optString("_hash").takeIf { it.isNotBlank() }?.let(::decryptNxshaHash) ?: root
+        // Fetch subtitles in parallel so slow subtitle lookups never block or kill /api/sources.
+        val subPool = if (sharedSubtitles == null) Executors.newSingleThreadExecutor { r ->
+            Thread(r, "aktv-nx-subs").apply { isDaemon = true }
+        } else null
+        val subFuture = subPool?.submit(Callable { runCatching { fetchNxshaSubtitles(title) }.getOrDefault(emptyList()) })
+        var json: JSONObject? = null
+        try {
+            // Up to 2 fast attempts with fresh encrypted salt so transient edge drops recover automatically.
+            for (attempt in 1..2) {
+                val q = URLEncoder.encode(encryptNxshaPayload(basePayload), "UTF-8")
+                var transportError = false
+                json = runCatching {
+                    http.newCall(
+                        Request.Builder()
+                            .url("$PLAYER_SITE/api/sources?q=$q")
+                            .header("User-Agent", UA)
+                            .header("Referer", referer)
+                            .header("Origin", PLAYER_SITE)
+                            .build()
+                    ).execute().use { resp ->
+                        if (!resp.isSuccessful) {
+                            transportError = resp.code >= 500
+                            return@use null
+                        }
+                        val body = resp.body?.string().orEmpty()
+                        if (body.isBlank()) return@use null
+                        val root = JSONObject(body)
+                        root.optString("_hash").takeIf { it.isNotBlank() }?.let(::decryptNxshaHash) ?: root
+                    }
+                }.onFailure { transportError = true }.getOrNull()
+                if (json != null || !transportError) break
             }
-        }.getOrNull() ?: return NxshaResolveResult(emptyList(), subs, null)
+        } finally {
+            subPool?.shutdown()
+        }
+        val subs = sharedSubtitles ?: run {
+            val f = subFuture ?: return@run emptyList()
+            val waited = runCatching { f.get(1_200, TimeUnit.MILLISECONDS) }.getOrDefault(emptyList())
+            subPool?.shutdownNow()
+            waited
+        }
+        if (json == null) return NxshaResolveResult(emptyList(), subs, null)
 
         val arr = json.optJSONArray("sources") ?: return NxshaResolveResult(emptyList(), subs, null)
         val direct = ArrayList<FrostSource>()
@@ -467,9 +493,9 @@ internal object AutoEmbedClient {
 
     private val http = OkHttpClient.Builder()
         .dns(CatalogDns(fallbackDns = GoogleDohDns()))
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .callTimeout(25, TimeUnit.SECONDS)
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(9, TimeUnit.SECONDS)
+        .callTimeout(11, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 
@@ -502,35 +528,68 @@ internal object AutoEmbedClient {
     }
 
     fun resolve(title: FrostTitle): List<FrostSource> {
-        val pool = Executors.newFixedThreadPool(4)
+        val pool = Executors.newFixedThreadPool(6) { r -> Thread(r, "aktv-nx-resolve").apply { isDaemon = true } }
         val out = ArrayList<FrostSource>()
         val seenUrls = HashSet<String>()
         val primaryEntries = listOf(
             DEFAULT_NXSHA_SERVERS[0], // Mahalala - [Multi-Lang]
             DEFAULT_NXSHA_SERVERS[3], // Nitro - [Multi-Lang]
-            DEFAULT_NXSHA_SERVERS[2], // CastVid
+            DEFAULT_NXSHA_SERVERS[5], // Multi-bill-[Multi-Lang] (watchout)
+            DEFAULT_NXSHA_SERVERS[6], // Icemango
             DEFAULT_NXSHA_SERVERS[4]  // AwsPly-[Multi-Lang]
         )
+        var resolvedSubs: List<FrostSubtitle> = emptyList()
         try {
-            val subs = runCatching { fetchNxshaSubtitles(title) }.getOrDefault(emptyList())
-            val tasks = primaryEntries.map { entry ->
-                Callable<List<FrostSource>> { resolveNxshaServer(title, entry, preferHindi = true, sharedSubtitles = subs).sources }
-            }
-            val futures = pool.invokeAll(tasks, 4500, TimeUnit.MILLISECONDS)
-            for (future in futures) {
-                if (!future.isDone || future.isCancelled) continue
-                val list = runCatching { future.get() }.getOrNull().orEmpty()
-                for (src in list) {
-                    if (seenUrls.add(src.url)) out += src
+            val subFuture = pool.submit(Callable {
+                runCatching { fetchNxshaSubtitles(title) }.getOrDefault(emptyList())
+            })
+            val cs = ExecutorCompletionService<Pair<String, List<FrostSource>>>(pool)
+            for (entry in primaryEntries) {
+                cs.submit {
+                    entry.scraper to resolveNxshaServer(title, entry, preferHindi = true, sharedSubtitles = emptyList()).sources
                 }
             }
+            val startMs = System.currentTimeMillis()
+            val hardDeadlineMs = startMs + 7_500L
+            var graceDeadlineMs = hardDeadlineMs
+            var mahalalaDone = false
+            var completed = 0
+            while (completed < primaryEntries.size) {
+                val now = System.currentTimeMillis()
+                val waitMs = minOf(hardDeadlineMs, graceDeadlineMs) - now
+                if (waitMs <= 0L) break
+                val done: Future<Pair<String, List<FrostSource>>>? = cs.poll(waitMs, TimeUnit.MILLISECONDS)
+                if (done == null) break
+                completed++
+                val (scraper, list) = runCatching { done.get() }.getOrNull() ?: continue
+                if (scraper == "mahalala") mahalalaDone = true
+                var addedHere = false
+                for (src in list) {
+                    if (seenUrls.add(src.url)) {
+                        out += src
+                        addedHere = true
+                    }
+                }
+                if (addedHere) {
+                    val afterHitMs = System.currentTimeMillis() + if (mahalalaDone) 800L else 1_800L
+                    if (afterHitMs < graceDeadlineMs) graceDeadlineMs = afterHitMs
+                }
+            }
+            resolvedSubs = runCatching { subFuture.get(300, TimeUnit.MILLISECONDS) }.getOrDefault(emptyList())
         } catch (_: Throwable) {
             // Bounded timeout or DNS/network failure — return whatever resolved so far.
         } finally {
             pool.shutdownNow()
         }
-        return out.sortedWith(
+        val finalList = if (resolvedSubs.isNotEmpty()) {
+            out.map { s ->
+                if (s.subtitles.isNotEmpty()) s
+                else FrostSource(s.provider, s.identity, s.url, s.format, s.quality, s.language, s.hevc, s.headers, resolvedSubs, s.credentialOrigin, s.scraperName)
+            }
+        } else out
+        return finalList.sortedWith(
             compareByDescending<FrostSource> { langScore(it.language, preferHindi = true) }
+                .thenBy { if (it.quality.contains("2160") || it.quality.contains("4k", true)) 1 else 0 }
                 .thenBy { if (it.hevc == true && !it.quality.contains("1080")) 1 else 0 }
                 .thenByDescending { playableResRank(it.quality) }
         )

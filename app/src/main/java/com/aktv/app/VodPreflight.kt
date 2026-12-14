@@ -32,10 +32,10 @@ import java.util.concurrent.TimeUnit
  */
 internal object VodPreflight {
     /** Small on purpose: every candidate costs a manifest request plus one media request. */
-    const val MAX_CANDIDATES = 4
+    const val MAX_CANDIDATES = 3
     /** Enough of a body to recognise a manifest and read its first media resource. */
     const val PREFIX_BYTES = 256 * 1024
-    const val TIMEOUT_MS = 3_500L
+    const val TIMEOUT_MS = 2_200L
     const val CONCURRENCY = 2
 
     /** Verified sources first (original order kept inside each group). */

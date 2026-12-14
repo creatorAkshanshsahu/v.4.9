@@ -4,6 +4,7 @@ import android.content.Context
 import java.io.ByteArrayOutputStream
 import java.net.URI
 import java.util.concurrent.Callable
+import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
@@ -99,47 +100,67 @@ internal object OgNative {
         // Run VidRift (#1 main source: Orion, Lyra, Titan, Vela, Atlas, Vexon, BigBang, Evion)
         // and AutoEmbed (#2 with Hindi/Multi-audio priority), plus VidEmbed, VidLink, and Elfura in parallel.
         val pool = Executors.newFixedThreadPool(5) { r -> Thread(r, "aktv-og-resolve").apply { isDaemon = true } }
-        val vidriftTask = pool.submit(Callable {
-            runCatching { VidRiftClient.resolve(title) }.getOrDefault(emptyList())
-        })
-        val autoembedTask = pool.submit(Callable {
-            runCatching { AutoEmbedClient.resolve(title) }.getOrDefault(emptyList())
-        })
-        val vidembedTask = pool.submit(Callable {
-            runCatching { VidEmbedClient.resolve(title) }.getOrDefault(emptyList())
-        })
-        val vidlinkTask = pool.submit(Callable {
-            val raw = runCatching { VidLinkClient.resolveDefault(title) }.getOrDefault(emptyList())
-            FrostPreflight.keep(raw)
-        })
-        val elfuraTask = pool.submit(Callable {
-            val raw = runCatching { ElfuraClient.resolve(title) }.getOrDefault(emptyList())
-            FrostPreflight.keep(raw)
-        })
-        val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(4_500L)
-        fun <T> awaitBounded(f: Future<T>, fallback: T, maxWaitMs: Long = 4_500L): T {
-            val rem = minOf((deadlineNs - System.nanoTime()).coerceAtLeast(300_000_000L), TimeUnit.MILLISECONDS.toNanos(maxWaitMs))
-            return try { f.get(rem, TimeUnit.NANOSECONDS) } catch (_: Exception) { f.cancel(true); fallback }
+        val cs = ExecutorCompletionService<Pair<String, List<FrostSource>>>(pool)
+        val resolvers: List<Pair<String, () -> List<FrostSource>>> = listOf(
+            "autoembed" to { runCatching { AutoEmbedClient.resolve(title) }.getOrDefault(emptyList()) },
+            "vidembed" to { runCatching { VidEmbedClient.resolve(title) }.getOrDefault(emptyList()) },
+            "vidlink" to {
+                val raw = runCatching { VidLinkClient.resolveDefault(title) }.getOrDefault(emptyList())
+                FrostPreflight.keep(raw)
+            },
+            "elfura" to {
+                val raw = runCatching { ElfuraClient.resolve(title) }.getOrDefault(emptyList())
+                FrostPreflight.keep(raw)
+            },
+            "vidrift" to { runCatching { VidRiftClient.resolve(title) }.getOrDefault(emptyList()) }
+        )
+        for ((key, fn) in resolvers) {
+            cs.submit { key to fn() }
         }
-        // Await primary native resolvers (VidRift + VidEmbed) first so they are never starved by slower mirrors.
-        val vidrift = awaitBounded(vidriftTask, emptyList(), 4_000L)
-        val vidembed = awaitBounded(vidembedTask, emptyList(), 4_000L)
-        val autoembed = awaitBounded(autoembedTask, emptyList(), 1_500L)
-        val vidlink = awaitBounded(vidlinkTask, emptyList(), 1_200L)
-        val elfura = awaitBounded(elfuraTask, emptyList(), 1_200L)
-        pool.shutdownNow()
-        notes += "VidRift (${VidRiftClient.SITE}): " + if (vidrift.isEmpty()) "no source" else "${vidrift.size} source(s)"
+        val collected = LinkedHashMap<String, List<FrostSource>>()
+        val startMs = System.currentTimeMillis()
+        val hardDeadlineMs = startMs + 8_000L
+        var graceDeadlineMs = hardDeadlineMs
+        var finished = 0
+        try {
+            while (finished < resolvers.size) {
+                val now = System.currentTimeMillis()
+                val waitMs = minOf(hardDeadlineMs, graceDeadlineMs) - now
+                if (waitMs <= 0L) break
+                val f = cs.poll(waitMs, TimeUnit.MILLISECONDS) ?: break
+                finished++
+                val (key, list) = runCatching { f.get() }.getOrNull() ?: continue
+                collected[key] = list
+                if (list.isNotEmpty()) {
+                    val primaryBothDone = collected.containsKey("autoembed") && collected.containsKey("vidembed")
+                    val extraGrace = if (primaryBothDone) 600L else 2_000L
+                    val nextGrace = System.currentTimeMillis() + extraGrace
+                    if (nextGrace < graceDeadlineMs) graceDeadlineMs = nextGrace
+                }
+            }
+        } catch (_: Exception) {
+        } finally {
+            pool.shutdownNow()
+        }
+        val vidrift = collected["vidrift"].orEmpty()
+        val autoembed = collected["autoembed"].orEmpty()
+        val vidembed = collected["vidembed"].orEmpty()
+        val vidlink = collected["vidlink"].orEmpty()
+        val elfura = collected["elfura"].orEmpty()
         notes += "AutoEmbed (${AutoEmbedClient.PLAYER_SITE}): " + if (autoembed.isEmpty()) "no source" else "${autoembed.size} source(s)"
         notes += "VidEmbed (${VidEmbedClient.SITE}): " + if (vidembed.isEmpty()) "no source" else "${vidembed.size} source(s)"
+        notes += "VidRift (${VidRiftClient.SITE}): " + if (vidrift.isEmpty()) "no source" else "${vidrift.size} source(s)"
         notes += "Vidlink (${VidLinkClient.SITE}): " + if (vidlink.isEmpty()) "no source" else "${vidlink.size} source(s)"
         notes += "Elfura ($ELFURA): " + if (elfura.isEmpty()) "no source" else "${elfura.size} source(s)"
-        val ogDirect = (vidrift + autoembed + vidembed + vidlink + elfura)
+        val ogDirect = (autoembed + vidembed + vidrift + vidlink + elfura)
             .distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
             .sortedWith(
                 compareByDescending<FrostSource> {
                     it.language.contains("hindi", true) || it.scraperName.contains("hindi", true)
                 }.thenByDescending {
                     it.language.contains("multi", true) || it.scraperName.contains("multi", true)
+                }.thenBy {
+                    if (it.quality.contains("2160") || it.quality.contains("4k", true)) 1 else 0
                 }
             )
         if (ogDirect.isNotEmpty()) {
@@ -148,13 +169,16 @@ internal object OgNative {
             synchronized(memo) { memo[memoKey(title)] = Memo(System.currentTimeMillis() + 10 * 60_000L, ogDirect) }
             return ogDirect
         }
-        // Fallback when VidEmbed, VidLink, and Elfura have no stream: TG endpoints (unbounded) and server pages.
+        // Fallback when AutoEmbed, VidEmbed, VidLink, Elfura, and VidRift have no stream (bounded 10s budget).
+        val fallbackDeadlineMs = System.currentTimeMillis() + 10_000L
         for (provider in listOf(FrostProvider.FROST, FrostProvider.OUT)) {
+            if (System.currentTimeMillis() >= fallbackDeadlineMs) break
             val viaTg = runCatching { TgNative.resolve(title, provider) }.getOrDefault(emptyList())
             notes += "${provider.label} (the site's own player): " + if (viaTg.isEmpty()) "no source" else "${viaTg.size} source(s)"
             viaTg.forEach { found += it }
         }
         for (server in SERVERS) {
+            if (System.currentTimeMillis() >= fallbackDeadlineMs) { notes += "server scan deadline"; break }
             try {
                 val sources = sources(title, server)
                 notes += "${server.label}: " + if (sources.isEmpty()) "no address on its page" else "${sources.size} source(s)"

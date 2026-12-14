@@ -61,61 +61,66 @@ internal object ImmersiveUi {
 }
 
 /**
- * STREAMR cyber-neon palette (from `screen-safari-studio/src/styles.css`):
- * deep cyber violet-abyss ground (`#060410`), electric magenta primary (`#FF00D0`),
- * and electric cyan accent/focus/live (`#00ECF7`), with a magenta-to-cyan wordmark gradient.
+ * STREAMR Chrome palette (Liquid Chrome identity): polished metal on an obsidian ground,
+ * a liquid-glass amber accent, and a violet glow for depth.
+ *  - ground: obsidian `#08080C`,
+ *  - primary: chrome `#E7EDF4` (specular white on focus),
+ *  - accent: liquid amber `#FFC46B` (LIVE, counters, focus glow),
+ *  - secondary: violet mist `#B9A6FF` (the cool half of every glass gradient).
  */
 object Accent {
-    val ABYSS = 0xFF07090C.toInt()
-    val NIGHT = 0xFF050709.toInt()
-    val SURFACE = 0xFF10151A.toInt()
-    val SURFACE_HI = 0xFF182028.toInt()
-    /** Primary Ice-Blue Frost: active pills, focus rings, seek thumb. */
-    val BRAND = 0xFFB8E5FF.toInt()
-    /** Soft Ice Mist: highlights, LIVE, profile. */
-    val BRAND_LIGHT = 0xFFD5EEFC.toInt()
-    val BRAND_DEEP = 0xFF7DB8D9.toInt()
+    val ABYSS = 0xFF08080C.toInt()
+    val NIGHT = 0xFF050508.toInt()
+    val SURFACE = 0xFF131318.toInt()
+    val SURFACE_HI = 0xFF1C1C24.toInt()
+    /** Primary Liquid Chrome: active pills, focus rings, seek thumb. */
+    val BRAND = 0xFFE7EDF4.toInt()
+    /** Specular white: the hot edge of every chrome highlight. */
+    val BRAND_LIGHT = 0xFFFFFFFF.toInt()
+    /** Brushed steel: the shaded edge of the chrome gradient. */
+    val BRAND_DEEP = 0xFF9BA8B7.toInt()
     val CRIMSON = BRAND
     val CRIMSON_BRIGHT = BRAND_LIGHT
     val CRIMSON_DEEP = BRAND_DEEP
-    val WINE = 0xFF15222E.toInt()
+    val WINE = 0xFF1B1B24.toInt()
     /** Specular highlight in gloss gradients. */
     val GLOSS_HI = 0xFFFFFFFF.toInt()
     val SIGNAL = BRAND
     val ION = BRAND_LIGHT
-    val INDIGO = 0xFF7F8A95.toInt()
-    val DEEP = 0xFF0C1218.toInt()
-    val LIVE = BRAND
+    val INDIGO = 0xFF8A93A0.toInt()
+    val DEEP = 0xFF0E0E13.toInt()
+    /** LIVE wears the amber accent so it reads warm against cold chrome. */
+    val LIVE = 0xFFFFC46B.toInt()
     /** True live coral red: channel-tile dots and the channel hero's pulse. */
-    val LIVE_DOT = 0xFFF35C62.toInt()
-    val GOLD = 0xFFFBBF24.toInt()
-    val TEXT = 0xFFF4F6F8.toInt()
-    val DIM = 0xFF909BA4.toInt()
-    val FAINT = 0xFF6F7A83.toInt()
+    val LIVE_DOT = 0xFFFF6B5E.toInt()
+    val GOLD = 0xFFFFC46B.toInt()
+    val TEXT = 0xFFF6F8FA.toInt()
+    val DIM = 0xFF9AA3AE.toInt()
+    val FAINT = 0xFF6F7885.toInt()
 
-    /** Frost CTA highlight. */
-    val ACID = 0xFFEEF7FB.toInt()
-    /** Sky-blue mid-stop for Aurora Glass gradients. */
-    val VIOLET = 0xFF9DD1F0.toInt()
-    /** Deep slate-blue bloom for Aurora background. */
-    val INDIGO_GLOW = 0xFF253341.toInt()
+    /** Liquid amber highlight on the primary CTA. */
+    val ACID = 0xFFFFE0A8.toInt()
+    /** Violet mist: the cool mid-stop of every Liquid Chrome gradient. */
+    val VIOLET = 0xFFB9A6FF.toInt()
+    /** Deep violet bloom for the aurora background. */
+    val INDIGO_GLOW = 0xFF241E38.toInt()
     /** Status colours for the channel scan badge, tuned for glass. */
-    val OK = 0xFF8ED5AB.toInt()
-    val WARN = 0xFFF59E0B.toInt()
-    val BAD = 0xFFF35C62.toInt()
+    val OK = 0xFF7ED9A6.toInt()
+    val WARN = 0xFFFFC46B.toInt()
+    val BAD = 0xFFFF6B5E.toInt()
 
-    /** Luma Glass gradient in Ice-Blue -> Sky -> Frost Mist. */
-    fun aurora(): IntArray = intArrayOf(BRAND, VIOLET, BRAND_LIGHT)
+    /** Liquid Chrome gradient: chrome -> violet mist -> amber. */
+    fun aurora(): IntArray = intArrayOf(BRAND, VIOLET, 0xFFFFC46B.toInt())
 
-    /** Gloss stops: frost highlight -> ice blue -> deep sky edge. */
+    /** Gloss stops: specular white -> chrome -> brushed steel edge. */
     fun glossStops(): IntArray = intArrayOf(BRAND_LIGHT, BRAND, BRAND_DEEP)
 
-    /** Wordmark stops, left to right: Ice Blue -> White. */
-    val WORDMARK_STOPS = intArrayOf(BRAND, 0xFFFFFFFF.toInt())
+    /** Wordmark stops, left to right: white -> liquid amber. */
+    val WORDMARK_STOPS = intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFC46B.toInt())
 
-    /** Luma cool ice-blue arc: 185..230 degrees. */
-    const val ARC_START = 185f
-    const val ARC_SPAN = 45f
+    /** Chrome violet arc: 252..298 degrees. */
+    const val ARC_START = 252f
+    const val ARC_SPAN = 46f
 
     /**
      * Makes any logo colour usable as a cyber card tint. Sampled hues are folded onto the
@@ -181,11 +186,11 @@ object Ui {
      * List-row background driven by view state: electric cyan ring + cyber glass when focused,
      * magenta tint when activated, [rest] otherwise.
      */
-    fun focusBg(dp: Float, radiusDp: Float, rest: Int = Color.TRANSPARENT, active: Int = 0x38FF00D0) =
+    fun focusBg(dp: Float, radiusDp: Float, rest: Int = Color.TRANSPARENT, active: Int = 0x29FFC46B) =
         StateListDrawable().apply {
             addState(
                 intArrayOf(android.R.attr.state_focused),
-                pill(dp, 0x331B1630, radiusDp).apply { setStroke((2 * dp).toInt().coerceAtLeast(2), Accent.SIGNAL) }
+                pill(dp, 0x301B1C26, radiusDp).apply { setStroke((2 * dp).toInt().coerceAtLeast(2), Accent.BRAND_LIGHT) }
             )
             addState(intArrayOf(android.R.attr.state_activated), pill(dp, active, radiusDp))
             addState(intArrayOf(), pill(dp, rest, radiusDp))
@@ -325,9 +330,9 @@ class GlassDrawable(
         lens.lineTo(rect.right, rect.top); lens.lineTo(rect.left, rect.top); lens.close()
         lens.op(clip, Path.Op.INTERSECT)
         specular.shader = LinearGradient(0f, rect.top, 0f, lensBottom,
-            intArrayOf(Ui.alpha(Color.WHITE, 0.30f), Ui.alpha(Color.WHITE, 0.02f)), null, Shader.TileMode.CLAMP)
+            intArrayOf(Ui.alpha(Color.WHITE, 0.42f), Ui.alpha(Color.WHITE, 0.03f)), null, Shader.TileMode.CLAMP)
         rim.shader = LinearGradient(0f, rect.top, 0f, rect.bottom,
-            intArrayOf(Ui.alpha(Color.WHITE, 0.55f), Ui.alpha(Color.WHITE, 0.10f), Ui.alpha(Color.WHITE, 0.22f)),
+            intArrayOf(Ui.alpha(Color.WHITE, 0.66f), Ui.alpha(Color.WHITE, 0.12f), Ui.alpha(Color.WHITE, 0.26f)),
             floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
         accentRim.shader = LinearGradient(rect.left, rect.top, rect.right, rect.bottom,
             intArrayOf(Ui.mix(accent, Color.WHITE, 0.55f), accent, Ui.mix(accent, Accent.BRAND_LIGHT, 0.6f)), null, Shader.TileMode.CLAMP)
@@ -415,16 +420,16 @@ class GlassDrawable(
 /** GlassKit factories with the STREAMR defaults, so every screen uses the same material. */
 object GlassKit {
     /** Floating panel (rail, info card, guide): frosted, a little denser so text stays readable. */
-    fun panel(dp: Float, radiusDp: Float = 24f, density: Float = 0.10f) = GlassDrawable(dp, radiusDp,
+    fun panel(dp: Float, radiusDp: Float = 28f, density: Float = 0.10f) = GlassDrawable(dp, radiusDp,
         glassTint = Accent.SURFACE_HI, restAlpha = 0.62f + density, activeAlpha = 0.62f + density, focusAlpha = 0.62f + density, shine = false)
 
     /** Content card (channel tile, poster frame): clear glass that lifts and glows on focus. */
-    fun card(dp: Float, radiusDp: Float = 18f, tint: Int = Color.WHITE) = GlassDrawable(dp, radiusDp,
+    fun card(dp: Float, radiusDp: Float = 22f, tint: Int = Color.WHITE) = GlassDrawable(dp, radiusDp,
         glassTint = tint, restAlpha = 0.10f, activeAlpha = 0.16f, focusAlpha = 0.24f)
 
     /** Pill control: clear at rest, aurora-filled with a white rim on focus. */
     fun pill(dp: Float, radiusDp: Float = 100f, rest: Float = 0.08f) = GlassDrawable(dp, radiusDp,
-        restAlpha = rest, activeAlpha = 0.16f, focusAlpha = 0.20f, focusFill = Accent.aurora(), chamferDp = 8f)
+        restAlpha = rest, activeAlpha = 0.16f, focusAlpha = 0.20f, focusFill = Accent.aurora(), chamferDp = 0f)
 
     /** Primary action: bright frosted white that turns into the aurora on focus. */
     fun primary(dp: Float, radiusDp: Float = 100f) = GlassDrawable(dp, radiusDp,
@@ -684,36 +689,34 @@ class PulseDotDrawable(private val dp: Float, color: Int = Accent.LIVE_DOT, size
 }
 
 /**
- * Cyberpunk HUD panel for the player: a cut-corner ink glass slab with a thin cyan edge, an acid
- * signal stripe down the left side and tick marks on the top-right corner.
+ * Monolith smoked glass overlay panel for player telemetry and status readouts.
  */
-class HudPanelDrawable(private val dp: Float, private val cutDp: Float = 16f, private val fillAlpha: Float = 0.62f) : Drawable() {
+class HudPanelDrawable(private val dp: Float, private val cutDp: Float = 16f, private val fillAlpha: Float = 0.72f) : Drawable() {
     private val path = Path()
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Ui.alpha(Accent.BRAND_LIGHT, 0.45f) }
-    private val acid = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Accent.ACID }
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Ui.alpha(Accent.BRAND, 0.30f) }
+    private val accentBar = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Accent.LIVE }
     private var alphaMul = 255
 
     override fun onBoundsChange(b: Rect) {
-        val r = RectF(b); val c = minOf(cutDp * dp, r.height() * 0.3f)
+        val r = RectF(b)
+        val radius = minOf(cutDp * dp, r.height() * 0.45f)
         path.reset()
-        path.moveTo(r.left + c, r.top); path.lineTo(r.right, r.top); path.lineTo(r.right, r.bottom - c)
-        path.lineTo(r.right - c, r.bottom); path.lineTo(r.left, r.bottom); path.lineTo(r.left, r.top + c); path.close()
+        path.addRoundRect(r, radius, radius, Path.Direction.CW)
         fill.shader = LinearGradient(r.left, 0f, r.right, 0f,
-            intArrayOf(Ui.alpha(Accent.ABYSS, fillAlpha + 0.18f), Ui.alpha(Accent.ABYSS, fillAlpha), Ui.alpha(Accent.ABYSS, fillAlpha * 0.35f)),
-            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+            intArrayOf(Ui.alpha(Accent.SURFACE_HI, (fillAlpha + 0.16f).coerceAtMost(0.96f)), Ui.alpha(Accent.ABYSS, fillAlpha)),
+            floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
     }
 
     override fun draw(canvas: Canvas) {
         val b = bounds; if (b.isEmpty) return
         val m = alphaMul / 255f
         fill.alpha = alphaMul; canvas.drawPath(path, fill)
-        edge.strokeWidth = max(1f, dp); edge.alpha = (115 * m).toInt(); canvas.drawPath(path, edge)
-        val c = minOf(cutDp * dp, b.height() * 0.3f)
-        acid.alpha = alphaMul
-        canvas.drawRect(b.left.toFloat(), b.top + c + 6 * dp, b.left + 3 * dp, b.top + b.height() * 0.62f, acid)
-        // Corner ticks: three short marks on the top-right, like a sensor readout.
-        for (i in 0 until 3) canvas.drawRect(b.right - (10 + i * 7) * dp, b.top + 4 * dp, b.right - (6 + i * 7) * dp, b.top + 6 * dp, acid)
+        edge.strokeWidth = max(1f, dp); edge.alpha = (90 * m).toInt(); canvas.drawPath(path, edge)
+        accentBar.alpha = alphaMul
+        val barTop = b.top + b.height() * 0.24f
+        val barBot = b.top + b.height() * 0.76f
+        canvas.drawRoundRect(b.left + 4 * dp, barTop, b.left + 7 * dp, barBot, 1.5f * dp, 1.5f * dp, accentBar)
     }
 
     override fun setAlpha(alpha: Int) { alphaMul = alpha; invalidateSelf() }

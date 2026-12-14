@@ -1,0 +1,88 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <!-- Liquid Chrome obsidian Leanback banner card -->
+    <path android:pathData="M0,0 L320,0 L320,180 L0,180 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0" android:startY="0"
+                android:endX="320" android:endY="180"
+                android:startColor="#FF14141D"
+                android:centerColor="#FF0B0B10"
+                android:endColor="#FF050508" />
+        </aapt:attr>
+    </path>
+    <!-- Soft violet-amber top bloom -->
+    <path android:pathData="M0,0 L320,0 L320,90 L0,90 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="160" android:startY="0"
+                android:endX="160" android:endY="90"
+                android:startColor="#26B9A6FF"
+                android:endColor="#00000000" />
+        </aapt:attr>
+    </path>
+    <!-- Centered Liquid Chrome S cinema tile -->
+    <path
+        android:pathData="M134,36 L186,36 A18,18 0 0,1 204,54 L204,106 A18,18 0 0,1 186,124 L134,124 A18,18 0 0,1 116,106 L116,54 A18,18 0 0,1 134,36 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="160" android:startY="36"
+                android:endX="160" android:endY="124"
+                android:startColor="#FF262632"
+                android:centerColor="#FF15151C"
+                android:endColor="#FF09090D" />
+        </aapt:attr>
+    </path>
+    <path
+        android:pathData="M134,36 L186,36 A18,18 0 0,1 204,54 L204,106 A18,18 0 0,1 186,124 L134,124 A18,18 0 0,1 116,106 L116,54 A18,18 0 0,1 134,36 Z"
+        android:strokeWidth="1.6"
+        android:fillColor="#00000000">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="116" android:startY="36"
+                android:endX="204" android:endY="124"
+                android:startColor="#88B9A6FF"
+                android:centerColor="#44FFFFFF"
+                android:endColor="#88FFC46B" />
+        </aapt:attr>
+    </path>
+    <!-- Continuous chrome-to-amber S ribbon -->
+    <path
+        android:pathData="M178,64 C178,55 169,50 160,50 C148,50 139,56 139,65 C139,74 148,78 160,80 C172,82 181,87 181,96 C181,105 172,110 160,110 C148,110 139,105 139,96"
+        android:strokeWidth="10"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="139" android:startY="50"
+                android:endX="181" android:endY="110"
+                android:startColor="#FFFFFFFF"
+                android:centerColor="#FFDDE6F0"
+                android:endColor="#FFFFC46B" />
+        </aapt:attr>
+    </path>
+    <!-- Amber cinema sprocket dot -->
+    <path android:pathData="M178,60 A3.8,3.8 0 1,1 177.99,60 Z" android:fillColor="#FFFFC46B" />
+    <!-- Bottom chrome + amber accent hairline -->
+    <path android:pathData="M112,146 L208,146" android:strokeWidth="2.4" android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="112" android:startY="146"
+                android:endX="208" android:endY="146"
+                android:startColor="#00FFFFFF"
+                android:centerColor="#FFFFFFFF"
+                android:endColor="#FFFFC46B" />
+        </aapt:attr>
+    </path>
+</vector>

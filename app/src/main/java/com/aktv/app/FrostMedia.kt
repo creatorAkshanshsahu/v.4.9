@@ -20,8 +20,13 @@ internal object FrostMedia {
             setParameters(buildUponParameters().setMaxVideoSize(Int.MAX_VALUE, profile.height))
         }
 
-    fun buffers(profile: NativePlaybackPolicy.Profile): DefaultLoadControl = DefaultLoadControl.Builder()
-        .setBufferDurationsMs(profile.minBufferMs, profile.maxBufferMs, 1000, 2500)
+    fun buffers(profile: NativePlaybackPolicy.Profile, fastFirstFrame: Boolean = false): DefaultLoadControl = DefaultLoadControl.Builder()
+        .setBufferDurationsMs(
+            profile.minBufferMs,
+            profile.maxBufferMs,
+            if (fastFirstFrame) 500 else 1000,
+            if (fastFirstFrame) 1500 else 2500
+        )
         .setBackBuffer(10_000, false).setTargetBufferBytes(profile.bufferBytes)
         .setPrioritizeTimeOverSizeThresholds(true).build()
 

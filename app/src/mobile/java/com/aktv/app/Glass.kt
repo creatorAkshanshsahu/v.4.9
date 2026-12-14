@@ -16,12 +16,12 @@ import android.widget.FrameLayout
  * surfaces get a real background blur; below that the translucency alone carries the look.
  */
 internal object Glass {
-    const val BG0 = "#07090C"
-    const val BG1 = "#111922"
-    const val TEXT = "#F4F6F8"
-    const val SUB = "#909BA4"
-    const val ACCENT = "#B8E5FF"
-    const val VIOLET = "#7DB8D9"
+    const val BG0 = "#08080C"
+    const val BG1 = "#13131A"
+    const val TEXT = "#F6F8FA"
+    const val SUB = "#9AA3AE"
+    const val ACCENT = "#FFC46B"
+    const val VIOLET = "#B9A6FF"
 
     var density = 2f
 
@@ -33,34 +33,34 @@ internal object Glass {
     )
 
     /**
-     * A frosted card: a top-lit vertical gloss, hairline light edge, rounded corners. The gradient
-     * is the gloss — light falling off toward the bottom the way glass does.
+     * Monolith Spatial Glass card: dark smoked obsidian glass with a subtle chrome hairline border
+     * and generous rounded corners.
      */
-    fun card(radiusDp: Int = 18, fillAlpha: Int = 0x24): GradientDrawable =
+    fun card(radiusDp: Int = 20, fillAlpha: Int = 0x26): GradientDrawable =
         GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(
-            Color.argb((fillAlpha + 18).coerceAtMost(0xFF), 0xFF, 0xFF, 0xFF),
-            Color.argb(fillAlpha, 0xF2, 0xE8, 0xFF),
-            Color.argb((fillAlpha * 3 / 4).coerceAtLeast(0), 0xC9, 0xB8, 0xFF)
+            Color.argb((fillAlpha + 16).coerceAtMost(0xFF), 0x1E, 0x1F, 0x2B),
+            Color.argb(fillAlpha, 0x13, 0x14, 0x1C),
+            Color.argb((fillAlpha + 10).coerceAtMost(0xFF), 0x0B, 0x0C, 0x11)
         )).apply {
             shape = GradientDrawable.RECTANGLE
-            // Cyberpunk: tight, technical corners and a neon-cyan hairline instead of soft rounded glass.
-            cornerRadius = dp(minOf(radiusDp, 6)).toFloat()
-            setStroke(dp(1).coerceAtLeast(1), Color.argb(0x66, 0x00, 0xEC, 0xF7))
+            cornerRadius = dp(radiusDp).toFloat()
+            setStroke(dp(1).coerceAtLeast(1), Color.argb(0x38, 0xE7, 0xED, 0xF4))
         }
 
-    /** A filled accent pill in the STREAMR aurora (magenta -> violet -> cyan), for primary actions. */
+    /** Primary action pill: crisp specular white-to-amber liquid chrome fill. */
     fun accentPill(): GradientDrawable = GradientDrawable(
-        GradientDrawable.Orientation.LEFT_RIGHT, Accent.aurora()
+        GradientDrawable.Orientation.LEFT_RIGHT,
+        intArrayOf(0xFFF6F8FA.toInt(), 0xFFFFD48C.toInt())
     ).apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(4).toFloat()
-        setStroke(dp(1).coerceAtLeast(1), Accent.ACID)
+        cornerRadius = dp(100).toFloat()
+        setStroke(dp(1).coerceAtLeast(1), 0xFFFFFFFF.toInt())
     }
 
-    /** Bottom-up scrim so text sits readable over artwork. */
+    /** Bottom-up obsidian scrim so text sits readable over artwork. */
     fun scrim(): GradientDrawable = GradientDrawable(
         GradientDrawable.Orientation.TOP_BOTTOM,
-        intArrayOf(Color.TRANSPARENT, Color.argb(0xCC, 0x06, 0x04, 0x10))
+        intArrayOf(Color.TRANSPARENT, Color.argb(0xDE, 0x08, 0x08, 0x0C))
     )
 
     /**

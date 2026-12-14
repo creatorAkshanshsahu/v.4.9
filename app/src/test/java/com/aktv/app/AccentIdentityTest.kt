@@ -7,7 +7,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Luma TV Obsidian + Ice-Blue Frost Glass identity stays inside the cool ice-blue spectrum. */
+/** STREAMR Liquid Chrome: polished metal on obsidian, with amber and violet light. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class AccentIdentityTest {
@@ -17,56 +17,59 @@ class AccentIdentityTest {
     private fun saturation(color: Int): Float = hsl(color)[1]
     private fun lightness(color: Int): Float = hsl(color)[2]
 
-    private val arcStart = 180f
-    private val arcEnd = 235f
-
-    /** Cool ice-blue band: 180..235 degrees. */
-    private fun isBrandFamily(color: Int): Boolean {
+    /** Cool violet band the sampled channel tints fold onto: 252..298 degrees (1 degree of slack). */
+    private fun isTintFamily(color: Int): Boolean {
         val h = hue(color)
-        return h in arcStart..arcEnd
+        return h >= Accent.ARC_START - 1f && h <= Accent.ARC_START + Accent.ARC_SPAN + 1f
     }
 
-    @Test fun `the brand primary is ice-blue frost and the accent is soft sky mist`() {
-        assertTrue(isBrandFamily(Accent.BRAND))
-        assertTrue(isBrandFamily(Accent.BRAND_LIGHT))
-        assertTrue(isBrandFamily(Accent.BRAND_DEEP))
-        assertTrue(saturation(Accent.BRAND) > 0.5f)
-        assertTrue(saturation(Accent.BRAND_LIGHT) > 0.5f)
+    @Test fun `the brand primary is liquid chrome, not a saturated hue`() {
+        assertTrue("chrome must stay near-neutral", saturation(Accent.BRAND) * lightness(Accent.BRAND) < 0.35f)
+        assertTrue("chrome must stay bright", lightness(Accent.BRAND) > 0.85f)
+        assertEquals(0xFFFFFFFF.toInt(), Accent.BRAND_LIGHT)
+        assertTrue("steel edge must be darker than chrome", lightness(Accent.BRAND_DEEP) < lightness(Accent.BRAND))
     }
 
-    @Test fun `LIVE and SIGNAL use the ice-blue accent so badges pop on obsidian glass`() {
-        assertTrue(isBrandFamily(Accent.LIVE))
-        assertEquals(Accent.SIGNAL, Accent.LIVE)
+    @Test fun `LIVE wears the amber accent so it reads warm against cold chrome`() {
+        assertEquals(0xFFFFC46B.toInt(), Accent.LIVE)
+        assertEquals(Accent.GOLD, Accent.LIVE)
+        assertTrue(hue(Accent.LIVE) in 25f..45f)
     }
 
-    @Test fun `channel tints sampled from any hue stay in the ice-blue family`() {
+    @Test fun `the ground stays obsidian so chrome glass has something to reflect`() {
+        assertEquals(0xFF08080C.toInt(), Accent.ABYSS)
+        assertTrue(lightness(Accent.ABYSS) < 0.05f)
+        assertTrue(lightness(Accent.SURFACE) < lightness(Accent.SURFACE_HI))
+    }
+
+    @Test fun `channel tints sampled from any hue stay in the violet band`() {
         val samples = listOf(0xFFFF0000.toInt(), 0xFF00FF00.toInt(), 0xFF0000FF.toInt(),
             0xFF00FFFF.toInt(), 0xFFE7B969.toInt(), 0xFF8178F5.toInt())
         for (sample in samples) {
             val tint = Accent.normalize(sample)
             assertTrue("sample ${Integer.toHexString(sample)} produced ${Integer.toHexString(tint)}",
-                isBrandFamily(tint))
+                isTintFamily(tint))
         }
     }
 
-    @Test fun `the hue projection covers the whole wheel without leaving the ice-blue arc`() {
+    @Test fun `the hue projection covers the whole wheel without leaving the violet arc`() {
         for (degree in 0 until 360) {
             val projected = Accent.projectHue(degree.toFloat())
             assertTrue("hue $degree projected to $projected",
-                projected in Accent.ARC_START..(Accent.ARC_START + Accent.ARC_SPAN))
+                projected >= Accent.ARC_START - 0.01f && projected <= Accent.ARC_START + Accent.ARC_SPAN + 0.01f)
         }
     }
 
-    @Test fun `greyscale logos and missing logos fall back to the brand ice blue`() {
+    @Test fun `greyscale logos and missing logos fall back to the chrome brand`() {
         assertEquals(Accent.BRAND, Accent.normalize(null))
-        assertTrue(isBrandFamily(Accent.normalize(0xFF808080.toInt())))
+        assertEquals("a grey logo must not invent a hue", Accent.BRAND, Accent.normalize(0xFF808080.toInt()))
     }
 
-    @Test fun `nameless-channel tints are stable and inside the ice-blue band`() {
+    @Test fun `nameless-channel tints are stable and inside the violet band`() {
         val first = Accent.fromName("Sony YAY")
         assertEquals("the same name must always get the same tint", first, Accent.fromName("Sony YAY"))
         for (name in listOf("Sony YAY", "Star Sports", "Zee Cinema", "DD News", "MTV", "Cartoon Network")) {
-            assertTrue("$name tinted outside the ice-blue family", isBrandFamily(Accent.fromName(name)))
+            assertTrue("$name tinted outside the violet family", isTintFamily(Accent.fromName(name)))
         }
     }
 
@@ -76,10 +79,16 @@ class AccentIdentityTest {
         }
     }
 
-    @Test fun `the wordmark runs ice blue into white on obsidian abyss`() {
-        assertArrayEquals(intArrayOf(0xFFB8E5FF.toInt(), 0xFFFFFFFF.toInt()), Accent.WORDMARK_STOPS)
-        assertEquals(0xFFB8E5FF.toInt(), Accent.BRAND)
-        assertEquals(0xFFB8E5FF.toInt(), Accent.LIVE)
-        assertEquals(0xFF07090C.toInt(), Accent.ABYSS)
+    @Test fun `the aurora runs chrome through violet mist into amber`() {
+        val stops = Accent.aurora()
+        assertEquals(3, stops.size)
+        assertEquals(Accent.BRAND, stops[0])
+        assertEquals(Accent.VIOLET, stops[1])
+        assertEquals(Accent.GOLD, stops[2])
+    }
+
+    @Test fun `the wordmark runs white into liquid amber`() {
+        assertArrayEquals(intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFC46B.toInt()), Accent.WORDMARK_STOPS)
+        assertEquals(Accent.BRAND, Accent.SIGNAL)
     }
 }

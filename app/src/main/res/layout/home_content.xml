@@ -1,6 +1,6 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/home" android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="#FF05070B">
+    android:background="@color/abyss">
     <!-- AuroraView kept invisible on TV for pure obsidian cinema canvas and 60fps smoothness. -->
     <com.aktv.app.AuroraView android:id="@+id/aurora" android:layout_width="match_parent" android:layout_height="match_parent"
         android:alpha="0.0" android:visibility="gone" android:importantForAccessibility="no"/>
@@ -170,8 +170,9 @@
                         android:paddingStart="18dp" android:paddingEnd="18dp" android:paddingBottom="14dp">
                         <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
                             <TextView android:id="@+id/heroDot" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                                android:text="LIVE" android:textColor="@color/flix_caption" android:textSize="10sp"
-                                android:fontFamily="@font/sora_semibold" android:letterSpacing="0.28" android:visibility="gone"/>
+                                android:layout_marginEnd="8dp"
+                                android:text="LIVE" android:textColor="@color/live" android:textSize="10sp"
+                                android:fontFamily="@font/sora_bold" android:letterSpacing="0.22" android:visibility="gone"/>
                             <TextView android:id="@+id/heroBadge" android:layout_width="wrap_content" android:layout_height="wrap_content"
                                 android:textColor="@color/flix_caption" android:textSize="11sp" android:fontFamily="@font/manrope"/>
                         </LinearLayout>
@@ -191,13 +192,14 @@
                             android:layout_marginTop="6dp" android:maxLines="1" android:ellipsize="end" android:textColor="@color/flix_caption" android:textSize="10sp" android:visibility="gone"/>
                         <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
                             android:layout_marginTop="12dp" android:orientation="horizontal" android:gravity="center_vertical">
-                            <TextView android:id="@+id/heroPlayLabel" android:layout_width="wrap_content" android:layout_height="38dp"
-                                android:gravity="center" android:paddingStart="20dp" android:paddingEnd="20dp"
-                                android:background="@drawable/luma_play_pill" android:maxLines="1" android:text="▶   Play now" android:textColor="#0B1013"
+                            <TextView android:id="@+id/heroPlayLabel" android:layout_width="wrap_content" android:layout_height="40dp"
+                                android:gravity="center" android:paddingStart="22dp" android:paddingEnd="22dp"
+                                android:background="@drawable/monolith_hero_play" android:maxLines="1" android:text="▶   Play now" android:textColor="#08080C"
                                 android:textSize="13sp" android:fontFamily="@font/sora_bold" android:includeFontPadding="false"/>
-                            <TextView android:id="@+id/heroMyListBtn" android:layout_width="wrap_content" android:layout_height="38dp"
-                                android:layout_marginStart="10dp" android:gravity="center" android:paddingStart="18dp" android:paddingEnd="18dp"
-                                android:maxLines="1" android:text="+   My list" android:textColor="#FFFFFF"
+                            <TextView android:id="@+id/heroMyListBtn" android:layout_width="wrap_content" android:layout_height="40dp"
+                                android:layout_marginStart="10dp" android:gravity="center" android:paddingStart="20dp" android:paddingEnd="20dp"
+                                android:background="@drawable/monolith_glass_pill"
+                                android:maxLines="1" android:text="+   My list" android:textColor="#FFF6F8FA"
                                 android:textSize="13sp" android:fontFamily="@font/sora_semibold" android:includeFontPadding="false"
                                 android:focusable="true" android:clickable="true" android:visibility="gone"/>
                         </LinearLayout>
@@ -278,7 +280,7 @@
 
     <!-- Luma Cinematic Entrance Overlay (auto-fades after 1.7s or on tap/OK) -->
     <FrameLayout android:id="@+id/lumaIntroLayer" android:layout_width="match_parent" android:layout_height="match_parent"
-        android:background="#FF05080F" android:clickable="true" android:focusable="true" android:visibility="gone" android:elevation="24dp">
+        android:background="@color/night" android:clickable="true" android:focusable="true" android:visibility="gone" android:elevation="24dp">
         <View android:id="@+id/lumaIntroGlow" android:layout_width="340dp" android:layout_height="340dp"
             android:layout_gravity="center" android:background="@drawable/home_glow" android:alpha="0.55"/>
         <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"

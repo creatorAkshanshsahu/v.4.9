@@ -549,12 +549,10 @@ class MainActivity : AppCompatActivity() {
         layoutHero()
         segs.forEachIndexed { i, tv -> tv.background = segBgs[i] }
         heroOrb.background = orbBg
-        // CRT scanlines over the hero art, under its text.
-        findViewById<View>(R.id.heroTreatment)?.background = android.graphics.drawable.LayerDrawable(arrayOf(
-            getDrawable(R.drawable.flix_hero_scrim)!!, Cyber.scanlines(resources, 30)))
-        // Cyberpunk HUD: the channel block sits in a cut-corner ink slab with an acid signal stripe,
-        // and the scrim carries CRT scanlines.
-        infoCard.background = HudPanelDrawable(dp)
+        // Clean Liquid Chrome cinema scrim on hero art so posters stay razor-sharp without noisy scanline grid.
+        findViewById<View>(R.id.heroTreatment)?.background = getDrawable(R.drawable.luma_cinema_scrim)
+        // Monolith Spatial Glass panel for live info card.
+        infoCard.background = GlassKit.panel(dp, 22f, density = 0.28f)
         infoCard.elevation = 0f
         playerScrim.background = android.graphics.drawable.LayerDrawable(arrayOf(
             getDrawable(R.drawable.scrim_player)!!, Cyber.scanlines(resources, 38)))
@@ -1243,7 +1241,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.lumaHeroTopOverlay)?.visibility = View.GONE
         findViewById<View>(R.id.sectionHeader)?.visibility = View.GONE
         sideNav.visibility = View.VISIBLE
-        sideNav.background = GlassKit.panel(dp, 30f, density = 0.18f)
+        sideNav.background = GlassKit.panel(dp, 32f, density = 0.24f)
 
         // Full-bleed edge-to-edge hero on TV (fills top/sides seamlessly behind the floating left glass pill)
         findViewById<View>(R.id.heroArea)?.let { ha ->
@@ -1280,9 +1278,7 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<TextView>(R.id.heroMyListBtn)?.apply {
             visibility = View.VISIBLE
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = 20f * dp; setColor(0x24FFFFFF); setStroke((1f * dp).toInt().coerceAtLeast(1), 0x45FFFFFF)
-            }
+            setBackgroundResource(R.drawable.monolith_glass_pill)
             setOnClickListener {
                 heroTile?.let { t ->
                     when (t) {
@@ -1322,7 +1318,7 @@ class MainActivity : AppCompatActivity() {
         sideNav.addView(brandRow)
 
         fun setExpanded(expanded: Boolean) {
-            val targetW = ((if (expanded) 204f else 60f) * dp).toInt()
+            val targetW = ((if (expanded) 214f else 62f) * dp).toInt()
             val lp = sideNav.layoutParams as FrameLayout.LayoutParams
             if (lp.width != targetW) {
                 sideNav.layoutParams = lp.apply {
@@ -1330,7 +1326,7 @@ class MainActivity : AppCompatActivity() {
                     gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 }
             }
-            sideNav.background = GlassKit.panel(dp, if (expanded) 26f else 30f, density = 0.18f)
+            sideNav.background = GlassKit.panel(dp, if (expanded) 28f else 32f, density = 0.24f)
             brandRow.visibility = if (expanded) View.VISIBLE else View.GONE
             lumaSidebarEntries.forEach { it.label.visibility = if (expanded) View.VISIBLE else View.GONE }
         }
@@ -1423,12 +1419,12 @@ class MainActivity : AppCompatActivity() {
             text = "AS"; textSize = 11f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MainActivity, R.font.sora_bold)
             background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(0xFF1E293B.toInt())
-                setStroke((1f * dp).toInt().coerceAtLeast(1), 0x45FFFFFF)
+                shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(FlixColors.PILL_HI)
+                setStroke((1f * dp).toInt().coerceAtLeast(1), Ui.alpha(Accent.VIOLET, 0.55f))
             }
         }, LinearLayout.LayoutParams((32f * dp).toInt(), (32f * dp).toInt()))
         val avatarLabel = TextView(this).apply {
-            text = "Akshansh · v$appVersion"; textSize = 12f; setTextColor(0xFFE2E8F0.toInt())
+            text = "Akshansh · v$appVersion"; textSize = 12f; setTextColor(FlixColors.PAPER)
             typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MainActivity, R.font.sora_semibold)
             setPadding((10f * dp).toInt(), 0, 0, 0); visibility = View.GONE; maxLines = 1
         }
@@ -1466,16 +1462,16 @@ class MainActivity : AppCompatActivity() {
             entry.row.background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = 100f * dp
                 setColor(when {
-                    focused -> 0xFFFFFFFF.toInt()
-                    active -> if (anyFocused) 0x33FFFFFF else 0xEBFFFFFF.toInt()
+                    focused -> FlixColors.PAPER
+                    active -> if (anyFocused) 0x2EFFC46B else 0xF2F6F8FA.toInt()
                     else -> Color.TRANSPARENT
                 })
-                if (focused) setStroke((1.5f * dp).toInt().coerceAtLeast(1), 0xFFFFFFFF.toInt())
+                if (focused) setStroke((1.5f * dp).toInt().coerceAtLeast(1), Accent.LIVE)
             }
             val darkInk = focused || (active && !anyFocused)
-            entry.label.setTextColor(if (darkInk) 0xFF0F172A.toInt() else if (active) Color.WHITE else 0xFFE2E8F0.toInt())
+            entry.label.setTextColor(if (darkInk) FlixColors.INK else if (active) Accent.LIVE else FlixColors.PAPER)
             val iconView = (0 until entry.row.childCount).map { entry.row.getChildAt(it) }.filterIsInstance<ImageView>().firstOrNull()
-            iconView?.setColorFilter(if (darkInk) 0xFF0F172A.toInt() else Color.WHITE)
+            iconView?.setColorFilter(if (darkInk) FlixColors.INK else if (active) Accent.LIVE else FlixColors.PAPER)
         }
     }
 

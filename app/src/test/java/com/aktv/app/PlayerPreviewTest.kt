@@ -94,7 +94,7 @@ class PlayerPreviewTest {
             card.alpha = 1f
             // The cyberpunk HUD slab production installs behind the channel block.
             card.background = HudPanelDrawable(1f)
-            layer.findViewById<ImageView>(R.id.infoLogo).setImageResource(R.drawable.streamr_mark)
+            layer.findViewById<ImageView>(R.id.infoLogo).setImageResource(R.drawable.streamr_icon_fg_vector)
             layer.findViewById<TextView>(R.id.infoCat).text = "SPORTS  ·  LIVE   1 OF 18"
             layer.findViewById<TextView>(R.id.infoName).text = "AK Sport HD"
             layer.findViewById<TextView>(R.id.infoNow).apply {
