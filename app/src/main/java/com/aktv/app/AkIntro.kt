@@ -288,48 +288,114 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
         canvas.drawRect(0f, 0f, w, h, glowPaint)
 
         val short = h < 420 * dp
-        // Three sweeping spectral Netflix-style Crimson ribbons rising behind the crest
-        val beamIn = window(0.05f, 0.56f)
-        val spectralSpread = window(0.56f, 0.88f)
+        // Three unfolding Netflix-style 3D Crimson "S" ribbons sweeping in behind the STREAMR "S" crest
+        val beamIn = window(0.04f, 0.54f)
+        val spectralSpread = window(0.54f, 0.88f)
         if (beamIn > 0f) {
-            val halfW = (if (short) 44f else 56f) * dp * (1f + spectralSpread * 1.4f)
-            val topY = h * 0.16f
-            val botY = h * 0.62f
-            val pillarW = (14f * dp) * (1f - spectralSpread * 0.35f)
-            val leftX = cx - halfW
-            val rightX = cx + halfW
+            val sW = (if (short) 42f else 52f) * dp * (1f + spectralSpread * 0.85f)
+            val topY = h * 0.14f
+            val botY = h * 0.50f
+            val midTopY = (topY + botY) * 0.5f - (7f * dp)
+            val midBotY = (topY + botY) * 0.5f + (7f * dp)
+            val barH = 14f * dp
+            val leftX = cx - sW
+            val rightX = cx + sW
+            val ribbonAlpha = (alpha * minOf(1f, beamIn * 1.8f) * (1f - spectralSpread * 0.72f)).toInt().coerceIn(0, 255)
 
-            // Left deep burgundy pillar
+            // 1) Upper-left & Lower-right deep burgundy beveled legs (3D ribbon fold depth)
             flashPaint.shader = null
-            flashPaint.color = Color.argb((alpha * minOf(1f, beamIn * 1.8f) * (1f - spectralSpread * 0.7f)).toInt(), 158, 6, 16)
-            val riseLeft = botY - (botY - topY) * beamIn
-            canvas.drawRect(leftX, riseLeft, leftX + pillarW, botY, flashPaint)
+            flashPaint.color = Color.argb(ribbonAlpha, 148, 6, 15)
+            val leftLegT = window(0.08f, 0.44f)
+            if (leftLegT > 0f) {
+                val endLeftY = topY + (midTopY - topY) * leftLegT
+                val endRightY = (topY + barH) + (midBotY - (topY + barH)) * leftLegT
+                val pLeft = android.graphics.Path().apply {
+                    moveTo(leftX, topY)
+                    lineTo(leftX + barH, topY + barH)
+                    lineTo(leftX + barH, endRightY)
+                    lineTo(leftX, endLeftY)
+                    close()
+                }
+                canvas.drawPath(pLeft, flashPaint)
+            }
+            val rightLegT = window(0.14f, 0.50f)
+            if (rightLegT > 0f) {
+                val endTopY = midTopY + ((botY - barH) - midTopY) * rightLegT
+                val endBotY = midBotY + (botY - midBotY) * rightLegT
+                val pRight = android.graphics.Path().apply {
+                    moveTo(rightX - barH, midTopY)
+                    lineTo(rightX, midBotY)
+                    lineTo(rightX, endBotY)
+                    lineTo(rightX - barH, endTopY)
+                    close()
+                }
+                canvas.drawPath(pRight, flashPaint)
+            }
 
-            // Right pillar
-            val riseRight = topY + (botY - topY) * window(0.18f, 0.56f)
-            canvas.drawRect(rightX - pillarW, topY, rightX, riseRight, flashPaint)
-
-            // Central blazing diagonal crimson ribbon fold
-            val diag = window(0.10f, 0.52f)
-            if (diag > 0f) {
-                val p = android.graphics.Path().apply {
-                    moveTo(leftX, riseLeft)
-                    lineTo(leftX + pillarW, riseLeft)
-                    lineTo(leftX + pillarW + (rightX - leftX - pillarW) * diag, riseLeft + (botY - riseLeft) * diag)
-                    lineTo(leftX + (rightX - leftX - pillarW) * diag, riseLeft + (botY - riseLeft) * diag)
+            // 2) Top sweeping crimson bar (sweeps left <- right, cleanly mitered at leftX)
+            val topSweep = window(0.05f, 0.36f)
+            if (topSweep > 0f) {
+                val tTopLeft = rightX - (rightX - leftX) * topSweep
+                val tBotLeft = rightX - (rightX - (leftX + barH)) * topSweep
+                val pTop = android.graphics.Path().apply {
+                    moveTo(tTopLeft, topY)
+                    lineTo(rightX, topY)
+                    lineTo(rightX - barH * 0.4f, topY + barH)
+                    lineTo(tBotLeft, topY + barH)
                     close()
                 }
                 flashPaint.shader = android.graphics.LinearGradient(
-                    leftX, riseLeft, rightX, botY,
-                    Color.argb((alpha * (1f - spectralSpread * 0.65f)).toInt(), 255, 68, 78),
-                    Color.argb((alpha * (1f - spectralSpread * 0.65f)).toInt(), 229, 9, 20),
+                    tTopLeft, topY, rightX, topY + barH,
+                    Color.argb(ribbonAlpha, 255, 84, 95),
+                    Color.argb(ribbonAlpha, 229, 9, 20),
                     Shader.TileMode.CLAMP
                 )
-                canvas.drawPath(p, flashPaint)
+                canvas.drawPath(pTop, flashPaint)
+            }
+
+            // 3) Bottom sweeping crimson bar (sweeps left -> right, cleanly mitered at rightX)
+            val botSweep = window(0.16f, 0.48f)
+            if (botSweep > 0f) {
+                val bTopRight = leftX + ((rightX - barH) - leftX) * botSweep
+                val bBotRight = leftX + (rightX - leftX) * botSweep
+                val pBot = android.graphics.Path().apply {
+                    moveTo(leftX + barH * 0.4f, botY - barH)
+                    lineTo(bTopRight, botY - barH)
+                    lineTo(bBotRight, botY)
+                    lineTo(leftX, botY)
+                    close()
+                }
+                flashPaint.shader = android.graphics.LinearGradient(
+                    leftX, botY - barH, bBotRight, botY,
+                    Color.argb(ribbonAlpha, 196, 8, 18),
+                    Color.argb(ribbonAlpha, 255, 78, 88),
+                    Shader.TileMode.CLAMP
+                )
+                canvas.drawPath(pBot, flashPaint)
+            }
+
+            // 4) Central blazing diagonal crimson ribbon fold across the waist of the "S"
+            val diag = window(0.12f, 0.52f)
+            if (diag > 0f) {
+                val spanX = rightX - leftX
+                val pMid = android.graphics.Path().apply {
+                    moveTo(leftX, midTopY)
+                    lineTo(leftX + (spanX - barH) * diag, midTopY)
+                    lineTo(leftX + spanX * diag, midBotY)
+                    lineTo(leftX + barH * diag, midBotY)
+                    close()
+                }
+                flashPaint.shader = android.graphics.LinearGradient(
+                    leftX, midTopY, rightX, midBotY,
+                    Color.argb(ribbonAlpha, 255, 98, 108),
+                    Color.argb(ribbonAlpha, 229, 9, 20),
+                    Shader.TileMode.CLAMP
+                )
+                canvas.drawPath(pMid, flashPaint)
                 flashPaint.shader = null
             }
 
-            // Subtle spectral vertical flares spreading outward as the logo lands
+            // Subtle spectral vertical flares spreading outward as the S crest locks in
             if (spectralSpread > 0.02f) {
                 val rays = intArrayOf(0xFFE50914.toInt(), 0xFFFF3B4E.toInt(), 0xFFFFB84D.toInt(), 0xFF7B61FF.toInt())
                 for (rIdx in -5..5) {
@@ -345,8 +411,8 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
 
         // Centered brand squircle crest springs forward cleanly over the ribbons
         val markIn = window(0.24f, 0.56f)
-        val markSide = minOf(w, h) * (if (short) 0.28f else 0.30f) * (0.86f + 0.14f * markIn)
-        val markCy = h * (if (short) 0.36f else 0.38f)
+        val markSide = minOf(w, h) * (if (short) 0.27f else 0.29f) * (0.86f + 0.14f * markIn)
+        val markCy = h * (if (short) 0.32f else 0.33f)
         markRect.set(cx - markSide / 2, markCy - markSide / 2, cx + markSide / 2, markCy + markSide / 2)
         iconMark?.let {
             if (markIn > 0f) {
@@ -361,7 +427,7 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
         val wordIn = window(0.40f, 0.70f)
         if (wordIn > 0f) {
             val wordAlpha = (alpha * minOf(1f, wordIn * 1.6f)).toInt()
-            val wordTop = markRect.bottom + 14f * dp
+            val wordTop = maxOf(markRect.bottom, h * 0.50f) + 14f * dp
             labelPaint.apply {
                 typeface = soraBold ?: rajdhani ?: Typeface.DEFAULT_BOLD
                 textSize = (if (short) 28f else 38f) * dp

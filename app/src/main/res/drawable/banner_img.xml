@@ -57,51 +57,92 @@
         </aapt:attr>
     </path>
 
-    <!-- Folded Cinema Ribbon Crest Inside Squircle -->
+    <!-- Netflix-style 3D Folded Crimson Ribbon "S" Inside Banner Squircle -->
     <path
-        android:pathData="M140.5,37 L149,37 L170,86 L161.5,86 Z"
+        android:pathData="M147,36.5 L182,36.5 L182,46 L151,46 L151,56 L174.5,56 L184,65.5 L184,76.5 L175,85.5 L142,85.5 L142,76 L173,76 L173,65.5 L149.5,65.5 L140,56 L140,45.5 Z"
         android:fillColor="#44000000" />
+    <!-- Upper-left deep burgundy chamfer leg -->
     <path
-        android:pathData="M138.5,34.5 L147.5,34.5 L147.5,86.5 L138.5,86.5 Z">
+        android:pathData="M148,34.5 L139.5,43.5 L139.5,54.5 L149,64 L149,44 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
-                android:startX="138.5" android:startY="34.5"
-                android:endX="147.5" android:endY="86.5"
+                android:startX="139.5" android:startY="34.5"
+                android:endX="149" android:endY="64"
                 android:startColor="#FFA30712"
-                android:endColor="#FF6B030B" />
+                android:endColor="#FF5E0209" />
         </aapt:attr>
     </path>
+    <!-- Lower-right deep burgundy chamfer leg -->
     <path
-        android:pathData="M138.5,34.5 L147.5,34.5 L168.5,84.5 L159.5,84.5 Z">
+        android:pathData="M172.5,54.5 L182,64 L182,75 L173.5,84 L172.5,74.5 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
-                android:startX="138.5" android:startY="34.5"
-                android:endX="168.5" android:endY="84.5"
+                android:startX="172.5" android:startY="54.5"
+                android:endX="182" android:endY="84"
+                android:startColor="#FF9E0611"
+                android:endColor="#FF5E0209" />
+        </aapt:attr>
+    </path>
+    <!-- Top sweeping crimson horizontal ribbon -->
+    <path
+        android:pathData="M148,34.5 L180.5,34.5 L180.5,44 L149,44 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="148" android:startY="34.5"
+                android:endX="180.5" android:endY="44"
                 android:startColor="#FFFF545F"
                 android:centerColor="#FFE50914"
                 android:endColor="#FFB80711" />
         </aapt:attr>
     </path>
+    <!-- Bottom sweeping crimson horizontal ribbon -->
     <path
-        android:pathData="M153,39 C153,36.8 155.4,35.6 157.3,36.7 L182.5,51.2 C184.4,52.3 184.4,55.1 182.5,56.2 L162.8,67.5 C160.9,68.6 158.5,67.2 158.5,65.0 Z">
+        android:pathData="M141,74.5 L173.5,74.5 L173.5,84 L141,84 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
-                android:startX="153" android:startY="36"
-                android:endX="184" android:endY="68"
+                android:startX="141" android:startY="74.5"
+                android:endX="173.5" android:endY="84"
+                android:startColor="#FFC40812"
+                android:centerColor="#FFE50914"
+                android:endColor="#FFFF4D58" />
+        </aapt:attr>
+    </path>
+    <!-- Center front-folded vibrant crimson waist ribbon -->
+    <path
+        android:pathData="M139.5,54.5 L172.5,54.5 L182,64 L149,64 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="139.5" android:startY="54.5"
+                android:endX="182" android:endY="64"
+                android:startColor="#FFFF6670"
+                android:centerColor="#FFE50914"
+                android:endColor="#FFC40812" />
+        </aapt:attr>
+    </path>
+    <!-- Champagne-Gold Play Shard in center of S -->
+    <path
+        android:pathData="M155,52.8 C155,51.4 156.5,50.6 157.8,51.3 L168.4,57.4 C169.7,58.1 169.7,59.9 168.4,60.6 L157.8,66.7 C156.5,67.4 155,66.6 155,65.2 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="155" android:startY="51"
+                android:endX="169" android:endY="67"
                 android:startColor="#FFFFFFFF"
                 android:centerColor="#FFFFE6B8"
                 android:endColor="#FFFFB84D" />
         </aapt:attr>
     </path>
     <path
-        android:pathData="M155.5,40.2 L178.2,53.6 L160.6,53.6 Z"
-        android:fillColor="#2EFFFFFF" />
+        android:pathData="M156.5,53.2 L166.2,59.0 L156.5,59.0 Z"
+        android:fillColor="#36FFFFFF" />
     <path
-        android:pathData="M177,70.5 A4.5,4.5 0 1,1 177,79.5 A4.5,4.5 0 1,1 177,70.5 Z"
-        android:fillColor="#FFFF3B4E" />
+        android:pathData="M142.8,67.2 A2.8,2.8 0 1,1 142.8,72.8 A2.8,2.8 0 1,1 142.8,67.2 Z"
+        android:fillColor="#FFFFB84D" />
 
     <!-- Filled Bold Wordmark: STREAMR -->
     <path
