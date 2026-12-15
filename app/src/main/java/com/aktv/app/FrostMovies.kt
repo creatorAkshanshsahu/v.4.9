@@ -408,7 +408,17 @@ internal object FrostHttp {
 
     fun client(source: FrostSource, transport: OkHttpClient = base): OkHttpClient {
         val origin = source.credentialOrigin.toHttpUrl()
-        return transport.newBuilder().addNetworkInterceptor { chain ->
+        val isMovieBoxSource = VidLinkClient.isMovieBoxCdn(source.url)
+        val tuned = if (isMovieBoxSource) {
+            // bcdn6.hakunaymatata.com reads 9 MB moov atoms 3x faster over HTTP/1.1 than HTTP/2 and needs longer read headroom for 4K ranges.
+            transport.newBuilder()
+                .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(35, TimeUnit.SECONDS)
+        } else {
+            transport.newBuilder()
+        }
+        return tuned.addNetworkInterceptor { chain ->
             val request = chain.request()
             val sameOrigin = origin.scheme == request.url.scheme && origin.host == request.url.host && origin.port == request.url.port
             val movieBoxRedirect = !sameOrigin && VidLinkClient.isMovieBoxCdn(request.url.toString())

@@ -229,6 +229,7 @@ class MoviePlayerActivity : Activity() {
         desiredPlay = saved?.getBoolean("play", true) ?: true
         restoreProgress()
         saved?.getLong("position")?.let { lastPosition = it.coerceAtLeast(0) }
+        NativePlaybackPolicy.applyWindowHdrMode(this, NativePlaybackPolicy.isDolbyVisionEnabled(this))
         try {
             buildUi()
             initialized = true
@@ -857,7 +858,6 @@ class MoviePlayerActivity : Activity() {
         attemptAt = SystemClock.elapsedRealtime(); bufferingAt = 0
         try {
             val dvOn = NativePlaybackPolicy.isDolbyVisionEnabled(this)
-            NativePlaybackPolicy.applyWindowHdrMode(this, dvOn)
             // Enforce Dolby Atmos Spatial DSP default for every Movie & Series playback.
             if (!getSharedPreferences("aktv", MODE_PRIVATE).contains("spatial_atmos_enabled")) {
                 spatialAudio.enabled = true
@@ -1191,7 +1191,7 @@ class MoviePlayerActivity : Activity() {
     }
 
     private fun retrySoftware(source: FrostSource): Boolean {
-        if (!television || compatible || !softwareRetried.add(source.provider)) return false
+        if (compatible || !softwareRetried.add(source.provider)) return false
         startSource(source, true)
         return true
     }
@@ -1240,7 +1240,8 @@ class MoviePlayerActivity : Activity() {
                         lastFailure = if (isUhd) "4K decoder did not render in ${firstFrameBudgetMs / 1000}s · switching to next available quality."
                             else "No picture from this movie source within ${firstFrameBudgetMs / 1000} seconds."
                         val source = currentSource
-                        if (source == null || (!retryWithoutSubtitles(source) && (trace?.canRetryDecoder() != true || !retrySoftware(source)))) {
+                        val allowSoftFallback = source != null && (trace?.canRetryDecoder() == true || (isUhd && trace?.lastLoadStageName() == null))
+                        if (source == null || (!retryWithoutSubtitles(source) && (!allowSoftFallback || !retrySoftware(source)))) {
                             nextSource()
                         }
                     }
@@ -1703,6 +1704,8 @@ class MoviePlayerActivity : Activity() {
                 setOnClickListener {
                     dialog?.dismiss()
                     if (isSwitchTo2160 && uhdStreamCandidate != null) {
+                        downSourceIdentities.remove(uhdStreamCandidate.identity)
+                        softwareRetried.remove(uhdStreamCandidate.provider)
                         desiredPlay = true
                         pinnedOg = uhdStreamCandidate.provider == FrostProvider.OG
                         startupAt = SystemClock.elapsedRealtime()

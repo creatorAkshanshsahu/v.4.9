@@ -53,7 +53,7 @@ internal object AutoEmbedClient {
 
     val DEFAULT_NXSHA_SERVERS = listOf(
         AutoServerEntry("nx_mahalala", "Mahalala - [Multi-Lang]", "mahalala", "Multi-Lang", "Auto"),
-        AutoServerEntry("nx_vidhindi", "VidHindi", "em-8", "Hindi", "4K"),
+        AutoServerEntry("nx_vidhindi", "VidHindi", "em-8", "Hindi", "4K", "offline"),
         AutoServerEntry("nx_castvid", "CastVid", "castle", "Hindi / IN", "HD/SD/FHD"),
         AutoServerEntry("nx_nitro", "Nitro - [Multi-Lang]", "nitro", "Multi-Lang", "HD/SD/FHD"),
         AutoServerEntry("nx_awsply", "AwsPly-[Multi-Lang]", "awsind", "Multi-Lang", "HD/SD/FHD"),
@@ -65,6 +65,9 @@ internal object AutoEmbedClient {
         AutoServerEntry("nx_multiblue", "Multi-blue-[Multi-Lang]", "bdxs", "Multi-Lang", "HD/SD/FHD"),
         AutoServerEntry("nx_stvvid", "Stvvid", "stvv", "Original", "HD/SD/FHD"),
         AutoServerEntry("nx_ophm", "Ophm", "ophim", "Original", "HD/SD/FHD"),
+        AutoServerEntry("nx_k4khub", "4k-Hub", "k4khdhub", "Hindi / Multi", "4K/FHD"),
+        AutoServerEntry("nx_k4khub_link", "4k-Hublink", "k4khdhub-direct", "Hindi / Multi", "4K/FHD"),
+        AutoServerEntry("nx_md4k", "MD-4K", "moviesdrive", "Hindi / 4K", "4K/FHD", "offline"),
         AutoServerEntry("nx_xuhd", "Xuhd-[Multi-Lang]", "showbox-online", "Multi-Lang", "HD/SD/FHD"),
         AutoServerEntry("nx_zoko", "ZokoAnime", "zoko", "Anime", "Auto")
     )
@@ -185,7 +188,13 @@ internal object AutoEmbedClient {
                     }
                     out += FrostSubtitle(uri, label, lang, mime, lang.equals("en", true) && out.none { it.default })
                 }
-                out.distinctBy { it.url }
+                // Keep top English & Hindi subtitles (never attach 25 OpenSubtitles downloads inside MergingMediaSource at 4K startup).
+                val unique = out.distinctBy { it.url }
+                val priority = unique.filter {
+                    val l = (it.language ?: it.label).lowercase()
+                    l.startsWith("en") || l.startsWith("hi")
+                }
+                (priority + unique.filterNot { it in priority }).take(4)
             }
         }.getOrDefault(emptyList())
     }
@@ -282,7 +291,7 @@ internal object AutoEmbedClient {
             }
             if (!seenUrls.add(url)) continue
             val (parsedLang, baseQual) = parseNxshaQualityLabel(rawQual, entry.language)
-            val parsedQual = if ((rawType == "mkv" || url.substringBefore('?').endsWith(".mkv", true)) && !baseQual.contains("MKV", true)) {
+            val parsedQual = if ((rawType == "mkv" || url.substringBefore('?').endsWith(".mkv", true) || url.contains(".mkv", true)) && !baseQual.contains("MKV", true)) {
                 "$baseQual · MKV"
             } else baseQual
             val isHlsUrl = url.contains(".m3u8", true) || url.contains("getm3u8", true) || url.contains("playlist", true)
@@ -350,31 +359,57 @@ internal object AutoEmbedClient {
     private fun isHtmlLandingUrl(url: String, label: String): Boolean {
         val u = url.lowercase()
         val l = label.lowercase()
-        if (u.contains(".mp4") || u.contains(".mkv") || u.contains(".m3u8") || u.contains("pixeldrain.dev/api/file")) return false
+        if (u.contains("r2.cloudflarestorage.com") || u.contains("pixeldrain.dev/api/file")) return false
+        if (u.contains(".mp4") || u.contains(".mkv") || u.contains(".m3u8")) {
+            if (!u.contains("hubcloud.") && !u.contains("hubdrive.") && !u.contains("gamerxyt.")) return false
+        }
         return u.contains("hubcloud.") || u.contains("hubdrive.") || u.contains("vcloud.") ||
             u.contains("gamerxyt.") || u.contains("gdflix.") || u.contains("filepress.") ||
             ((l.startsWith("hubcloud") || l.startsWith("hubdrive")) && !u.contains("workers.dev") && !u.contains("fsl"))
     }
 
-    private fun resolveLandingMediaUrl(landingUrl: String, referer: String): String? = runCatching {
-        val html = http.newCall(
-            Request.Builder()
-                .url(landingUrl)
-                .header("User-Agent", UA)
-                .header("Referer", referer)
-                .build()
-        ).execute().use { resp ->
-            val ct = resp.header("Content-Type").orEmpty().lowercase()
-            if (ct.contains("video/") || ct.contains("octet-stream") || ct.contains("mpegurl")) {
-                return@use resp.request.url.toString()
-            }
-            if (!resp.isSuccessful) return@use null
-            resp.body?.string().orEmpty()
-        } ?: return@runCatching null
-        if (html.startsWith("http") && !html.contains("<html", true)) return@runCatching html
-        val rx = Regex("""https?://[^\s"'<>\\]+?\.(?:mp4|mkv|m3u8)(?:\?[^\s"'<>\\]*)?|https?://[^\s"'<>\\]*(?:fsl|pixeldrain\.dev/api/file|r2\.dev|pub-[a-z0-9]+|workers\.dev)[^\s"'<>\\]*""", RegexOption.IGNORE_CASE)
-        rx.findAll(html).map { it.value.replace("\\/", "/") }
+    internal fun extractMediaFromLandingHtml(html: String): String? {
+        if (html.isBlank()) return null
+        if (html.startsWith("http") && !html.contains("<html", true)) return html.trim()
+        val directRx = Regex(
+            """https?://[^\s"'<>\\]*r2\.cloudflarestorage\.com/[^\s"'<>\\]+|https?://[^\s"'<>\\]+?\.(?:mp4|mkv|m3u8)(?:\?[^\s"'<>\\]*)?|https?://[^\s"'<>\\]*(?:fsl|pixeldrain\.dev/api/file|pub-[a-z0-9]+|workers\.dev)[^\s"'<>\\]*""",
+            RegexOption.IGNORE_CASE
+        )
+        directRx.findAll(html).map { it.value.replace("\\/", "/") }
             .firstOrNull { cand -> !isHtmlLandingUrl(cand, "") && !cand.endsWith(".js", true) && !cand.endsWith(".css", true) }
+            ?.let { return it }
+        // Next hop (e.g. hubdrive -> hubcloud.mov -> gamerxyt.com/hubcloud.php).
+        val hopRx = Regex(
+            """https?://[^\s"'<>\\]*(?:gamerxyt\.com/hubcloud\.php|hubcloud\.[a-z]+/drive/|hubdrive\.[a-z]+/file/)[^\s"'<>\\]*""",
+            RegexOption.IGNORE_CASE
+        )
+        return hopRx.find(html)?.value?.replace("\\/", "/")
+    }
+
+    private fun resolveLandingMediaUrl(landingUrl: String, referer: String): String? = runCatching {
+        var current = landingUrl
+        var curRef = referer
+        for (hop in 0 until 3) {
+            val html = http.newCall(
+                Request.Builder()
+                    .url(current)
+                    .header("User-Agent", UA)
+                    .header("Referer", curRef)
+                    .build()
+            ).execute().use { resp ->
+                val ct = resp.header("Content-Type").orEmpty().lowercase()
+                if (ct.contains("video/") || ct.contains("octet-stream") || ct.contains("mpegurl")) {
+                    return@runCatching resp.request.url.toString()
+                }
+                if (!resp.isSuccessful) return@use null
+                resp.body?.string().orEmpty()
+            } ?: return@runCatching null
+            val candidate = extractMediaFromLandingHtml(html) ?: return@runCatching null
+            if (!isHtmlLandingUrl(candidate, "")) return@runCatching candidate
+            curRef = current
+            current = candidate
+        }
+        null
     }.getOrNull()
 
     private fun parseNxshaQualityLabel(raw: String, defaultLang: String): Pair<String, String> {
@@ -550,7 +585,8 @@ internal object AutoEmbedClient {
             DEFAULT_NXSHA_SERVERS[0], // Mahalala - [Multi-Lang] (2160p 4K + Hindi MP4)
             DEFAULT_NXSHA_SERVERS[2], // CastVid
             DEFAULT_NXSHA_SERVERS[7], // StremFx (StreamFlix MKV/MP4)
-            DEFAULT_NXSHA_SERVERS[4]  // AwsPly-[Multi-Lang]
+            DEFAULT_NXSHA_SERVERS[4], // AwsPly-[Multi-Lang]
+            DEFAULT_NXSHA_SERVERS.first { it.scraper == "k4khdhub" } // 4k-Hub (4K R2 MKV/BluRay)
         )
         var resolvedSubs: List<FrostSubtitle> = emptyList()
         try {

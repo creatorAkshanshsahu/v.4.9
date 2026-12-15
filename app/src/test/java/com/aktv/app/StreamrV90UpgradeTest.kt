@@ -131,6 +131,41 @@ class StreamrV90UpgradeTest {
         assertTrue(tvProfile.synchronous)
         val buffers = FrostMedia.ultraHdBuffers(tvProfile)
         assertNotNull(buffers)
+
+        // MovieBox CDN client enforces HTTP/1.1 (avoids 3x slower HTTP/2 moov fetch on bcdn6.hakunaymatata.com).
+        val mbSource = FrostSource(
+            provider = FrostProvider.OG,
+            identity = "mahalala_2160",
+            url = "https://bcdn6.hakunaymatata.com/resource/e178250bb90974d66f63beff088795d7.mp4?sign=test",
+            format = VodFormat.MP4,
+            quality = "2160p - [NX]",
+            language = "Hindi",
+            hevc = true,
+            headers = mapOf("User-Agent" to "okhttp/4.12.0"),
+            subtitles = emptyList(),
+            credentialOrigin = AutoEmbedClient.PLAYER_SITE
+        )
+        assertEquals(listOf(okhttp3.Protocol.HTTP_1_1), FrostHttp.client(mbSource).protocols)
+
+        // 4k-Hub R2 MKV links put `.mkv` inside query parameters: FrostMedia must label them VIDEO_MATROSKA.
+        val r2Mkv = FrostSource(
+            provider = FrostProvider.OG,
+            identity = "k4khdhub_r2",
+            url = "https://627377ac.r2.cloudflarestorage.com/hub/abc?response-content-disposition=attachment%3Bfilename%3DDeadpool.2160p.mkv",
+            format = VodFormat.MP4,
+            quality = "FSL | 4K | BluRay | HEVC",
+            language = "Hindi",
+            hevc = true,
+            headers = emptyMap(),
+            subtitles = emptyList()
+        )
+        assertEquals(androidx.media3.common.MimeTypes.VIDEO_MATROSKA, FrostMedia.item(r2Mkv).localConfiguration?.mimeType)
+
+        // Multi-hop 4k-Hublink / HubCloud -> gamerxyt -> Cloudflare R2 extraction.
+        val hop1Html = """<a id="download" href="https://gamerxyt.com/hubcloud.php?host=hubcloud&id=abc&token=xyz">Gen</a>"""
+        assertEquals("https://gamerxyt.com/hubcloud.php?host=hubcloud&id=abc&token=xyz", AutoEmbedClient.extractMediaFromLandingHtml(hop1Html))
+        val hop2Html = """<a href="https://627377ac.r2.cloudflarestorage.com/hub/abc?filename=movie.mkv">FSL</a>"""
+        assertEquals("https://627377ac.r2.cloudflarestorage.com/hub/abc?filename=movie.mkv", AutoEmbedClient.extractMediaFromLandingHtml(hop2Html))
     }
 
     @Test fun `ChannelBranding strips bogus 4K labels preserves real 4K UHD and replaces 4k placeholder logos`() {

@@ -53,7 +53,10 @@ internal object FrostMedia {
     fun item(source: FrostSource): MediaItem = MediaItem.Builder().setMediaId(source.identity)
         .setUri(source.url)
         .setMimeType(
-            if (source.url.substringBefore('?').endsWith(".mkv", true) || source.quality.contains("MKV", true)) {
+            if (source.url.substringBefore('?').endsWith(".mkv", true) ||
+                source.url.contains(".mkv", true) ||
+                source.quality.contains("MKV", true)
+            ) {
                 androidx.media3.common.MimeTypes.VIDEO_MATROSKA
             } else {
                 source.format.mime
