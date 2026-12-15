@@ -5056,9 +5056,23 @@ class MainActivity : AppCompatActivity() {
             )
         } else baseProfile
         val stable = stablePicture(channel)
+        if (!prefs.contains("spatial_atmos_enabled")) {
+            spatialAudio.enabled = true
+        }
+        if (::infoAtmosAction.isInitialized) {
+            infoAtmosAction.text = if (spatialAudio.enabled) "ATMOS: ON" else "ATMOS: OFF"
+        }
         val prefLang = prefs.getString("preferred_audio_lang", "hi").orEmpty().ifBlank { "hi" }
         val preferHindi = prefLang.startsWith("hi", true) || channel?.name?.contains("Hindi", true) == true
-        val ts = NativePlaybackPolicy.tracks(this, profile, preferHindi)
+        val dvEnabled = NativePlaybackPolicy.isDolbyVisionEnabled(this)
+        val dvSupported = NativePlaybackPolicy.supportsDolbyVision()
+        val ts = NativePlaybackPolicy.tracks(
+            this,
+            profile,
+            preferHindi,
+            preferDolbyVision = dvEnabled && dvSupported,
+            preferAtmosAudio = true
+        )
         if (singleRenditionLive) {
             ts.setParameters(
                 ts.buildUponParameters()
@@ -5067,6 +5081,11 @@ class MainActivity : AppCompatActivity() {
                     .setMaxVideoFrameRate(Int.MAX_VALUE)
                     .setExceedVideoConstraintsIfNecessary(true)
                     .setExceedRendererCapabilitiesIfNecessary(true)
+                    .also { b ->
+                        if (dvEnabled && dvSupported) {
+                            b.setPreferredVideoMimeTypes(MimeTypes.VIDEO_DOLBY_VISION, MimeTypes.VIDEO_H265, MimeTypes.VIDEO_H264)
+                        }
+                    }
             )
         }
         if (preferHindi) {
@@ -5332,8 +5351,10 @@ class MainActivity : AppCompatActivity() {
         if (f != null && f.frameRate > 0f) parts += "${kotlin.math.round(f.frameRate).toInt()} FPS"
         NativePlaybackPolicy.videoCodecLabel(f)?.let { parts += it }
         parts += "SRV ${serverIdx + 1}"
-        if (NativePlaybackPolicy.isDolbyVisionEnabled(this) && f?.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) parts += "DOLBY VISION"
-        if (spatialAudio.enabled) parts += "ATMOS ON"
+        if (NativePlaybackPolicy.isDolbyVisionEnabled(this)) {
+            parts += if (f?.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) "DOLBY VISION" else "VISION HDR"
+        }
+        if (spatialAudio.enabled) parts += "ATMOS"
         val dropped = p.videoDecoderCounters?.droppedBufferCount ?: 0
         if (dropped > 0) parts += "DROP $dropped"
         return parts.joinToString("  ·  ")

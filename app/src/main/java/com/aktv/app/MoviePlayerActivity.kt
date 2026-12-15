@@ -146,7 +146,10 @@ class MoviePlayerActivity : Activity() {
     /** One probe per provider per playback session; retries reuse the order it produced. */
     private val probed = HashSet<FrostProvider>()
     private val softwareRetried = HashSet<FrostProvider>()
+    private val asyncCodecRetried = HashSet<String>()
     private var compatible = false
+    private var forceAsyncCodec = false
+    private var triedExtraFourKHub = false
     private var diagnostics = PlaybackDiagnostics()
     private var trace: PlaybackDiagnostics.Attempt? = null
     private var player: ExoPlayer? = null
@@ -729,8 +732,8 @@ class MoviePlayerActivity : Activity() {
         overrideSources: List<FrostSource>? = null
     ) {
         captureProgress()
-        recovery.reset(); sourceRecovery.reset(); softwareRetried.clear(); probed.clear(); diagnostics = PlaybackDiagnostics()
-        failed = false; lastFailure = ""; compatible = false; startupAt = SystemClock.elapsedRealtime()
+        recovery.reset(); sourceRecovery.reset(); softwareRetried.clear(); asyncCodecRetried.clear(); probed.clear(); diagnostics = PlaybackDiagnostics()
+        failed = false; lastFailure = ""; compatible = false; forceAsyncCodec = false; triedExtraFourKHub = false; startupAt = SystemClock.elapsedRealtime()
         containerRetried.clear(); subtitleRetried.clear(); bogusClipSkipped.clear(); confirmedShortClips.clear()
         shortClipConfirmation.disarm(); startedIdentities.clear()
         if (directSources.isNotEmpty()) {
@@ -769,10 +772,20 @@ class MoviePlayerActivity : Activity() {
             ui.post {
                 if (!foreground || token != generation || request != title) return@post
                 result.fold(onSuccess = { list ->
-                    if (nextProvider == FrostProvider.OG && list.isNotEmpty()) ogCache = list
+                    val preferHi = prefs.getString("preferred_audio_lang", "hi").orEmpty().let { it.isBlank() || it.equals("hi", true) || it.equals("hin", true) }
+                    val mergedList = if (nextProvider == FrostProvider.OG) {
+                        val warmed = AutoEmbedClient.cachedNxshaSources(request, preferHi)
+                        (list + warmed).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
+                    } else list
+                    if (nextProvider == FrostProvider.OG) {
+                        if (mergedList.isNotEmpty()) ogCache = mergedList
+                        if (mergedList.none { it.scraperName.contains("Mahalala", true) }) {
+                            AutoEmbedClient.warmMahalalaInBackground(request, preferHi)
+                        }
+                    }
                     val remembered = prefs.getString("vod_source_${request.progressKey}", null)
                     val favored = preferred ?: remembered?.takeUnless { it == avoidIdentity }
-                    val ordered = VodSourceOrder.prioritize(list, favored, avoidIdentity)
+                    val ordered = VodSourceOrder.prioritize(mergedList, favored, avoidIdentity)
                     val first = ordered.firstOrNull()
                     val rememberedFirst = preferred == null && first != null && first.identity == favored
                     val isDirectOg = first != null && nextProvider == FrostProvider.OG && (
@@ -824,30 +837,68 @@ class MoviePlayerActivity : Activity() {
         }
     }
 
+    private fun isTrue4kSource(source: FrostSource?): Boolean {
+        val q = source?.quality ?: return false
+        return q.contains("2160") || Regex("""\b4k\b|\buhd\b""", RegexOption.IGNORE_CASE).containsMatchIn(q)
+    }
+
     private fun isUltraHdSource(source: FrostSource?): Boolean {
         val q = source?.quality ?: return false
-        return q.contains("2160") || q.contains("4k", true) ||
-            q.contains("2024", true) || q.contains("vision", true) ||
+        return isTrue4kSource(source) ||
+            q.contains("vision", true) ||
             q.contains("hdr", true) || Regex("""\bDV\b""").containsMatchIn(q)
     }
 
     private fun nextSource() {
         if (!foreground || failed) return
+        val prevSource = currentSource
         currentSource?.let(::forgetFailedSource)
         captureProgress(); releasePlayer(); dialog?.dismiss()
         if (startupAt == 0L) startupAt = SystemClock.elapsedRealtime()
-        val budgetMs = if (pinnedOg) 90_000L else 60_000L
+        val budgetMs = if (pinnedOg || isTrue4kSource(prevSource)) 120_000L else 60_000L
         if (SystemClock.elapsedRealtime() - startupAt > budgetMs) { fail("No picture within ${budgetMs / 1000} seconds. Try another source or retry."); return }
         val next = sources.firstOrNull { recovery.take(it) }
-        if (next != null) startSource(next, softwareRetried.contains(next.provider))
+        val stayingIn4kHub = prevSource?.scraperName?.contains("4k-Hub", true) == true
+        if (stayingIn4kHub && (next == null || !next.scraperName.contains("4k-Hub", true)) && !triedExtraFourKHub) {
+            val catalog = FourKHubClient.cachedCatalog(title)
+            val remaining = catalog.filter { item ->
+                startedIdentities.none { it.startsWith("${item.id}_") } &&
+                    downSourceIdentities.none { it.startsWith("${item.id}_") }
+            }
+            if (remaining.isNotEmpty()) {
+                triedExtraFourKHub = true
+                val reqTitle = title
+                message("4k-Hub · Trying next 4k-Hub stream (${remaining.first().sizeLabel.ifBlank { remaining.first().qualityLabel }})…", true)
+                io.submit {
+                    val fetched = remaining.take(2).flatMap { runCatching { FourKHubClient.resolveItem(it) }.getOrDefault(emptyList()) }
+                    ui.post {
+                        if (!foreground || isDestroyed || title != reqTitle) return@post
+                        if (fetched.isNotEmpty()) {
+                            ogCache = (fetched + ogCache).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
+                            sources = fetched + sources.filter { s -> fetched.none { it.identity == s.identity } }
+                            val pick = sources.firstOrNull { recovery.take(it) }
+                            if (pick != null) {
+                                startSource(pick, softwareRetried.contains(pick.provider), forceAsync = asyncCodecRetried.contains(pick.identity))
+                                return@post
+                            }
+                        }
+                        val fallback = sources.firstOrNull { recovery.take(it) }
+                        if (fallback != null) startSource(fallback, softwareRetried.contains(fallback.provider), forceAsync = asyncCodecRetried.contains(fallback.identity))
+                        else nextAlternativeProvider()?.let { resolve(it) } ?: fail(lastFailure.ifBlank { "No playable 4k-Hub stream available." })
+                    }
+                }
+                return
+            }
+        }
+        if (next != null) startSource(next, softwareRetried.contains(next.provider), forceAsync = asyncCodecRetried.contains(next.identity))
         else nextAlternativeProvider()?.let { resolve(it) } ?: fail(lastFailure.ifBlank { "No playable native movie source. Try again later or select another provider." })
     }
 
-    private fun startSource(source: FrostSource, software: Boolean) {
+    private fun startSource(source: FrostSource, software: Boolean, forceAsync: Boolean = false) {
         if (!foreground) return
         captureProgress(); releasePlayer(); dialog?.dismiss()
         startedIdentities.add(source.identity)
-        currentSource = source; compatible = software; frame = false; frameAt = 0L; framePosition = 0L; sourceConfirmed = false; failed = false
+        currentSource = source; compatible = software; forceAsyncCodec = forceAsync; frame = false; frameAt = 0L; framePosition = 0L; sourceConfirmed = false; failed = false
         shortClipConfirmation.disarm()
         val attempt = diagnostics.begin(if (source.provider == FrostProvider.FROST) PlaybackDiagnostics.Provider.FROST else PlaybackDiagnostics.Provider.OUT,
             when (source.format) { VodFormat.DASH -> PlaybackDiagnostics.Media.DASH; VodFormat.HLS -> PlaybackDiagnostics.Media.HLS; VodFormat.MP4 -> PlaybackDiagnostics.Media.FILE },
@@ -864,17 +915,23 @@ class MoviePlayerActivity : Activity() {
             }
             val capH = if (isUltraHd) 2160 else if (television) 720 else 1080
             val baseProfile = NativePlaybackPolicy.profile(television, lowMemory, software, capH)
-            val profile = if (isUltraHd) {
-                baseProfile.copy(
-                    // Keep TV MediaCodec synchronous queueing (v5.4.82 fix): async queueing stalls 4K TV decoders.
-                    synchronous = baseProfile.synchronous,
+            val profile = when {
+                isUltraHd -> baseProfile.copy(
+                    // Try sync MediaCodec first on TV (v5.4.82 fix); switch to async MediaCodec on retry if HEVC 4K stalls.
+                    synchronous = if (forceAsync) false else baseProfile.synchronous,
                     softwareFirst = software,
                     preferAvc = false,
                     maxBitrate = Int.MAX_VALUE,
                     maxFrameRate = Int.MAX_VALUE,
                     bufferBytes = if (television) 32 * 1024 * 1024 else maxOf(baseProfile.bufferBytes, 64 * 1024 * 1024)
                 )
-            } else baseProfile
+                source.hevc == true || forceAsync -> baseProfile.copy(
+                    synchronous = if (forceAsync) false else baseProfile.synchronous,
+                    preferAvc = false,
+                    maxBitrate = maxOf(baseProfile.maxBitrate, 12_000_000)
+                )
+                else -> baseProfile
+            }
             val preferHindi = getSharedPreferences("aktv", MODE_PRIVATE).getString("preferred_audio_lang", "hi") != "en" ||
                 source.language.contains("Hindi", true)
             val selector = FrostMedia.tracks(this, profile, preferHindi).apply {
@@ -1133,6 +1190,7 @@ class MoviePlayerActivity : Activity() {
                 // address as the other container before spending the viewer's next provider on it.
                 if (problem.http == null && retryOtherContainer(source, problem)) return@post
                 when {
+                    problem.family == PlaybackDiagnostics.Family.DECODER && retryHardwareAsync(source) -> Unit
                     problem.family == PlaybackDiagnostics.Family.DECODER && retrySoftware(source) -> Unit
                     sourceRecovery.refreshNotFound(source.provider, problem.http) ->
                         resolve(source.provider, avoidIdentity = source.identity, fresh = true)
@@ -1190,9 +1248,18 @@ class MoviePlayerActivity : Activity() {
         return true
     }
 
+    private fun retryHardwareAsync(source: FrostSource): Boolean {
+        if (forceAsyncCodec || compatible) return false
+        if (!(television && (isUltraHdSource(source) || source.hevc == true))) return false
+        if (!asyncCodecRetried.add(source.identity)) return false
+        lastFailure = "Retrying 4K/HEVC hardware async decoder · ${source.label}"
+        startSource(source, software = false, forceAsync = true)
+        return true
+    }
+
     private fun retrySoftware(source: FrostSource): Boolean {
         if (compatible || !softwareRetried.add(source.provider)) return false
-        startSource(source, true)
+        startSource(source, software = true, forceAsync = false)
         return true
     }
 
@@ -1241,7 +1308,7 @@ class MoviePlayerActivity : Activity() {
                             else "No picture from this movie source within ${firstFrameBudgetMs / 1000} seconds."
                         val source = currentSource
                         val allowSoftFallback = source != null && (trace?.canRetryDecoder() == true || (isUhd && trace?.lastLoadStageName() == null))
-                        if (source == null || (!retryWithoutSubtitles(source) && (!allowSoftFallback || !retrySoftware(source)))) {
+                        if (source == null || (!retryWithoutSubtitles(source) && !retryHardwareAsync(source) && (!allowSoftFallback || !retrySoftware(source)))) {
                             nextSource()
                         }
                     }
@@ -1588,6 +1655,11 @@ class MoviePlayerActivity : Activity() {
         header.addView(closeQualityBtn)
         container.addView(header)
 
+        val preferHi = prefs.getString("preferred_audio_lang", "hi").orEmpty().let { it.isBlank() || it.equals("hi", true) || it.equals("hin", true) }
+        val warmedNx = AutoEmbedClient.cachedNxshaSources(title, preferHi)
+        if (warmedNx.isNotEmpty()) {
+            ogCache = (ogCache + warmedNx).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
+        }
         val currentMaxH = owner?.trackSelectionParameters?.maxVideoHeight ?: Int.MAX_VALUE
         val heights = LinkedHashSet<Int>()
         owner?.currentTracks?.groups?.filter { it.type == C.TRACK_TYPE_VIDEO }?.forEach { g ->
@@ -1598,12 +1670,23 @@ class MoviePlayerActivity : Activity() {
         }
         val qualityOptions = mutableListOf<Pair<String, Int>>("Auto (Best)" to Int.MAX_VALUE)
         val sortedHeights = if (heights.isNotEmpty()) heights.sortedDescending() else listOf(1080, 720, 480, 360)
-        val uhdStreamCandidate = (ogCache + sources).firstOrNull {
-            isUltraHdSource(it) && !downSourceIdentities.contains(it.identity)
-        }
-        val activeAlreadyUhd = isUltraHdSource(currentSource)
-        if (2160 !in heights && uhdStreamCandidate != null) {
-            qualityOptions += "4K (2160p)" to 2160
+        val uhdStreamCandidate = (ogCache + sources)
+            .filter { isTrue4kSource(it) && !downSourceIdentities.contains(it.identity) }
+            .sortedWith(
+                compareByDescending<FrostSource> {
+                    if (preferHi) it.language.contains("hindi", true) || it.language.contains("multi", true)
+                    else it.language.contains("original", true) || it.language.contains("english", true) || it.language.contains("multi", true)
+                }
+                    .thenBy { if (it.format == VodFormat.MP4 && !it.url.contains(".mkv", true)) 0 else 1 }
+                    .thenBy { if (it.scraperName.contains("Mahalala", true)) 0 else 1 }
+                    .thenByDescending { if (it.quality.contains("2160")) 1 else 0 }
+            )
+            .firstOrNull()
+        val hasMahalalaCached = (ogCache + sources).any { it.scraperName.contains("Mahalala", true) }
+        val resolveMahalalaFor4k = 2160 !in heights && uhdStreamCandidate == null && directSources.isEmpty() && !hasMahalalaCached
+        val activeAlreadyUhd = isTrue4kSource(currentSource)
+        if (2160 !in heights && (uhdStreamCandidate != null || resolveMahalalaFor4k)) {
+            qualityOptions += (if (resolveMahalalaFor4k) "4K (2160p · Mahalala)" else "4K (2160p)") to 2160
         }
         for (h in sortedHeights) {
             val label = when {
@@ -1653,10 +1736,20 @@ class MoviePlayerActivity : Activity() {
                     setOnClickListener {
                         dialog?.dismiss()
                         if (!active) {
+                            downSourceIdentities.remove(variant.identity)
+                            softwareRetried.remove(variant.provider)
+                            asyncCodecRetried.remove(variant.identity)
                             desiredPlay = true
                             pinnedOg = variant.provider == FrostProvider.OG
                             startupAt = SystemClock.elapsedRealtime()
-                            val siblingList = listOf(variant) + serverVariants.filter { it.identity != variant.identity }
+                            val chosenLang = variant.language.lowercase()
+                            val siblingList = (listOf(variant) + serverVariants
+                                .filter { it.identity != variant.identity }
+                                .sortedWith(
+                                    compareByDescending<FrostSource> { it.language.equals(chosenLang, true) }
+                                        .thenByDescending { if (preferHi) it.language.contains("hindi", true) else it.language.contains("original", true) || it.language.contains("english", true) }
+                                        .thenByDescending { if (it.quality.contains("1080")) 2 else if (it.quality.contains("2160") || it.quality.contains("4k", true)) 1 else 0 }
+                                ))
                             begin(variant.provider, variant, overrideSources = siblingList)
                         }
                     }
@@ -1682,6 +1775,39 @@ class MoviePlayerActivity : Activity() {
                 typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_bold)
             })
         }
+        if (directSources.isEmpty() && activeScraper.contains("4k-Hub", true)) {
+            val hubRow = LinearLayout(this).apply {
+                id = View.generateViewId()
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(px(14), px(10), px(14), px(10))
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8) }
+                wireDialogRowFocus(
+                    this,
+                    active = true,
+                    baseStroke = 0xFFFFC46B.toInt(),
+                    baseFill = 0xFF1F1B14.toInt(),
+                    radiusDp = 12f
+                )
+                setOnClickListener {
+                    dialog?.dismiss()
+                    showFourKHubStreamsDialog()
+                }
+            }
+            val hCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            hCol.addView(TextView(this).apply {
+                text = "4k-Hub · Select Other 4K / 1080p Stream"
+                textSize = 13.5f; setTextColor(0xFFFFC46B.toInt())
+                typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
+            })
+            hCol.addView(TextView(this).apply {
+                text = "Choose any file size (FSL R2 / Pixel / HubCloud)"
+                textSize = 11f; setTextColor(0xFF94A3B8.toInt())
+            })
+            hubRow.addView(hCol, LinearLayout.LayoutParams(0, -2, 1f))
+            hubRow.addView(TextView(this).apply { text = "›"; textSize = 18f; setTextColor(0xFFFFC46B.toInt()) })
+            listBox.addView(hubRow)
+            interactiveRows += hubRow
+        }
         for ((label, maxH) in qualityOptions) {
             val isSwitchTo2160 = maxH == 2160 && 2160 !in heights && uhdStreamCandidate != null && currentSource?.identity != uhdStreamCandidate.identity
             val active = when {
@@ -1703,13 +1829,43 @@ class MoviePlayerActivity : Activity() {
                 )
                 setOnClickListener {
                     dialog?.dismiss()
+                    if (resolveMahalalaFor4k) {
+                        val nx = nxshaServers.firstOrNull { it.scraper == "mahalala" } ?: AutoEmbedClient.DEFAULT_NXSHA_SERVERS[0]
+                        desiredPlay = true
+                        pinnedOg = true
+                        startupAt = SystemClock.elapsedRealtime()
+                        message("Connecting ${nx.name} · 4K 2160p…", true)
+                        val reqTitle = title
+                        io.submit {
+                            val res = AutoEmbedClient.resolveNxshaServer(reqTitle, nx, preferHi, interactive = true)
+                            ui.post {
+                                if (!this@MoviePlayerActivity.foreground || isDestroyed || title != reqTitle) return@post
+                                if (res.sources.isNotEmpty()) {
+                                    ogCache = (res.sources + ogCache).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
+                                    val pick4k = res.sources.firstOrNull { isTrue4kSource(it) } ?: res.sources.first()
+                                    downSourceIdentities.remove(pick4k.identity)
+                                    softwareRetried.remove(pick4k.provider)
+                                    asyncCodecRetried.remove(pick4k.identity)
+                                    val siblings = listOf(pick4k) + res.sources.filter { it.identity != pick4k.identity }
+                                    begin(FrostProvider.OG, pick4k, overrideSources = siblings)
+                                } else {
+                                    spinner.visibility = View.GONE
+                                    Toast.makeText(this@MoviePlayerActivity, "Mahalala 4K did not return a playable stream.", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                        return@setOnClickListener
+                    }
                     if (isSwitchTo2160 && uhdStreamCandidate != null) {
                         downSourceIdentities.remove(uhdStreamCandidate.identity)
                         softwareRetried.remove(uhdStreamCandidate.provider)
+                        asyncCodecRetried.remove(uhdStreamCandidate.identity)
                         desiredPlay = true
                         pinnedOg = uhdStreamCandidate.provider == FrostProvider.OG
                         startupAt = SystemClock.elapsedRealtime()
-                        val siblingList = listOf(uhdStreamCandidate) + (ogCache + sources).filter { it.identity != uhdStreamCandidate.identity }
+                        val siblingList = listOf(uhdStreamCandidate) + (ogCache + sources)
+                            .filter { it.identity != uhdStreamCandidate.identity }
+                            .sortedByDescending { if (it.language.equals(uhdStreamCandidate.language, true)) 1 else 0 }
                         begin(uhdStreamCandidate.provider, uhdStreamCandidate, overrideSources = siblingList)
                         return@setOnClickListener
                     }
@@ -1858,6 +2014,124 @@ class MoviePlayerActivity : Activity() {
         (interactiveRows.firstOrNull() ?: speedBtn).let { first -> first.post { first.requestFocus() } }
     }
 
+    private fun showFourKHubStreamsDialog() {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = settingsPanelCard()
+            setPadding(px(18), px(16), px(18), px(16))
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, px(12))
+        }
+        header.addView(TextView(this).apply {
+            text = "4k-Hub · Select Stream"; textSize = 18f; setTextColor(Color.WHITE)
+            typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_bold)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        val closeBtn = TextView(this).apply {
+            text = "✕"; textSize = 16f; setTextColor(0xFF94A3B8.toInt())
+            setPadding(px(10), px(6), px(10), px(6))
+            wireDialogRowFocus(this, active = false, baseStroke = 0x22FFFFFF, baseFill = Color.TRANSPARENT, radiusDp = 8f)
+            setOnClickListener { dialog?.dismiss() }
+        }
+        header.addView(closeBtn)
+        container.addView(header)
+
+        val listBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        }
+        val loadingRow = TextView(this).apply {
+            text = "Loading direct 4k-Hub streams…"; textSize = 14f; setTextColor(0xFFCBD5E1.toInt())
+            setPadding(px(8), px(14), px(8), px(14))
+        }
+        listBox.addView(loadingRow)
+        container.addView(makeFocusableScroll(listBox), LinearLayout.LayoutParams(-1, minOf(px(420), (resources.displayMetrics.heightPixels * 0.62f).toInt())))
+
+        val hubDialog = Dialog(this)
+        hubDialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        hubDialog.setContentView(container)
+        hubDialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        showDialog(hubDialog)
+
+        val reqTitle = title
+        val preferHi = prefs.getString("preferred_audio_lang", "hi").orEmpty().let { it.isBlank() || it.equals("hi", true) || it.equals("hin", true) }
+        io.submit {
+            val catalog = runCatching { FourKHubClient.fetchCatalog(reqTitle) }.getOrDefault(emptyList())
+                .sortedByDescending {
+                    if (preferHi) it.language.contains("hindi", true) || it.language.contains("multi", true)
+                    else it.language.contains("english", true) || it.language.contains("multi", true)
+                }
+            ui.post {
+                if (!foreground || isDestroyed || title != reqTitle || dialog !== hubDialog) return@post
+                listBox.removeAllViews()
+                if (catalog.isEmpty()) {
+                    listBox.addView(TextView(this@MoviePlayerActivity).apply {
+                        text = "No direct 4k-Hub streams found for this title."
+                        textSize = 14f; setTextColor(0xFFF87171.toInt()); setPadding(px(8), px(12), px(8), px(12))
+                    })
+                    return@post
+                }
+                for (item in catalog) {
+                    val active = currentSource?.identity?.startsWith("${item.id}_") == true
+                    val row = LinearLayout(this@MoviePlayerActivity).apply {
+                        id = View.generateViewId()
+                        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                        setPadding(px(14), px(11), px(14), px(11))
+                        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(7) }
+                        wireDialogRowFocus(
+                            this,
+                            active = active,
+                            baseStroke = if (active) 0xFFFFC46B.toInt() else 0x2CE7EDF4.toInt(),
+                            baseFill = if (active) 0xFF1F1B14.toInt() else 0xFF13141B.toInt(),
+                            radiusDp = 12f
+                        )
+                        setOnClickListener {
+                            dialog?.dismiss()
+                            desiredPlay = true
+                            pinnedOg = true
+                            startupAt = SystemClock.elapsedRealtime()
+                            message("Connecting 4k-Hub · ${item.sizeLabel.ifBlank { item.qualityLabel }}…", true)
+                            io.submit {
+                                val resolvedMirrors = runCatching { FourKHubClient.resolveItem(item) }.getOrDefault(emptyList())
+                                ui.post {
+                                    if (!this@MoviePlayerActivity.foreground || isDestroyed || title != reqTitle) return@post
+                                    if (resolvedMirrors.isNotEmpty()) {
+                                        downSourceIdentities.removeAll { it.startsWith("${item.id}_") }
+                                        softwareRetried.remove(FrostProvider.OG)
+                                        asyncCodecRetried.removeAll { it.startsWith("${item.id}_") }
+                                        ogCache = (resolvedMirrors + ogCache).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
+                                        val otherHub = ogCache.filter { it.scraperName.contains("4k-Hub", true) && resolvedMirrors.none { m -> m.identity == it.identity } }
+                                        val siblings = resolvedMirrors + otherHub
+                                        begin(FrostProvider.OG, resolvedMirrors.first(), overrideSources = siblings)
+                                    } else {
+                                        spinner.visibility = View.GONE
+                                        Toast.makeText(this@MoviePlayerActivity, "This 4k-Hub mirror expired — pick another 4k-Hub size.", Toast.LENGTH_SHORT).show()
+                                        showFourKHubStreamsDialog()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    val col = LinearLayout(this@MoviePlayerActivity).apply { orientation = LinearLayout.VERTICAL }
+                    col.addView(TextView(this@MoviePlayerActivity).apply {
+                        text = item.displayTitle; textSize = 13.5f
+                        setTextColor(if (active) 0xFFFFC46B.toInt() else Color.WHITE)
+                        typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
+                    })
+                    col.addView(TextView(this@MoviePlayerActivity).apply {
+                        text = "4k-Hub Direct · ${if (item.hevc) "HEVC" else "H.264"} · Stays inside 4k-Hub"
+                        textSize = 11f; setTextColor(0xFF94A3B8.toInt())
+                    })
+                    row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+                    if (active) row.addView(TextView(this@MoviePlayerActivity).apply { text = "✓"; textSize = 15f; setTextColor(0xFFFFC46B.toInt()) })
+                    listBox.addView(row)
+                }
+                focusFirstInteractive(listBox)
+            }
+        }
+    }
+
     private fun showServersPanel() {
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1944,7 +2218,23 @@ class MoviePlayerActivity : Activity() {
 
         fun renderDirectory(entries: List<VidEmbedClient.ServerEntry>, health: Map<String, VidEmbedClient.HealthResult>) {
             listBox.removeAllViews()
+            val preferHiDir = prefs.getString("preferred_audio_lang", "hi").orEmpty().let { it.isBlank() || it.equals("hi", true) || it.equals("hin", true) }
+            val warmedDir = AutoEmbedClient.cachedNxshaSources(title, preferHiDir)
+            if (warmedDir.isNotEmpty()) {
+                ogCache = (ogCache + warmedDir).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
+            }
             val resolved = (ogCache + sources).distinctBy { it.identity }
+            if (directSources.isEmpty()) {
+                addServerCard(
+                    "4k-Hub · Browse All 4K / 1080p Files",
+                    "Direct 4kHdHub · Pick any file size & stay inside 4k-Hub",
+                    currentSource?.scraperName?.contains("4k-Hub", true) == true,
+                    false
+                ) {
+                    dialog?.dismiss()
+                    showFourKHubStreamsDialog()
+                }
+            }
             for (src in resolved) {
                 val active = currentSource?.identity == src.identity
                 val isDown = downSourceIdentities.contains(src.identity)
@@ -1955,10 +2245,16 @@ class MoviePlayerActivity : Activity() {
                 val detail = "$audio  ·  $qual  ·  $proto" + if (isDown) "  ·  Failed" else ""
                 addServerCard(name, detail, active, isDown) {
                     dialog?.dismiss()
+                    downSourceIdentities.remove(src.identity)
+                    softwareRetried.remove(src.provider)
+                    asyncCodecRetried.remove(src.identity)
                     desiredPlay = true
                     pinnedOg = src.provider == FrostProvider.OG
                     startupAt = SystemClock.elapsedRealtime()
-                    begin(src.provider, src)
+                    val sameServerSiblings = listOf(src) + (ogCache + sources).filter {
+                        it.identity != src.identity && it.scraperName.equals(src.scraperName, true)
+                    }
+                    begin(src.provider, src, overrideSources = sameServerSiblings)
                 }
             }
 
@@ -1986,12 +2282,13 @@ class MoviePlayerActivity : Activity() {
                     val preferHi = prefs.getString("preferred_audio_lang", "hi").orEmpty().let { it.isBlank() || it.equals("hi", true) || it.equals("hin", true) }
                     val reqTitle = title
                     io.submit {
-                        val res = AutoEmbedClient.resolveNxshaServer(reqTitle, nx, preferHi)
+            val res = AutoEmbedClient.resolveNxshaServer(reqTitle, nx, preferHi, interactive = true)
                         ui.post {
                             if (!this@MoviePlayerActivity.foreground || isDestroyed || title != reqTitle) return@post
                             if (res.sources.isNotEmpty()) {
                                 downSourceIdentities.removeAll { it == nx.id || it.startsWith("${nx.id}_") }
-                                ogCache = (res.sources + ogCache).distinctBy { it.identity }
+                                softwareRetried.remove(FrostProvider.OG)
+                                ogCache = (res.sources + ogCache).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
                                 begin(FrostProvider.OG, res.sources.first(), overrideSources = res.sources)
                             } else {
                                 sniffAutoEmbedIntoNative(
@@ -2556,7 +2853,7 @@ class MoviePlayerActivity : Activity() {
                             if (v && (v.currentSrc || v.src)) {
                                 var s = v.currentSrc || v.src;
                                 if (s.indexOf('http') === 0) window.AktvSniffer.onStream(s, '', '');
-                            } else if (autoClicks < 6) {
+                            } else if (autoClicks < 20) {
                                 autoClicks++;
                                 var btn = document.querySelector('button[aria-label*="play" i], button[class*="play" i], .vjs-big-play-button, [data-testid*="play" i]');
                                 if (btn && typeof btn.click === 'function') btn.click();
@@ -2619,7 +2916,7 @@ class MoviePlayerActivity : Activity() {
                         Toast.makeText(this, "$label did not return a playable stream.", Toast.LENGTH_SHORT).show()
                     }
                 }
-            }, 20_000L)
+            }, 26_000L)
         }
     }
 

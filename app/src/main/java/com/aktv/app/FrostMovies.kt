@@ -2,6 +2,7 @@ package com.aktv.app
 
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -407,10 +408,10 @@ internal object FrostHttp {
         .followRedirects(true).followSslRedirects(true).build()
 
     fun client(source: FrostSource, transport: OkHttpClient = base): OkHttpClient {
-        val origin = source.credentialOrigin.toHttpUrl()
+        val origin = source.credentialOrigin.toHttpUrlOrNull()
         val isMovieBoxSource = VidLinkClient.isMovieBoxCdn(source.url)
         val tuned = if (isMovieBoxSource) {
-            // bcdn6.hakunaymatata.com reads 9 MB moov atoms 3x faster over HTTP/1.1 than HTTP/2 and needs longer read headroom for 4K ranges.
+            // bcdn6.hakunaymatata.com reads 6-9 MB moov atoms faster over HTTP/1.1 than HTTP/2 and needs longer read headroom for 4K ranges.
             transport.newBuilder()
                 .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
                 .connectTimeout(10, TimeUnit.SECONDS)
@@ -420,7 +421,7 @@ internal object FrostHttp {
         }
         return tuned.addNetworkInterceptor { chain ->
             val request = chain.request()
-            val sameOrigin = origin.scheme == request.url.scheme && origin.host == request.url.host && origin.port == request.url.port
+            val sameOrigin = origin != null && origin.scheme == request.url.scheme && origin.host == request.url.host && origin.port == request.url.port
             val movieBoxRedirect = !sameOrigin && VidLinkClient.isMovieBoxCdn(request.url.toString())
             val builder = request.newBuilder()
                 .header("User-Agent", if (VidLinkClient.isMovieBoxCdn(request.url.toString())) "okhttp/4.12.0" else TgHttp.USER_AGENT)

@@ -77,7 +77,7 @@ class StreamrV90UpgradeTest {
         assertEquals(imaxUrl, parsed[0].url)
         assertTrue(parsed[0].quality.contains("IMAX"))
         assertTrue(parsed[0].language.contains("Hindi", ignoreCase = true))
-        assertTrue(parsed[0].scraperName.contains("HDPlay4u IMAX"))
+        assertTrue(parsed[0].scraperName.contains("IMAX"))
         assertEquals(stdUrl, parsed[1].url)
         assertEquals("1080p", parsed[1].quality)
     }
@@ -319,5 +319,75 @@ class StreamrV90UpgradeTest {
         } finally {
             controller.destroy()
         }
+    }
+
+    @Test fun `Quality dialog offers Mahalala 4K option and FrostHttp safely handles empty credential origin`() {
+        val src = FrostSource(
+            provider = FrostProvider.OG,
+            identity = "nx_mahalala_test",
+            url = "https://bcdn6.hakunaymatata.com/resource/h265/93b3d7780639415ba3f05b3ffc56cd47.mp4",
+            format = VodFormat.MP4,
+            quality = "2160p - [NX]",
+            language = "Hindi dub",
+            hevc = true,
+            headers = mapOf("Referer" to "https://nxsha.space/", "User-Agent" to "Mozilla/5.0"),
+            subtitles = emptyList(),
+            credentialOrigin = ""
+        )
+        val client = FrostHttp.client(src)
+        assertNotNull(client)
+        assertTrue(VidLinkClient.isMovieBoxCdn(src.url))
+
+        val ctx = RuntimeEnvironment.getApplication()
+        val intent = Intent(ctx, MoviePlayerActivity::class.java).apply {
+            putExtra("tmdb", 969681)
+            putExtra("type", "movie")
+            putExtra("name", "Spider-Man: Brand New Day")
+        }
+        val controller = Robolectric.buildActivity(MoviePlayerActivity::class.java, intent).create()
+        try {
+            val activity = controller.get()
+            val root = activity.findViewById<View>(android.R.id.content)
+            val allViews = collectViews(root)
+            val qualityBtn = allViews.filterIsInstance<TextView>().first { it.text.toString() == "Quality" }
+            qualityBtn.performClick()
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            val dialog = ShadowDialog.getLatestDialog()
+            assertNotNull(dialog)
+            val dialogViews = collectViews(dialog.window!!.decorView)
+            assertTrue(
+                "Expected 4K (2160p · Mahalala) fallback option when 2160p is not yet cached",
+                dialogViews.filterIsInstance<TextView>().any { it.text.toString().contains("2160p") && it.text.toString().contains("Mahalala") }
+            )
+            dialog.dismiss()
+        } finally {
+            controller.destroy()
+        }
+    }
+
+    @Test fun `FourKHub decodes greenmotors token and extracts multi-quality catalog directly`() {
+        val tok = "Y214WE0xWjNZbXRhVUdwMmIxQldObFo2ZFRCeFZVOXRRbmxxYVV0UU9XRndla2w1YjNveGFYRlVPV3h3YkRWM1RERnFhVzVVT1dkTlNtdDFiM3BGZVhCNWFtbFdkbXAyYjJ4V05sWjZVMVpJZDA5M1JsSXdNa2RWZURWdk1rVkxSbnBqZGtWdGVHdEtlRm94Y1ZSV2JVcExUVzVHVW1OcVRWUXhTWEY2VTB4dlZEVkJTVEZOTmt4dFFVSkJlREZWY0ZSMWQxb3lhakpXWVRBOQ=="
+        assertEquals(
+            "https://hubcloud.mov/drive/iyg1esssz0jasyz",
+            FourKHubClient.decodeGreenMotorsToken(tok)
+        )
+        val html = """
+            <div class="flex flex-wrap gap-2 mb-3">
+              <span class="badge">iMAX WEB-DL</span>
+              <span class="badge">BCORE 2160p</span>
+              <span class="badge">Hindi, Tamil, Telugu, English</span>
+              <span class="badge">HDR DV HEVC</span>
+              <!--span class="badge">28.04 GB</span-->
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <a href="https://greenmotors.club/?id=abc123">HubCloud</a>
+            </div>
+        """.trimIndent()
+        val items = FourKHubClient.parseCatalogItems(html, "https://4khdhub.fans/test-movie-1/", FrostTitle(969681, "movie"))
+        assertEquals(1, items.size)
+        assertEquals(2160, items[0].resolutionRank)
+        assertEquals("28.04 GB", items[0].sizeLabel)
+        assertTrue(items[0].hevc)
+        assertTrue(items[0].language.contains("Hindi"))
     }
 }

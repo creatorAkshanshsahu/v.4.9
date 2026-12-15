@@ -44,8 +44,8 @@ internal object FrostMedia {
         .setBufferDurationsMs(
             maxOf(profile.minBufferMs, 10_000),
             maxOf(profile.maxBufferMs, 30_000),
-            2_500,
-            5_000
+            1_500,
+            3_500
         )
         .setBackBuffer(10_000, false).setTargetBufferBytes(profile.bufferBytes)
         .setPrioritizeTimeOverSizeThresholds(true).build()

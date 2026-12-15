@@ -9,6 +9,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.concurrent.Callable
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
@@ -41,6 +42,62 @@ internal object AutoEmbedClient {
         val subtitles: List<FrostSubtitle>,
         val embedUrl: String? = null
     )
+
+    private data class NxshaCacheEntry(val untilMs: Long, val res: NxshaResolveResult)
+    private const val NXSHA_CACHE_TTL_MS = 10 * 60_000L
+    private val nxshaCache = ConcurrentHashMap<String, NxshaCacheEntry>()
+    private val nxshaInFlight = ConcurrentHashMap<String, Future<NxshaResolveResult>>()
+    private val warmPool = Executors.newFixedThreadPool(2) { r ->
+        Thread(r, "aktv-nx-warm").apply { isDaemon = true }
+    }
+
+    private fun cacheKey(title: FrostTitle, scraper: String) =
+        "${title.type}:${title.id}:${title.season.coerceAtLeast(1)}:${title.episode.coerceAtLeast(1)}:$scraper"
+
+    fun cachedNxshaSources(title: FrostTitle, preferHindi: Boolean = true): List<FrostSource> {
+        val prefix = "${title.type}:${title.id}:${title.season.coerceAtLeast(1)}:${title.episode.coerceAtLeast(1)}:"
+        val now = System.currentTimeMillis()
+        val combined = ArrayList<FrostSource>()
+        val seen = HashSet<String>()
+        for ((k, entry) in nxshaCache) {
+            if (k.startsWith(prefix) && entry.untilMs > now) {
+                for (src in entry.res.sources) {
+                    if (seen.add(src.url)) combined += src
+                }
+            }
+        }
+        return sortNxshaSources(combined, preferHindi)
+    }
+
+    fun warmMahalalaInBackground(title: FrostTitle, preferHindi: Boolean = true) {
+        val mahalala = DEFAULT_NXSHA_SERVERS[0]
+        val key = cacheKey(title, mahalala.scraper)
+        val now = System.currentTimeMillis()
+        if (nxshaCache[key]?.untilMs?.let { it > now } == true) return
+        nxshaInFlight.computeIfAbsent(key) {
+            warmPool.submit(Callable {
+                try {
+                    resolveNxshaServer(title, mahalala, preferHindi = preferHindi, interactive = true)
+                } finally {
+                    nxshaInFlight.remove(key)
+                }
+            })
+        }
+    }
+
+    private fun sortNxshaSources(sources: List<FrostSource>, preferHindi: Boolean): List<FrostSource> {
+        val dvSupported = NativePlaybackPolicy.supportsDolbyVision()
+        return sources.sortedWith(
+            compareByDescending<FrostSource> { langScore(it.language, preferHindi) }
+                .thenBy { if (it.url.contains("hubcloud", true) || it.url.contains("hubdrive", true)) 1 else 0 }
+                .thenBy {
+                    val isDvOnly = Regex("""\bDV\b|dolby\s*vision|dovi""", RegexOption.IGNORE_CASE).containsMatchIn(it.quality)
+                    if (isDvOnly && !dvSupported) 1 else 0
+                }
+                .thenBy { if (it.hevc == true && !it.quality.contains("1080")) 1 else 0 }
+                .thenByDescending { playableResRank(it.quality) }
+        )
+    }
 
     data class AutoServerEntry(
         val id: String,
@@ -205,12 +262,51 @@ internal object AutoEmbedClient {
         preferHindi: Boolean = true,
         sharedSubtitles: List<FrostSubtitle>? = null,
         imdbIdHint: String? = null,
-        allowTmdbFetch: Boolean = true
+        allowTmdbFetch: Boolean = true,
+        interactive: Boolean = false
     ): NxshaResolveResult {
+        val key = cacheKey(title, entry.scraper)
+        val nowMs = System.currentTimeMillis()
+        nxshaCache[key]?.takeIf { it.untilMs > nowMs && it.res.sources.isNotEmpty() }?.let { hit ->
+            return hit.res.copy(sources = sortNxshaSources(hit.res.sources, preferHindi))
+        }
+        if (entry.scraper == "k4khdhub" || entry.scraper == "k4khdhub-direct") {
+            val direct4k = runCatching { FourKHubClient.resolve(title, preferHindi) }.getOrDefault(emptyList())
+            if (direct4k.isNotEmpty()) {
+                val res = NxshaResolveResult(direct4k, emptyList(), null)
+                nxshaCache[key] = NxshaCacheEntry(nowMs + NXSHA_CACHE_TTL_MS, res)
+                return res
+            }
+        }
+        val existingFuture = nxshaInFlight[key]
+        if (interactive && existingFuture != null) {
+            val waited = runCatching { existingFuture.get(22, TimeUnit.SECONDS) }.getOrNull()
+            if (waited != null && waited.sources.isNotEmpty()) {
+                return waited.copy(sources = sortNxshaSources(waited.sources, preferHindi))
+            }
+        }
         val type = if (title.isSeries) "tv" else "movie"
-        val resolvedImdb = imdbIdHint?.takeIf { it.startsWith("tt") }
-            ?: TmdbMeta.cached(title)?.imdbId
-            ?: if (allowTmdbFetch) TmdbMeta.lookup(title)?.imdbId else null
+        val cachedImdb = imdbIdHint?.takeIf { it.startsWith("tt") } ?: TmdbMeta.cached(title)?.imdbId
+        val referer = if (title.isSeries) {
+            "$PLAYER_SITE/embed/tv/${title.id}/${title.season.coerceAtLeast(1)}/${title.episode.coerceAtLeast(1)}"
+        } else {
+            "$PLAYER_SITE/embed/movie/${title.id}"
+        }
+        // Fetch subtitles and missing IMDb ID in parallel with bounded waits so blocked TMDB never stalls /api/sources.
+        val auxPool = if (sharedSubtitles == null || (cachedImdb == null && allowTmdbFetch)) {
+            Executors.newFixedThreadPool(2) { r ->
+                Thread(r, "aktv-nx-aux").apply { isDaemon = true }
+            }
+        } else null
+        val subFuture: Future<List<FrostSubtitle>>? = if (sharedSubtitles == null) {
+            auxPool?.submit(Callable<List<FrostSubtitle>> { runCatching { fetchNxshaSubtitles(title) }.getOrDefault(emptyList()) })
+        } else null
+        val imdbFuture: Future<String?>? = if (cachedImdb == null && allowTmdbFetch) {
+            auxPool?.submit(Callable<String?> { runCatching { TmdbMeta.lookup(title)?.imdbId }.getOrNull() })
+        } else null
+        val resolvedImdb = cachedImdb ?: runCatching {
+            imdbFuture?.get(900, TimeUnit.MILLISECONDS)
+        }.getOrNull()
         val basePayload = JSONObject().apply {
             put("ex_lang", true)
             put("provider", entry.scraper)
@@ -222,24 +318,15 @@ internal object AutoEmbedClient {
                 put("episode", title.episode.coerceAtLeast(1))
             }
         }
-        val referer = if (title.isSeries) {
-            "$PLAYER_SITE/embed/tv/${title.id}/${title.season.coerceAtLeast(1)}/${title.episode.coerceAtLeast(1)}"
-        } else {
-            "$PLAYER_SITE/embed/movie/${title.id}"
-        }
-        // Fetch subtitles in parallel so slow subtitle lookups never block or kill /api/sources.
-        val subPool = if (sharedSubtitles == null) Executors.newSingleThreadExecutor { r ->
-            Thread(r, "aktv-nx-subs").apply { isDaemon = true }
-        } else null
-        val subFuture = subPool?.submit(Callable { runCatching { fetchNxshaSubtitles(title) }.getOrDefault(emptyList()) })
+        val reqClient = if (interactive) interactiveHttp else http
         var json: JSONObject? = null
         try {
-            // Up to 2 fast attempts with fresh encrypted salt so transient edge drops recover automatically.
+            // Up to 2 attempts with fresh encrypted salt; cold Nxsha scrapes (e.g. Mahalala 4K) can take 10-16s.
             for (attempt in 1..2) {
                 val q = URLEncoder.encode(encryptNxshaPayload(basePayload), "UTF-8")
                 var transportError = false
                 json = runCatching {
-                    http.newCall(
+                    reqClient.newCall(
                         Request.Builder()
                             .url("$PLAYER_SITE/api/sources?q=$q")
                             .header("User-Agent", UA)
@@ -248,11 +335,14 @@ internal object AutoEmbedClient {
                             .build()
                     ).execute().use { resp ->
                         if (!resp.isSuccessful) {
-                            transportError = resp.code >= 500
+                            transportError = resp.code >= 500 || resp.code == 429
                             return@use null
                         }
                         val body = resp.body?.string().orEmpty()
-                        if (body.isBlank()) return@use null
+                        if (body.isBlank()) {
+                            transportError = true
+                            return@use null
+                        }
                         val root = JSONObject(body)
                         root.optString("_hash").takeIf { it.isNotBlank() }?.let(::decryptNxshaHash) ?: root
                     }
@@ -260,12 +350,12 @@ internal object AutoEmbedClient {
                 if (json != null || !transportError) break
             }
         } finally {
-            subPool?.shutdown()
+            auxPool?.shutdown()
         }
-        val subs = sharedSubtitles ?: run {
-            val f = subFuture ?: return@run emptyList()
+        val subs: List<FrostSubtitle> = sharedSubtitles ?: run {
+            val f = subFuture ?: return@run emptyList<FrostSubtitle>()
             val waited = runCatching { f.get(1_200, TimeUnit.MILLISECONDS) }.getOrDefault(emptyList())
-            subPool?.shutdownNow()
+            auxPool?.shutdownNow()
             waited
         }
         if (json == null) return NxshaResolveResult(emptyList(), subs, null)
@@ -342,18 +432,12 @@ internal object AutoEmbedClient {
             )
         }
 
-        val dvSupported = NativePlaybackPolicy.supportsDolbyVision()
-        val sorted = direct.sortedWith(
-            compareByDescending<FrostSource> { langScore(it.language, preferHindi) }
-                .thenBy { if (it.url.contains("hubcloud", true) || it.url.contains("hubdrive", true)) 1 else 0 }
-                .thenBy {
-                    val isDvOnly = Regex("""\bDV\b|dolby\s*vision|dovi""", RegexOption.IGNORE_CASE).containsMatchIn(it.quality)
-                    if (isDvOnly && !dvSupported) 1 else 0
-                }
-                .thenBy { if (it.hevc == true && !it.quality.contains("1080")) 1 else 0 }
-                .thenByDescending { playableResRank(it.quality) }
-        )
-        return NxshaResolveResult(sorted, subs, embedFallback)
+        val sorted = sortNxshaSources(direct, preferHindi)
+        val outRes = NxshaResolveResult(sorted, subs, embedFallback)
+        if (sorted.isNotEmpty()) {
+            nxshaCache[key] = NxshaCacheEntry(System.currentTimeMillis() + NXSHA_CACHE_TTL_MS, outRes)
+        }
+        return outRes
     }
 
     private fun isHtmlLandingUrl(url: String, label: String): Boolean {
@@ -541,10 +625,16 @@ internal object AutoEmbedClient {
 
     private val http = OkHttpClient.Builder()
         .dns(CatalogDns(fallbackDns = GoogleDohDns()))
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(9, TimeUnit.SECONDS)
-        .callTimeout(11, TimeUnit.SECONDS)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(16, TimeUnit.SECONDS)
+        .callTimeout(20, TimeUnit.SECONDS)
         .followRedirects(true)
+        .build()
+
+    private val interactiveHttp = http.newBuilder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(24, TimeUnit.SECONDS)
+        .callTimeout(28, TimeUnit.SECONDS)
         .build()
 
     private val M3U8_OR_MP4_RX = Regex(
@@ -585,8 +675,7 @@ internal object AutoEmbedClient {
             DEFAULT_NXSHA_SERVERS[0], // Mahalala - [Multi-Lang] (2160p 4K + Hindi MP4)
             DEFAULT_NXSHA_SERVERS[2], // CastVid
             DEFAULT_NXSHA_SERVERS[7], // StremFx (StreamFlix MKV/MP4)
-            DEFAULT_NXSHA_SERVERS[4], // AwsPly-[Multi-Lang]
-            DEFAULT_NXSHA_SERVERS.first { it.scraper == "k4khdhub" } // 4k-Hub (4K R2 MKV/BluRay)
+            DEFAULT_NXSHA_SERVERS[4]  // AwsPly-[Multi-Lang]
         )
         var resolvedSubs: List<FrostSubtitle> = emptyList()
         try {
@@ -612,7 +701,7 @@ internal object AutoEmbedClient {
                 }
             }
             val startMs = System.currentTimeMillis()
-            val hardDeadlineMs = startMs + 4_500L
+            val hardDeadlineMs = startMs + 7_500L
             var graceDeadlineMs = hardDeadlineMs
             var completed = 0
             var mahalalaFinished = false
@@ -633,10 +722,14 @@ internal object AutoEmbedClient {
                     }
                 }
                 if (addedHere) {
-                    val waitForMahalala = if (!mahalalaFinished) 1_600L else 700L
+                    val waitForMahalala = if (!mahalalaFinished) 3_500L else 800L
                     val afterHitMs = System.currentTimeMillis() + waitForMahalala
                     if (afterHitMs < graceDeadlineMs) graceDeadlineMs = afterHitMs
                 }
+            }
+            if (!mahalalaFinished) {
+                // Keep cold Mahalala 2160p scrape warming asynchronously so Quality/Server menus find it ready.
+                warmMahalalaInBackground(title, preferHindi = true)
             }
             resolvedSubs = runCatching { subFuture.get(300, TimeUnit.MILLISECONDS) }.getOrDefault(emptyList())
         } catch (_: Throwable) {

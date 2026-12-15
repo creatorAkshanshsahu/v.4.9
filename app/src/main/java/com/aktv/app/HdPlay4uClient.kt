@@ -103,8 +103,7 @@ internal object HdPlay4uClient {
             val streamId = s.optInt("id", i)
             val printName = s.optString("print_name").takeIf { it.isNotBlank() && !it.equals("null", true) }.orEmpty()
             val scraperLabel = buildString {
-                append("HDPlay4u")
-                if (hasImax) append(" IMAX")
+                append("IMAX")
                 if (printName.isNotBlank()) append(" · ").append(printName)
             }
             out += FrostSource(
