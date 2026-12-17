@@ -370,10 +370,21 @@ internal object FourKHubClient {
                 current = gamer
                 continue
             }
-            val directMatches = Regex(
-                """https?://[^\s"'<>\\]*(?:r2\.cloudflarestorage\.com|pixeldrain\.dev/api/file|fsl|workers\.dev)[^\s"'<>\\]*""",
+            val quotedMatches = Regex(
+                """(?:href|src)=["'](https?://[^"']*(?:r2\.cloudflarestorage\.com|pixeldrain\.dev/api/file|fsl|workers\.dev)[^"']*)["']""",
                 RegexOption.IGNORE_CASE
-            ).findAll(html).map { it.value.replace("&amp;", "&").replace("\\/", "/") }.toList()
+            ).findAll(html).map {
+                it.groupValues[1].trim().replace("&amp;", "&").replace("\\/", "/").replace(" ", "%20")
+            }.toList()
+
+            val directMatches = if (quotedMatches.isNotEmpty()) {
+                quotedMatches
+            } else {
+                Regex(
+                    """https?://[^\s"'<>\\]*(?:r2\.cloudflarestorage\.com|pixeldrain\.dev/api/file|fsl|workers\.dev)[^\s"'<>\\]*""",
+                    RegexOption.IGNORE_CASE
+                ).findAll(html).map { it.value.replace("&amp;", "&").replace("\\/", "/") }.toList()
+            }
 
             for (cand in directMatches) {
                 val lower = cand.lowercase(Locale.ROOT)

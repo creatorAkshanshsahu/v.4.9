@@ -14,9 +14,9 @@ internal object ChannelBranding {
     private val TRUE_4K_RX = Regex(
         """(?i)\b(?:2160p?|4k\s*uhd|uhd\s*4k|ultra\s*hd|travelxp\s*4k|astro\s*(?:super\s*sport\s*)?uhd|bt\s*sport\s*ultimate|sky\s*sports\s*main\s*event\s*uhd|star\s*sports\s*4k|jiocinema\s*4k|eurosport\s*4k|love\s*nature\s*4k|nasa\s*(?:tv\s*)?uhd|fashion\s*(?:tv|4k)|museum\s*4k|festival\s*4k)\b"""
     )
-    private val LEADING_NOISE_RX = Regex("""^\s*(?:\|?[A-Za-z0-9]{1,5}\|?\s*[:|\-/·.]\s*)+""")
+    private val LEADING_NOISE_RX = Regex("""^\s*(?:\|+[A-Za-z0-9]{1,8}\|+\s*|[A-Za-z0-9]{1,8}\s*(?:\|+|:)\s*|[A-Za-z0-9]{2,5}\s+[\-/·]\s+)+""")
     private val LEADING_QUALITY_SPAM_RX = Regex("""^(?:\[?(?:4K|UHD|FHD|HD|HEVC|RAW|VIP|BACKUP|H265)\]?[\s:|/\-·]+)+""", RegexOption.IGNORE_CASE)
-    private val TRAILING_PARENS_QUALITY_RX = Regex("""\s*[\[(](?:4K|UHD|FHD|HEVC|RAW|VIP|MULTI|DUAL)[\])]\s*""", RegexOption.IGNORE_CASE)
+    private val TRAILING_PARENS_QUALITY_RX = Regex("""\s*[\[(](?:4K|UHD|FHD|HEVC|RAW|VIP|MULTI|DUAL)[\])]\.?\s*""", RegexOption.IGNORE_CASE)
     private val TRAILING_FAKE_4K_RX = Regex("""(?i)[\s\-·|]+4k\b(?:\s*(?:uhd|vip|hdr|raw))*\s*$""")
     private val PANEL_NOISE_CATEGORY_RX = Regex("""(?i)\b(?:IN|IND|INDIA|ASIA|UK|US|USA|VIP|RAW|HEVC|4K(?:\s*UHD|\s*HDR)?|UHD|FHD|BACKUP|STARSHARE|FUSION(?:\s*MAX)?|MAXTV)\b""")
     private val PLACEHOLDER_LOGO_RX = Regex("""(?i)/(?:4k|uhd|starshare|maxtv|fusion|fusion4k|default|no[-_]?logo|placeholder|blank|live)\.(?:png|jpg|jpeg|webp)$""")
@@ -171,7 +171,7 @@ internal object ChannelBranding {
      * non-4K SD/HD feeds while retaining `"4K UHD"` for verified 4K/UHD feeds.
      */
     fun cleanChannelName(rawName: String, rawCategory: String = ""): String {
-        val trimmed = rawName.trim()
+        val trimmed = normalizeSuperscripts(rawName).trim()
         if (trimmed.isEmpty()) return ""
         if (isTrue4kChannel(trimmed, rawCategory)) {
             return trimmed
@@ -186,11 +186,22 @@ internal object ChannelBranding {
             .replace(TRAILING_PARENS_QUALITY_RX, " ")
             .replace(TRAILING_FAKE_4K_RX, "")
             .replace(Regex("""\s+4K\s+""", RegexOption.IGNORE_CASE), " ")
+            .replace("_", " ")
             .replace(Regex("""\s+"""), " ")
+            .trim()
+            .trimEnd('.', '|', '-', ':')
             .trim()
         if (cleaned.length < 2) cleaned = trimmed
         return cleaned
     }
+
+    private fun normalizeSuperscripts(input: String): String = input
+        .replace("ᶠᴴᴰ", " FHD")
+        .replace("ᵁᴴᴰ", " UHD")
+        .replace("ᴴᴰ", " HD")
+        .replace("⁴ᵏ", " 4K")
+        .replace("⁴ᴷ", " 4K")
+        .replace("ˢᴰ", " SD")
 
     /** Accurate quality badge derived from verified broadcast capabilities rather than provider `"4K"` spam. */
     fun qualityDesignation(rawName: String, rawCategory: String = ""): String {

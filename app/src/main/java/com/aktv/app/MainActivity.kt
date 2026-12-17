@@ -101,11 +101,14 @@ class MainActivity : AppCompatActivity() {
     ) {
         // Accurate broadcast quality badge derived from raw naming without changing constructor ABI.
         @Transient var qualityTag: String = ""
+        @Transient var sonySports: Boolean = false
+        @Transient var subtitleHint: String = ""
+        @Transient var directStreams: List<TgStream> = emptyList()
         val key: String get() = when {
-            v2 -> "v2:$id"; jio -> "jio:$id"; portal -> if (portalId == 1) "st2:$id" else "st:$id"; xtream -> "xt:$id"; m3u -> "m3u:$id"; else -> id
+            v2 -> "v2:$id"; jio -> "jio:$id"; portal -> if (portalId == 1) "st2:$id" else "st:$id"; xtream -> "xt:$id"; sonySports -> "ss:$id"; m3u -> "m3u:$id"; else -> id
         }
         /** A channel the playlist does not carry at all: only its own page can play it. */
-        val pageOnly: Boolean get() = page != null && !jio && !v2 && !xtream
+        val pageOnly: Boolean get() = page != null && !jio && !v2 && !xtream && !sonySports
     }
     sealed class Tile {
         data class Ch(val c: Channel) : Tile()
@@ -190,6 +193,11 @@ class MainActivity : AppCompatActivity() {
     // TG TV: a plain M3U playlist with a section of its own, fetched the first time that tab opens.
     private var allPlaylist = listOf<Channel>(); private var playlistLoaded = false; private var playlistInFlight = false
     private var playlistMsg = "Loading TG TV channels…"
+    // Sony & Sports (tab = 11): SonyLIV (sliv3.json) + Allinone Sports3 (Sports_data.json) native streams.
+    private var allSonySports = listOf<Channel>()
+    private var sonySportsLoaded = false
+    private var sonySportsInFlight = false
+    private var sonySportsMsg = "Loading SonyLIV & Live Sports…"
     // StarShare / Xtream Codes IPTV section (tab = 9): credentials live privately in aktv_xtream prefs.
     // Filtered channel lists & category rows are prebuilt on background threads so UI-thread tab switches take <1ms.
     private val xtreamPrefs by lazy { getSharedPreferences("aktv_xtream", Context.MODE_PRIVATE) }
@@ -384,6 +392,7 @@ class MainActivity : AppCompatActivity() {
     // TV top bar: Live TV, JioTV, maxTV, Fusion, Movies (with OG), Series, StarShare
     /** Visible sections in top-bar order. Internal tab ids are unchanged, so the screen code below is untouched. */
     private val tabIds = intArrayOf(0, 2, 6, 10, 3, 4, 9)
+    private var phoneTabIds = intArrayOf(0, 2, 6, 10, 3, 4, 9)
     private fun posOf(tabId: Int) = tabIds.indexOf(if (tabId == 8) 3 else tabId).takeIf { it >= 0 } ?: 0
     private val segs by lazy { listOf(segLive, segJio, segPortal, segFusion, segSites, segSeries, segStar) }
     private lateinit var phoneSegs: List<TextView>; private lateinit var phoneSearchBtn: TextView
@@ -502,8 +511,37 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { showAboutSheet() }
             setOnFocusChangeListener { v, f -> focusAnim(v, f) }
         }
-        phoneSegs = listOf(R.id.phoneLive, R.id.phoneJio, R.id.phonePortal, R.id.phoneFusion, R.id.phoneMovies, R.id.phoneSeries, R.id.phoneStar).map { findViewById(it) }
+        val basePhoneSegs = listOf<TextView>(
+            findViewById(R.id.phoneLive),
+            findViewById(R.id.phoneJio),
+            findViewById(R.id.phonePortal),
+            findViewById(R.id.phoneFusion),
+            findViewById(R.id.phoneMovies),
+            findViewById(R.id.phoneSeries),
+            findViewById(R.id.phoneStar)
+        ).toMutableList()
         phoneSearchBtn = findViewById(R.id.phoneSearch)
+        (basePhoneSegs.lastOrNull()?.parent as? LinearLayout)?.let { strip ->
+            val template = basePhoneSegs.last()
+            val sonyPill = TextView(this).apply {
+                id = View.generateViewId()
+                text = "Sony & Sports"
+                textSize = 13f
+                typeface = template.typeface
+                gravity = template.gravity
+                isFocusable = true
+                isClickable = true
+                setPadding(template.paddingLeft, template.paddingTop, template.paddingRight, template.paddingBottom)
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, template.layoutParams?.height ?: LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = (6 * dp).toInt()
+                }
+            }
+            val searchIdx = strip.indexOfChild(phoneSearchBtn)
+            if (searchIdx >= 0) strip.addView(sonyPill, searchIdx) else strip.addView(sonyPill)
+            basePhoneSegs += sonyPill
+            phoneTabIds = intArrayOf(0, 2, 6, 10, 3, 4, 9, 11)
+        }
+        phoneSegs = basePhoneSegs
         heroText = findViewById(R.id.heroText); heroDot = findViewById(R.id.heroDot); heroBadge = findViewById(R.id.heroBadge)
         heroTitle = findViewById(R.id.heroTitle); heroSubheading = findViewById(R.id.heroSubheading)
         heroChips = findViewById(R.id.heroChips); heroTagline = findViewById(R.id.heroTagline)
@@ -684,7 +722,7 @@ class MainActivity : AppCompatActivity() {
         }
         phoneSegs.forEachIndexed { i, tv ->
             tv.background = phoneSegBgs[i]
-            tv.setOnClickListener { switchTab(tabIds[i]) }
+            tv.setOnClickListener { switchTab(phoneTabIds[i]) }
             tv.setOnFocusChangeListener { _, _ -> styleSegs() }
         }
         phoneSearchBtn.background = phoneSegBgs[phoneSegs.size]
@@ -855,8 +893,24 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                     }
+                    runCatching {
+                        val cachedSony = readCache("sony_sliv3.json").orEmpty()
+                        val cachedSports = readCache("sports3_data.json").orEmpty()
+                        if (cachedSony.isNotBlank() || cachedSports.isNotBlank()) {
+                            val entries = AllinoneMediaClient.parseSportsJson(cachedSports).filter { it.isLiveEvent } +
+                                AllinoneMediaClient.parseSonyJson(cachedSony) +
+                                AllinoneMediaClient.parseSportsJson(cachedSports).filterNot { it.isLiveEvent }
+                            val mapped = mapSonySportsEntries(entries)
+                            if (mapped.isNotEmpty()) {
+                                seedAccents(mapped)
+                                runOnUiThread {
+                                    if (!isFinishing && !isDestroyed && allSonySports.isEmpty()) applySonySports(mapped)
+                                }
+                            }
+                        }
+                    }
                 }
-                // Preload all Live TV sections (JioTV, maxTV, Fusion, StarShare, TG TV, TATA) in staggered background
+                // Preload all Live TV sections (JioTV, maxTV, Fusion, StarShare, Sony & Sports, TG TV, TATA) in staggered background
                 // waves right at startup so switching to any tab renders already-loaded channels with zero wait.
                 if (!isFinishing && !isDestroyed && !jioCatalogLoaded && !jioInFlight) loadJioChannels()
                 ui.postDelayed({
@@ -864,6 +918,7 @@ class MainActivity : AppCompatActivity() {
                     if (!portalLoaded && !portalInFlight) loadPortalChannels()
                     if (stalkerAccount2() != null && !portal2Loaded && !portal2InFlight) loadPortal2Channels()
                     if (xtreamAccount().isConfigured && !xtreamLiveLoaded && !xtreamInFlight) loadXtreamCurrentMode(force = false)
+                    if (!sonySportsLoaded && !sonySportsInFlight) loadSonySportsChannels()
                 }, 250)
                 ui.postDelayed({
                     if (isFinishing || isDestroyed) return@postDelayed
@@ -964,6 +1019,7 @@ class MainActivity : AppCompatActivity() {
         "portal" -> visiblePortalChannels().ifEmpty { allPortal }
         "portal2" -> visiblePortal2Channels().ifEmpty { allPortal2 }
         "xtream" -> visibleXtreamChannels().ifEmpty { allXtream }
+        "sonysports" -> allSonySports
         "m3u" -> allPlaylist
         else -> emptyList()
     }
@@ -976,6 +1032,7 @@ class MainActivity : AppCompatActivity() {
             "portal" -> if (!portalLoaded) loadPortalChannels()
             "portal2" -> if (!portal2Loaded) loadPortal2Channels()
             "xtream" -> if (!xtreamAccount().isConfigured) showStarShareDialog() else loadXtreamCurrentMode(force = false)
+            "sonysports" -> if (!sonySportsLoaded && !sonySportsInFlight) loadSonySportsChannels()
             "m3u" -> if (!playlistLoaded) loadPlaylistChannels()
         }
     }
@@ -1139,7 +1196,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Tabs that show a channel list; 3, 4 and 8 (and StarShare VOD modes) are poster shelves. */
-    private val channelsTab get() = tab <= 2 || tab == 5 || tab == 6 || tab == 7 || tab == 10 || (tab == 9 && xtreamMode == 0)
+    private val channelsTab get() = tab <= 2 || tab == 5 || tab == 6 || tab == 7 || tab == 10 || tab == 11 || (tab == 9 && xtreamMode == 0)
     private val vodTab get() = tab == 3 || tab == 4 || tab == 8 || (tab == 9 && xtreamMode != 0)
     private fun vodRowsFor(t: Int) = when (t) {
         3 -> vodRows[0] + ogRows
@@ -1236,14 +1293,14 @@ class MainActivity : AppCompatActivity() {
         }
         segs.forEachIndexed { i, tv -> navStyle(tv, segBgs[i], tv.isFocused, tabIds[i] == tab) }
         roundStyle(searchBtn, searchBg)
-        phoneSegs.forEachIndexed { i, tv -> navStyle(tv, phoneSegBgs[i], tv.isFocused, tabIds[i] == tab, false) }
+        phoneSegs.forEachIndexed { i, tv -> navStyle(tv, phoneSegBgs[i], tv.isFocused, phoneTabIds.getOrNull(i) == tab, false) }
         phoneSearchBtn.contentDescription = when (tab) {
-            3 -> "Search movies"; 4 -> "Search series"; 8 -> "Search OG catalogue"; 9 -> "Search StarShare"; else -> "Search channels"
+            3 -> "Search movies"; 4 -> "Search series"; 8 -> "Search OG catalogue"; 9 -> "Search StarShare"; 11 -> "Search Sony & Sports"; else -> "Search channels"
         }
         navStyle(phoneSearchBtn, phoneSegBgs[phoneSegs.size], phoneSearchBtn.isFocused, false, false)
         flixTabName = when (tab) {
             0 -> "Live TV"; 1 -> "Always on"; 2 -> "JioTV"; 3 -> "Movies"; 4 -> "Series"; 5 -> "TATA"; 6 -> "maxTV"
-            7 -> "TG TV"; 8 -> "OG & Platforms"; 9 -> "StarShare"; 10 -> "Fusion"; else -> "Live TV"
+            7 -> "TG TV"; 8 -> "OG & Platforms"; 9 -> "StarShare"; 10 -> "Fusion"; 11 -> "Sony & Sports"; else -> "Live TV"
         }
         findViewById<TextView>(R.id.sectionTitle).text = FlixView.headerFor(flixTabName, flixChip, vodTab)
         findViewById<TextView>(R.id.sectionKicker).apply {
@@ -1252,6 +1309,7 @@ class MainActivity : AppCompatActivity() {
                 1 -> "PLAY ANYTIME · 24/7"; 2 -> "JIOTV PLAYLIST · NATIVE CLEARKEY"
                 3 -> "YOUR NEXT MOVIE NIGHT"; 4 -> "STORIES THAT KEEP GOING"; 6 -> "MAXTV PORTAL · NATIVE PLAYBACK"
                 10 -> "FUSION PORTAL · NATIVE PLAYBACK"
+                11 -> "SONYLIV & LIVE SPORTS · NATIVE PLAYBACK"
                 7 -> "TG TV PLAYLIST · NATIVE PLAYBACK"
                 8 -> "THEOGPIRATEBOT · NETFLIX · PRIME · HOTSTAR · ANIME"
                 9 -> "STARSHARE · XTREAM CODES · NATIVE PLAYBACK"
@@ -1262,6 +1320,7 @@ class MainActivity : AppCompatActivity() {
         val count = when (tab) {
             0 -> all.size; 1 -> allV2.size; 2 -> allJio.size; 5 -> tataJio.size; 6 -> visiblePortalChannels().size; 7 -> allPlaylist.size
             10 -> visiblePortal2Channels().size
+            11 -> allSonySports.size
             9 -> if (xtreamMode == 0) visibleXtreamChannels().size else vodRowsFor(9).sumOf { it.tiles.size }
             else -> vodRowsFor(tab).sumOf { it.tiles.size }
         }
@@ -1469,6 +1528,7 @@ class MainActivity : AppCompatActivity() {
         addNavVectorItem(R.drawable.ic_luma_movies, "Movies", tabIds[4]) { switchTab(tabIds[4]) }
         addNavVectorItem(R.drawable.ic_luma_series, "Series", tabIds[5]) { switchTab(tabIds[5]) }
         addNavVectorItem(R.drawable.ic_luma_starshare, "StarShare", tabIds[6]) { switchTab(tabIds[6]) }
+        addNavVectorItem(R.drawable.ic_luma_sports, "Sony & Sports", 11) { switchTab(11) }
         addNavVectorItem(R.drawable.ic_luma_bookmark, "My List", null) { switchTab(8) }
         addNavVectorItem(R.drawable.ic_luma_search, "Search", null) { openSearch() }
 
@@ -1753,6 +1813,7 @@ class MainActivity : AppCompatActivity() {
             tab == 5 && tataJio.isEmpty() -> tataMsg
             tab == 6 && allPortal.isEmpty() -> portalMsg
             tab == 10 && allPortal2.isEmpty() -> portal2Msg
+            tab == 11 && allSonySports.isEmpty() -> sonySportsMsg
             tab == 7 && allPlaylist.isEmpty() -> playlistMsg
             tab == 9 && xtreamNeedsStatus() -> xtreamMsg
             tab == 8 && ogRows.isEmpty() -> {
@@ -1863,7 +1924,7 @@ class MainActivity : AppCompatActivity() {
         // stutter on open and die when the JioTV tab was finally opened. It now loads when that tab is opened.
     }
 
-    private fun pool() = when (tab) { 1 -> allV2; 2 -> allJio; 5 -> tataJio; 6 -> visiblePortalChannels(); 7 -> allPlaylist; 9 -> visibleXtreamChannels(); 10 -> visiblePortal2Channels(); else -> all }
+    private fun pool() = when (tab) { 1 -> allV2; 2 -> allJio; 5 -> tataJio; 6 -> visiblePortalChannels(); 7 -> allPlaylist; 9 -> visibleXtreamChannels(); 10 -> visiblePortal2Channels(); 11 -> allSonySports; else -> all }
 
     /** Loads the JioTV m3u8 playlist and builds a channel catalogue from it. */
     /**
@@ -1949,6 +2010,7 @@ class MainActivity : AppCompatActivity() {
         title = "Playlists",
         tiles = listOf(
             Tile.Action("Allinone Live\nMain live shelf", active = tab == 0) { switchTab(0) },
+            Tile.Action("Sony & Sports\nSonyLIV + Live Sports", active = tab == 11) { switchTab(11) },
             Tile.Action("maxTV Playlist\nStalker live TV", active = tab == 6) { switchTab(6) },
             Tile.Action("Fusion Playlist\nYour own portal", active = tab == 10) { switchTab(10) },
             Tile.Action("StarShare\nXtream Live + VOD", active = tab == 9) { switchTab(9) },
@@ -2539,6 +2601,127 @@ class MainActivity : AppCompatActivity() {
             )
         )
         serverIdx = 0
+        startNative()
+    }
+
+    private fun mapSonySportsEntries(entries: List<AllinoneMediaClient.Entry>): List<Channel> =
+        entries.map { e ->
+            Channel(
+                id = e.id,
+                name = e.name,
+                category = e.category,
+                logo = e.logo
+            ).also { ch ->
+                ch.sonySports = true
+                ch.directStreams = e.streams
+                ch.subtitleHint = e.subtitle
+                ch.qualityTag = if (e.isLiveEvent) "LIVE HD" else ChannelBranding.qualityDesignation(e.name, e.category)
+            }
+        }
+
+    private fun loadSonySportsChannels(force: Boolean = false) {
+        if (sonySportsInFlight || (sonySportsLoaded && !force)) return
+        sonySportsInFlight = true
+        sonySportsMsg = "Loading SonyLIV & Live Sports…"
+        if (tab == 11) updateStatus()
+        submit(io) {
+            var sonyRaw = ""
+            var sportsRaw = ""
+            var firstErr: Exception? = null
+            try {
+                sonyRaw = get(AllinoneMediaClient.SONY_CATALOG_URL, accept = "application/json, text/plain, */*")
+                if (sonyRaw.isNotBlank()) writeCache("sony_sliv3.json", sonyRaw)
+            } catch (e: Exception) {
+                firstErr = e
+                sonyRaw = readCache("sony_sliv3.json").orEmpty()
+            }
+            try {
+                sportsRaw = get(AllinoneMediaClient.SPORTS_DATA_URL, accept = "application/json, text/plain, */*")
+                if (sportsRaw.isNotBlank()) writeCache("sports3_data.json", sportsRaw)
+            } catch (e: Exception) {
+                if (firstErr == null) firstErr = e
+                sportsRaw = readCache("sports3_data.json").orEmpty()
+            }
+            val sonyEntries = runCatching { AllinoneMediaClient.parseSonyJson(sonyRaw) }.getOrDefault(emptyList())
+            val sportsEntries = runCatching { AllinoneMediaClient.parseSportsJson(sportsRaw) }.getOrDefault(emptyList())
+            val combined = sportsEntries.filter { it.isLiveEvent } + sonyEntries + sportsEntries.filterNot { it.isLiveEvent }
+            val mapped = mapSonySportsEntries(combined)
+            seedAccents(mapped)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                sonySportsInFlight = false
+                sonySportsLoaded = mapped.isNotEmpty()
+                if (mapped.isNotEmpty()) {
+                    applySonySports(mapped)
+                } else {
+                    sonySportsMsg = firstErr?.let { "Sony & Sports didn't load (${why(it)}). Select this tab again to retry." }
+                        ?: "No SonyLIV or live sports streams available right now."
+                    if (tab == 11) updateStatus()
+                }
+            }
+        }
+    }
+
+    private fun applySonySports(list: List<Channel>) {
+        if (list == allSonySports) return
+        allSonySports = list; seedAccents(list); updateStatus()
+        if (tab == 11) {
+            refreshRows()
+            if (intro.visibility != View.VISIBLE && currentFocus == null) rowsView.requestFocus()
+        } else if (tab == 0) {
+            scheduleRefreshRowsKeepFocus()
+        }
+        if (searchShown) updateResults()
+    }
+
+    private fun sonySportsRows(channels: List<Channel>): List<Row> = buildList {
+        add(playlistSwitcherRow())
+        if (channels.isEmpty() && sonySportsInFlight) {
+            add(Row("Loading SonyLIV & Live Sports…", List(8) { Tile.Skeleton }))
+            return@buildList
+        }
+        val liveEvents = channels.filter { it.category.startsWith("Live Sports", ignoreCase = true) }
+        val sonyLive = channels.filter { it.category.startsWith("SonyLIV", ignoreCase = true) }
+        val upcomingSports = channels.filter { it.category.startsWith("Sports ·", ignoreCase = true) }
+        if (liveEvents.isNotEmpty()) add(Row("Live Sports · Now Playing", liveEvents.map { Tile.Ch(it) }))
+        if (sonyLive.isNotEmpty()) add(Row("SonyLIV · All Channels", sonyLive.map { Tile.Ch(it) }))
+        add(Row(FAV, favTiles()))
+        addAll(recentRow())
+        for ((catName, items) in liveEvents.groupBy { it.category }) {
+            if (items.isNotEmpty()) add(Row(catName, items.take(80).map { Tile.Ch(it) }))
+        }
+        for ((catName, items) in sonyLive.groupBy { it.category }) {
+            if (items.size > 1 && !catName.equals("SonyLIV", ignoreCase = true)) {
+                add(Row(catName, items.map { Tile.Ch(it) }))
+            }
+        }
+        for ((catName, items) in upcomingSports.groupBy { it.category }) {
+            if (items.isNotEmpty()) add(Row(catName, items.take(60).map { Tile.Ch(it) }))
+        }
+    }
+
+    private fun playSonySportsChannel(ch: Channel) {
+        ++playToken
+        resolveJob?.cancel(true)
+        val streams = ch.directStreams.ifEmpty {
+            allSonySports.firstOrNull { it.key == ch.key }?.directStreams.orEmpty()
+        }
+        nativeProviders = emptyList(); nextNativeProvider = 0; nativePassFresh = false
+        currentNativeProvider = LiveProvider.TG
+        providerWindow.enter(SystemClock.elapsedRealtime())
+        releasePlayer(); spinner.visibility = View.GONE
+        if (streams.isEmpty()) {
+            nativeSources = emptyList()
+            if (!advancePlayChain(ch)) fail("${ch.name} has no active stream right now.")
+            return
+        }
+        nativeSources = streams
+        val saved = prefs.getString("source_${ch.key}", null)
+        val rememberedIdx = streams.indexOfFirst { sourceKey(it) == saved }
+        serverIdx = if (rememberedIdx in streams.indices) rememberedIdx else 0
+        infoNext.text = "Sony & Sports · ${streams[serverIdx].label}"
+        infoNext.visibility = View.VISIBLE
+        playMsg(null)
         startNative()
     }
 
@@ -3475,6 +3658,7 @@ class MainActivity : AppCompatActivity() {
             ?: allV2.firstOrNull { it.key == key }
             ?: allPortal.firstOrNull { it.key == key }
             ?: allPortal2.firstOrNull { it.key == key }
+            ?: allSonySports.firstOrNull { it.key == key }
             ?: allPlaylist.firstOrNull { it.key == key }
             ?: allXtream.firstOrNull { it.key == key }
 
@@ -3538,6 +3722,9 @@ class MainActivity : AppCompatActivity() {
             }
             if (!alwaysOn && xtreamFeaturedCached.isNotEmpty()) {
                 add(Row("StarShare · Playlist", xtreamFeaturedCached.take(24).map { Tile.Ch(it) }))
+            }
+            if (!alwaysOn && allSonySports.isNotEmpty()) {
+                add(Row("SonyLIV & Live Sports", allSonySports.take(24).map { Tile.Ch(it) }))
             }
             if (!alwaysOn) add(Row("Trending Now", trend, landscape = trendingTitles.isNotEmpty()))
             add(Row(FAV, favTiles()))
@@ -3817,6 +4004,7 @@ class MainActivity : AppCompatActivity() {
             7 -> playlistRows(allPlaylist)
             9 -> xtreamRows()
             10 -> fusionRows(allPortal2)
+            11 -> sonySportsRows(allSonySports)
             else -> { loadVod(tab); continueRow() + vodRowsFor(tab).ifEmpty { loadingRowsFor(tab) } }
         }
         val finalRows = viewRows(computed)
@@ -3871,6 +4059,7 @@ class MainActivity : AppCompatActivity() {
                 if (t == 6 && !portalLoaded) loadPortalChannels(force = true)
                 if (t == 6 && stalkerAccount2() != null && !portal2Loaded) loadPortal2Channels(force = true)
                 if (t == 10) { if (stalkerAccount2() != null) loadPortal2Channels(force = true) else showMaxTvDialog() }
+                if (t == 11 && !sonySportsInFlight) { loadSonySportsChannels(force = true); return }
                 if (t == 7 && !playlistLoaded && !playlistInFlight) loadPlaylistChannels()
                 if (t == 0 && trendingTitles.isEmpty()) loadHomeTrending()
                 return
@@ -3881,6 +4070,7 @@ class MainActivity : AppCompatActivity() {
             if (t == 6 && !portalLoaded) loadPortalChannels()
             if (t == 6 && stalkerAccount2() != null && !portal2Loaded) loadPortal2Channels()
             if (t == 10) loadPortal2Channels()
+            if (t == 11 && !sonySportsLoaded && !sonySportsInFlight) loadSonySportsChannels()
             if (t == 7 && !playlistLoaded) loadPlaylistChannels()
             if (t == 0 && trendingTitles.isEmpty()) loadHomeTrending()
             if (t == 9) {
@@ -3978,6 +4168,7 @@ class MainActivity : AppCompatActivity() {
         1, 2, 5, 7 -> featuredChannels(pool()).firstOrNull()?.let { Tile.Ch(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull()
         6 -> portalFeaturedCached.firstOrNull()?.let { Tile.Ch(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull()
         10 -> portal2FeaturedCached.firstOrNull()?.let { Tile.Ch(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull()
+        11 -> allSonySports.firstOrNull()?.let { Tile.Ch(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull()
         9 -> when {
             !xtreamAccount().isConfigured -> null
             xtreamMode == 0 -> xtreamFeaturedCached.firstOrNull()?.let { Tile.Ch(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull()
@@ -4158,6 +4349,7 @@ class MainActivity : AppCompatActivity() {
                     t.c.v2 -> allV2
                     t.c.jio -> if (tab == 5 && tataJio.isNotEmpty()) tataJio else allJio
                     t.c.xtream -> visibleXtreamChannels()
+                    t.c.sonySports -> allSonySports
                     t.c.portal -> if (t.c.portalId == 1) visiblePortal2Channels() else visiblePortalChannels()
                     t.c.m3u -> allPlaylist
                     else -> all
@@ -4448,12 +4640,14 @@ class MainActivity : AppCompatActivity() {
                         2 -> jioMsg.ifBlank { "JIOTV" }
                         6 -> portalMsg.ifBlank { "MAXTV" }
                         10 -> portal2Msg.ifBlank { "FUSION" }
+                        11 -> sonySportsMsg.ifBlank { "SONYLIV & LIVE SPORTS" }
                         else -> "LIVE · FILMS · SERIES"
                     }
                     heroTitle.text = when (tab) {
                         2 -> "JioTV"
                         6 -> "maxTV"
                         10 -> "Fusion"
+                        11 -> "Sony & Sports"
                         else -> "STREAMR"
                     }
                     heroSubheading.text = "A clearer view of what’s next."
@@ -4489,7 +4683,7 @@ class MainActivity : AppCompatActivity() {
                 }.getOrNull()
             } else null
             // The site's own guide only knows the site's channels; a playlist channel is never in it.
-            val tgFallback = if (guideHasSchedule(community) || guideHasSchedule(xtreamEpg) || c.jio || c.portal || c.m3u || c.xtream) null
+            val tgFallback = if (guideHasSchedule(community) || guideHasSchedule(xtreamEpg) || c.jio || c.portal || c.m3u || c.xtream || c.sonySports) null
                 else try { Epg.parse(get("$GUIDE/${c.id}", 2)) } catch (_: Exception) { null }
             val guide = community?.takeIf(::guideHasSchedule)
                 ?: xtreamEpg?.takeIf(::guideHasSchedule)
@@ -4526,7 +4720,7 @@ class MainActivity : AppCompatActivity() {
                 val updates = ArrayList<Pair<String, String>>(batch.size)
                 for (ch in batch) {
                     val community = try { ExternalEpg.guide(applicationContext, ch.id, ch.name) } catch (_: Exception) { null }
-                    val tgFallback = if (guideHasSchedule(community) || ch.jio || ch.portal || ch.m3u || ch.xtream) null
+                    val tgFallback = if (guideHasSchedule(community) || ch.jio || ch.portal || ch.m3u || ch.xtream || ch.sonySports) null
                         else try { Epg.parse(get("$GUIDE/${ch.id}", 2)) } catch (_: Exception) { null }
                     val guide = community?.takeIf(::guideHasSchedule)
                         ?: tgFallback?.takeIf(::guideHasSchedule)
@@ -4879,6 +5073,7 @@ class MainActivity : AppCompatActivity() {
         // A portal channel has no site provider and no playlist entry: the portal itself issues its URL.
         if (ch.portal) { resolvePortalChannel(ch); return }
         if (ch.xtream) { playXtreamChannel(ch); return }
+        if (ch.sonySports) { playSonySportsChannel(ch); return }
         // A playlist channel carries its own address: hand it to the player, resolving nothing.
         if (ch.m3u) { playPlaylistChannel(ch, fresh); return }
         val token = ++playToken
@@ -5592,6 +5787,11 @@ class MainActivity : AppCompatActivity() {
             val now = SystemClock.elapsedRealtime()
             if (startupBudget.expired(now)) {
                 activeAttempt?.timeout()
+                val expiredCh = shown.getOrNull(current)
+                if (expiredCh != null && advancePlayChain(expiredCh)) {
+                    if (playbackActive) ui.postDelayed(this, 500)
+                    return
+                }
                 fail("No playable picture within 60 seconds. Hold OK to retry.")
                 return
             }
@@ -5699,6 +5899,13 @@ class MainActivity : AppCompatActivity() {
     private fun refreshNativeCredentials(code: Int?): Boolean {
         val ch = shown.getOrNull(current) ?: return false
         val provider = currentNativeProvider
+        if (ch.sonySports) return false
+        if (code == 403 && !ch.portal && !ch.xtream && orderedTwins(ch).any { it.key !in chainTried }) {
+            // An untried working twin exists in Fusion / maxTV / StarShare / Sony & Sports: fail over immediately
+            // instead of re-fetching an expired upstream site cookie on the same refused provider.
+            recovery.skip(nativeSources.indices.filter { LiveProviders.provider(nativeSources[it]) == provider })
+            return false
+        }
         if (startupBudget.expired(SystemClock.elapsedRealtime()) || providerWindow.expired(SystemClock.elapsedRealtime()) ||
             !authRecovery.retry(provider, code)) return false
         freshCredentialProviders.add(provider)
@@ -5756,6 +5963,11 @@ class MainActivity : AppCompatActivity() {
         if (code != 403 || !playbackActive) return false
         val ch = shown.getOrNull(current) ?: return false
         val provider = currentNativeProvider
+        if (orderedTwins(ch).any { it.key !in chainTried }) {
+            // An untried subscription twin exists (Fusion / maxTV / StarShare / Sony): skip backoff delays on refused site tokens.
+            recovery.skip(nativeSources.indices.filter { LiveProviders.provider(nativeSources[it]) == provider })
+            return false
+        }
         if (FreshRefusalPolicy.shouldMoveToAlternateProvider(provider, code, provider in freshCredentialProviders)) {
             // A fresh JJTV source already failed at HTTP 403. Retrying its stale/unchanged media
             // URL delays a provider that may work; retire this JJTV turn and let native fallback run.
@@ -5856,14 +6068,15 @@ class MainActivity : AppCompatActivity() {
         poll()
     }
 
-    /** Same channel, every working subscription: portals first, then StarShare, JioTV, and Live TV. */
+    /** Same channel, every working subscription: portals first, then StarShare, Sony & Sports, JioTV, and Live TV. */
     private fun orderedTwins(ch: Channel): List<Channel> {
         val pools = when {
-            ch.portal && ch.portalId == 1 -> listOf(allPortal, allXtream, allJio, all)
-            ch.portal -> listOf(allPortal2, allXtream, allJio, all)
-            ch.xtream -> listOf(allPortal2, allPortal, allJio, all)
-            ch.jio -> listOf(allPortal2, allPortal, allXtream, all)
-            else -> listOf(allPortal2, allPortal, allXtream, allJio)
+            ch.portal && ch.portalId == 1 -> listOf(allPortal, allXtream, allSonySports, allJio, all)
+            ch.portal -> listOf(allPortal2, allXtream, allSonySports, allJio, all)
+            ch.xtream -> listOf(allPortal2, allPortal, allSonySports, allJio, all)
+            ch.sonySports -> listOf(allPortal2, allPortal, allXtream, allJio, all)
+            ch.jio -> listOf(allPortal2, allPortal, allXtream, allSonySports, all)
+            else -> listOf(allPortal2, allPortal, allXtream, allSonySports, allJio)
         }
         return PortalFallback.twinIndices(ch.name, pools.map { pool -> pool.map { it.name } })
             .map { (pool, item) -> pools[pool][item] }
@@ -5936,14 +6149,15 @@ class MainActivity : AppCompatActivity() {
             }
             is PlaybackRecovery.Action.MoreSources -> loadMoreNative(ch, action.fresh || nativePassFresh, reason)
             PlaybackRecovery.Action.Refresh -> {
-                // StarShare deterministic stream URLs do not rotate on refresh; once primary + sibling
-                // feeds have all been tried, jump straight to cross-subscription failover.
-                if (ch.xtream) {
+                // StarShare and Sony/Sports deterministic stream URLs do not rotate on single-channel TG refresh;
+                // once primary + sibling feeds have all been tried, jump straight to cross-subscription failover.
+                if (ch.xtream || ch.sonySports) {
                     if (!advancePlayChain(ch)) fail("$reason. Hold OK to reload or choose another channel.")
                 } else if (ch.portal || ch.m3u) {
                     if (ch.m3u && ch.tvg.isNotBlank()) TgServers.invalidate(ch.tvg)
                     resolveAndStart(ch, fresh = true)
                 } else {
+                    if (orderedTwins(ch).any { it.key !in chainTried } && advancePlayChain(ch)) return
                     if (ch.jio) TgServers.invalidateJio() else TgServers.invalidate(ch.id, ch.v2)
                     resolveAndStart(ch, fresh = true)
                 }
@@ -5981,7 +6195,7 @@ class MainActivity : AppCompatActivity() {
         val ch = shown.getOrNull(current) ?: return
         recovery.reset(); beginNativeSession(ch)
         chainTried.add(ch.key)
-        if (!ch.xtream && !ch.portal && !ch.m3u) TgServers.invalidate(ch.id, ch.v2)
+        if (!ch.xtream && !ch.portal && !ch.m3u && !ch.sonySports) TgServers.invalidate(ch.id, ch.v2)
         if (ch.m3u && ch.tvg.isNotBlank()) TgServers.invalidate(ch.tvg)
         resolveAndStart(ch, fresh = true)
     }
@@ -5990,19 +6204,21 @@ class MainActivity : AppCompatActivity() {
         val ch = shown.getOrNull(current) ?: return
         if (sourceMenu?.isShowing == true) return
         val choices = ArrayList<Pair<String, () -> Unit>>()
-        if (!ch.xtream && !ch.portal && !ch.m3u) {
+        if (!ch.xtream && !ch.portal && !ch.m3u && !ch.sonySports) {
             choices.add("Automatic native source" to { selectNativeProvider(null) })
             choices.add("Channel playback status / report" to { showChannelHealthReport() })
             choices.add("Check all live and 24/7 channels on this device" to { startChannelHealthScan() })
         }
         nativeSources.forEachIndexed { index, source ->
-            val provider = if (XtreamClient.isXtreamStream(source)) source.label else providerName(LiveProviders.provider(source))
+            val provider = if (ch.sonySports || XtreamClient.isXtreamStream(source)) source.label else providerName(LiveProviders.provider(source))
             val type = source.type.uppercase()
             val selected = if (index == serverIdx) "Now playing · " else ""
             choices.add("${selected}Server ${index + 1} · $provider · $type" to { selectNativeServer(index) })
         }
         if (ch.xtream) {
             choices.add("StarShare account & server…" to { showStarShareDialog() })
+        } else if (ch.sonySports) {
+            choices.add("Reload SonyLIV & Sports feeds…" to { loadSonySportsChannels(force = true) })
         } else if (!ch.portal && !ch.m3u) {
             if (!ch.v2) choices.add("${if (requestedProvider(ch) == LiveProvider.JJTV) "Selected · " else ""}Use ${LiveProviders.displayName(LiveProvider.JJTV)} only (native)" to { selectNativeProvider(LiveProvider.JJTV) })
             choices.add("${if (requestedProvider(ch) == LiveProvider.TG) "Selected · " else ""}Use TG TV only (native)" to { selectNativeProvider(LiveProvider.TG) })
@@ -7696,6 +7912,7 @@ class MainActivity : AppCompatActivity() {
             7 -> playlistRows(allPlaylist)
             9 -> xtreamRows()
             10 -> fusionRows(allPortal2)
+            11 -> sonySportsRows(allSonySports)
             else -> continueRow() + vodRowsFor(tab)
         }
         val finalRows = viewRows(computed)
@@ -7838,7 +8055,8 @@ class MainActivity : AppCompatActivity() {
                     nowCaption.text = when {
                         t.c.v2 -> "Always-on · no schedule feed"
                         else -> Epg.captionFor(Epg.cached(t.c.id)?.now)
-                            ?: if (t.c.xtream) "StarShare · ${t.c.category}"
+                            ?: if (t.c.sonySports) t.c.subtitleHint.ifBlank { t.c.category }
+                            else if (t.c.xtream) "StarShare · ${t.c.category}"
                             else if (t.c.portal) "${portalName(t.c.portalId)} · ${t.c.category}"
                             else "Programme guide on focus"
                     }
@@ -7894,7 +8112,8 @@ class MainActivity : AppCompatActivity() {
                                 if (nowCaption.tag == t.c.key) nowCaption.text = when {
                                     t.c.v2 -> "Always-on · no schedule feed"
                                     else -> Epg.captionFor(guide?.now)
-                                        ?: if (t.c.xtream) "StarShare · ${t.c.category}"
+                                        ?: if (t.c.sonySports) t.c.subtitleHint.ifBlank { t.c.category }
+                                        else if (t.c.xtream) "StarShare · ${t.c.category}"
                                         else if (t.c.portal) "${portalName(t.c.portalId)} · ${t.c.category}"
                                         else "Programme information unavailable"
                                 }

@@ -48,7 +48,7 @@ class MobileHomeActivity : AppCompatActivity() {
     private var tvs: List<CastSender.Tv> = emptyList()
     private var discovery: CastSender.Discovery? = null
 
-    private data class LiveItem(val provider: String, val id: String, val name: String, val logo: String, val category: String, val v2: Boolean = false, val cmd: String = "")
+    private data class LiveItem(val provider: String, val id: String, val name: String, val logo: String, val category: String, val v2: Boolean = false, val cmd: String = "", val streams: List<TgStream> = emptyList())
 
     // Home front-page state.
     private var heroTitles: List<Movies.Title> = emptyList()
@@ -69,7 +69,7 @@ class MobileHomeActivity : AppCompatActivity() {
     }
 
     // Live state: each provider loads once, on demand.
-    private var providerTabs = listOf("All", "TG", "Jio", "TATA", "Portal", "Portal 2", "Xtream")
+    private var providerTabs = listOf("All", "Sony & Sports", "TG", "Jio", "TATA", "Portal", "Portal 2", "Xtream")
     private val liveCache = HashMap<String, List<LiveItem>>()
     private val liveLoading = HashSet<String>()
     private val liveErrors = HashMap<String, String>()
@@ -729,6 +729,9 @@ class MobileHomeActivity : AppCompatActivity() {
             "Portal 2" -> stalkerItems("Portal 2", StalkerAccount(
                 StalkerAccount.FUSION_DEFAULT_PORTAL, StalkerAccount.FUSION_DEFAULT_MAC,
                 StalkerAccount.FUSION_DEFAULT_SERIAL, ""), "portal2_endpoint")
+            "Sony & Sports" -> AllinoneMediaClient.fetchAll().map { e ->
+                LiveItem("Sony & Sports", e.id, e.name, e.logo, e.category, streams = e.streams)
+            }
             "Xtream" -> {
                 val account = XtreamAccount.INBUILT
                 if (!account.isConfigured) emptyList()
@@ -782,6 +785,12 @@ class MobileHomeActivity : AppCompatActivity() {
     /** Resolve one channel to playable streams on a worker thread. Null when it stays dark. */
     private fun liveCommand(item: LiveItem): MobilePlayerActivity.LiveCommand? = runCatching {
         when (item.provider) {
+            "Sony & Sports" -> {
+                val streams = item.streams
+                if (streams.isEmpty()) return null
+                MobilePlayerActivity.LiveCommand(item.name,
+                    streams.map { MobilePlayerActivity.StreamRef(it.url, it.type, MobilePlayerActivity.extraOf(it)) })
+            }
             "Xtream" -> {
                 val account = XtreamAccount.INBUILT
                 val streams = XtreamClient.liveStreamsFor(account, item.id)

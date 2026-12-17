@@ -20,6 +20,14 @@ class PortalFallbackTest {
     @Test fun `language stays part of the identity`() {
         assertEquals(-1, PortalFallback.matchIndex("Star Sports 1 Hindi", listOf("Star Sports 1 Tamil", "Star Sports 1")))
         assertEquals(0, PortalFallback.matchIndex("Star Sports 1 Hindi", listOf("Star Sports 1 Hindi HD")))
+        assertEquals(0, PortalFallback.matchIndex("Star Sports 1 Hindi", listOf("CRIC || Star Sports 1 HD Hindi")))
+    }
+
+    @Test fun `unqualified Nick and Sony aliases match portal variants cleanly`() {
+        assertEquals(1, PortalFallback.matchIndex("Nick", listOf("Pogo", "Nick_Hindi")))
+        assertEquals(1, PortalFallback.matchIndex("Nick", listOf("Pogo", "Nickelodeon HD+")))
+        assertEquals(0, PortalFallback.matchIndex("Nick", listOf("IN | NICK (4K).")))
+        assertEquals(0, PortalFallback.matchIndex("Sony Sports Ten 1 HD", listOf("Sony Ten 1 FHD")))
     }
 
     @Test fun `no match and empty input stay a miss`() {

@@ -118,6 +118,8 @@ class MoviePlayerActivity : Activity() {
     private var titleName = ""
     private var expectedRuntimeMinutes = 0
     private var pinnedOg = false
+    private val expiredFourKHubItemIds = LinkedHashSet<String>()
+    private var expiredFourKHubTitle: FrostTitle? = null
     private var directSources = emptyList<FrostSource>()
     private var initialized = false
     private var foreground = false
@@ -2063,13 +2065,20 @@ class MoviePlayerActivity : Activity() {
         showDialog(hubDialog)
 
         val reqTitle = title
+        if (expiredFourKHubTitle != reqTitle) {
+            expiredFourKHubTitle = reqTitle
+            expiredFourKHubItemIds.clear()
+        }
         val preferHi = prefs.getString("preferred_audio_lang", "hi").orEmpty().let { it.isBlank() || it.equals("hi", true) || it.equals("hin", true) }
         io.submit {
             val catalog = runCatching { FourKHubClient.fetchCatalog(reqTitle) }.getOrDefault(emptyList())
-                .sortedByDescending {
-                    if (preferHi) it.language.contains("hindi", true) || it.language.contains("multi", true)
-                    else it.language.contains("english", true) || it.language.contains("multi", true)
-                }
+                .sortedWith(
+                    compareBy<FourKHubClient.HubCatalogItem> { it.id in expiredFourKHubItemIds }
+                        .thenByDescending {
+                            if (preferHi) it.language.contains("hindi", true) || it.language.contains("multi", true)
+                            else it.language.contains("english", true) || it.language.contains("multi", true)
+                        }
+                )
             ui.post {
                 if (!foreground || isDestroyed || title != reqTitle || dialog !== hubDialog) return@post
                 listBox.removeAllViews()
@@ -2078,10 +2087,10 @@ class MoviePlayerActivity : Activity() {
                         text = "No direct 4k-Hub streams found for this title."
                         textSize = 14f; setTextColor(0xFFF87171.toInt()); setPadding(px(8), px(12), px(8), px(12))
                     })
-                    return@post
                 }
                 for (item in catalog) {
                     val active = currentSource?.identity?.startsWith("${item.id}_") == true
+                    val isKnownExpired = item.id in expiredFourKHubItemIds
                     val row = LinearLayout(this@MoviePlayerActivity).apply {
                         id = View.generateViewId()
                         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -2090,8 +2099,16 @@ class MoviePlayerActivity : Activity() {
                         wireDialogRowFocus(
                             this,
                             active = active,
-                            baseStroke = if (active) 0xFFFFC46B.toInt() else 0x2CE7EDF4.toInt(),
-                            baseFill = if (active) 0xFF1F1B14.toInt() else 0xFF13141B.toInt(),
+                            baseStroke = when {
+                                active -> 0xFFFFC46B.toInt()
+                                isKnownExpired -> 0x55F87171
+                                else -> 0x2CE7EDF4.toInt()
+                            },
+                            baseFill = when {
+                                active -> 0xFF1F1B14.toInt()
+                                isKnownExpired -> 0xFF1A1114.toInt()
+                                else -> 0xFF13141B.toInt()
+                            },
                             radiusDp = 12f
                         )
                         setOnClickListener {
@@ -2102,20 +2119,62 @@ class MoviePlayerActivity : Activity() {
                             message("Connecting 4k-Hub · ${item.sizeLabel.ifBlank { item.qualityLabel }}…", true)
                             io.submit {
                                 val resolvedMirrors = runCatching { FourKHubClient.resolveItem(item) }.getOrDefault(emptyList())
-                                ui.post {
-                                    if (!this@MoviePlayerActivity.foreground || isDestroyed || title != reqTitle) return@post
-                                    if (resolvedMirrors.isNotEmpty()) {
+                                if (resolvedMirrors.isNotEmpty()) {
+                                    ui.post {
+                                        if (!this@MoviePlayerActivity.foreground || isDestroyed || title != reqTitle) return@post
                                         downSourceIdentities.removeAll { it.startsWith("${item.id}_") }
                                         softwareRetried.remove(FrostProvider.OG)
                                         asyncCodecRetried.removeAll { it.startsWith("${item.id}_") }
                                         ogCache = (resolvedMirrors + ogCache).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
                                         val otherHub = ogCache.filter { it.scraperName.contains("4k-Hub", true) && resolvedMirrors.none { m -> m.identity == it.identity } }
-                                        val siblings = resolvedMirrors + otherHub
-                                        begin(FrostProvider.OG, resolvedMirrors.first(), overrideSources = siblings)
+                                        begin(FrostProvider.OG, resolvedMirrors.first(), overrideSources = resolvedMirrors + otherHub)
+                                    }
+                                    return@submit
+                                }
+                                // Probe remaining 4k-Hub catalog sizes automatically so user isn't forced to tap each expired mirror manually.
+                                expiredFourKHubItemIds += item.id
+                                var fallbackItem: FourKHubClient.HubCatalogItem? = null
+                                var fallbackMirrors: List<FrostSource> = emptyList()
+                                val candidates = catalog.filter { it.id != item.id && it.id !in expiredFourKHubItemIds }
+                                for (alt in candidates) {
+                                    ui.post {
+                                        if (this@MoviePlayerActivity.foreground && !isDestroyed && title == reqTitle) {
+                                            message("Checking 4k-Hub · ${alt.sizeLabel.ifBlank { alt.qualityLabel }}…", true)
+                                        }
+                                    }
+                                    val found = runCatching { FourKHubClient.resolveItem(alt) }.getOrDefault(emptyList())
+                                    if (found.isNotEmpty()) {
+                                        fallbackItem = alt
+                                        fallbackMirrors = found
+                                        break
+                                    }
+                                    expiredFourKHubItemIds += alt.id
+                                }
+                                val chosenItem = fallbackItem
+                                val chosenMirrors = fallbackMirrors
+                                ui.post {
+                                    if (!this@MoviePlayerActivity.foreground || isDestroyed || title != reqTitle) return@post
+                                    if (chosenItem != null && chosenMirrors.isNotEmpty()) {
+                                        downSourceIdentities.removeAll { it.startsWith("${chosenItem.id}_") }
+                                        softwareRetried.remove(FrostProvider.OG)
+                                        asyncCodecRetried.removeAll { it.startsWith("${chosenItem.id}_") }
+                                        ogCache = (chosenMirrors + ogCache).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
+                                        val otherHub = ogCache.filter { it.scraperName.contains("4k-Hub", true) && chosenMirrors.none { m -> m.identity == it.identity } }
+                                        Toast.makeText(
+                                            this@MoviePlayerActivity,
+                                            "Switched to working 4k-Hub ${chosenItem.sizeLabel.ifBlank { chosenItem.qualityLabel }}",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                        begin(FrostProvider.OG, chosenMirrors.first(), overrideSources = chosenMirrors + otherHub)
                                     } else {
+                                        pinnedOg = false
                                         spinner.visibility = View.GONE
-                                        Toast.makeText(this@MoviePlayerActivity, "This 4k-Hub mirror expired — pick another 4k-Hub size.", Toast.LENGTH_SHORT).show()
-                                        showFourKHubStreamsDialog()
+                                        Toast.makeText(
+                                            this@MoviePlayerActivity,
+                                            "All 4k-Hub mirrors quota-exceeded for this title — pick another server.",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                        showServersPanel()
                                     }
                                 }
                             }
@@ -2124,17 +2183,50 @@ class MoviePlayerActivity : Activity() {
                     val col = LinearLayout(this@MoviePlayerActivity).apply { orientation = LinearLayout.VERTICAL }
                     col.addView(TextView(this@MoviePlayerActivity).apply {
                         text = item.displayTitle; textSize = 13.5f
-                        setTextColor(if (active) 0xFFFFC46B.toInt() else Color.WHITE)
+                        setTextColor(when {
+                            active -> 0xFFFFC46B.toInt()
+                            isKnownExpired -> 0xFFFCA5A5.toInt()
+                            else -> Color.WHITE
+                        })
                         typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
                     })
                     col.addView(TextView(this@MoviePlayerActivity).apply {
-                        text = "4k-Hub Direct · ${if (item.hevc) "HEVC" else "H.264"} · Stays inside 4k-Hub"
-                        textSize = 11f; setTextColor(0xFF94A3B8.toInt())
+                        text = if (isKnownExpired) {
+                            "4k-Hub Mirror Quota Exceeded · Pick another server below"
+                        } else {
+                            "4k-Hub Direct · ${if (item.hevc) "HEVC" else "H.264"} · Auto-checks backup sizes if expired"
+                        }
+                        textSize = 11f
+                        setTextColor(if (isKnownExpired) 0xFFF87171.toInt() else 0xFF94A3B8.toInt())
                     })
                     row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
                     if (active) row.addView(TextView(this@MoviePlayerActivity).apply { text = "✓"; textSize = 15f; setTextColor(0xFFFFC46B.toInt()) })
                     listBox.addView(row)
                 }
+                val altRow = LinearLayout(this@MoviePlayerActivity).apply {
+                    id = View.generateViewId()
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(px(14), px(11), px(14), px(11))
+                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(4) }
+                    wireDialogRowFocus(
+                        this,
+                        active = false,
+                        baseStroke = 0x5538BDF8,
+                        baseFill = 0xFF101926.toInt(),
+                        radiusDp = 12f
+                    )
+                    setOnClickListener {
+                        dialog?.dismiss()
+                        pinnedOg = false
+                        showServersPanel()
+                    }
+                }
+                altRow.addView(TextView(this@MoviePlayerActivity).apply {
+                    text = "Switch Server  ·  Mahalala · Icemango · IMAX HD"
+                    textSize = 13f; setTextColor(0xFF38BDF8.toInt())
+                    typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
+                })
+                listBox.addView(altRow)
                 focusFirstInteractive(listBox)
             }
         }
