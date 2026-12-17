@@ -1702,25 +1702,33 @@ class MoviePlayerActivity : Activity() {
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
         val interactiveRows = ArrayList<View>()
-        val activeScraper = currentSource?.scraperName.orEmpty()
-        val serverVariants = (ogCache + sources)
-            .filter {
-                !downSourceIdentities.contains(it.identity) &&
-                    (activeScraper.isBlank() || it.scraperName.equals(activeScraper, true))
-            }
-            .distinctBy { "${it.language}|${it.quality}|${it.url}" }
+        val activeScraper = currentSource?.scraperName?.trim().orEmpty()
+        val serverVariants = if (activeScraper.isBlank()) {
+            emptyList()
+        } else {
+            (ogCache + sources)
+                .filter {
+                    !downSourceIdentities.contains(it.identity) &&
+                        !FourKHubClient.isExpiredSignedUrl(it.url) &&
+                        it.scraperName.equals(activeScraper, true)
+                }
+                .distinctBy { "${it.language}|${it.quality}|${it.url}" }
+        }
         if (serverVariants.size > 1) {
             listBox.addView(TextView(this).apply {
-                text = "SOURCE (${activeScraper.ifBlank { "STREAM" }})"
+                text = "SOURCE ($activeScraper)"
                 textSize = 11f; letterSpacing = 0.08f; setTextColor(0xFF94A3B8.toInt())
                 setPadding(px(4), px(4), px(4), px(6))
                 typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_bold)
             })
             for (variant in serverVariants) {
                 val active = currentSource?.identity == variant.identity
-                val langPrefix = variant.language.takeIf { it.isNotBlank() && !variant.quality.contains(it, true) }?.let { "$it : " }.orEmpty()
-                val titleText = "$langPrefix${variant.quality.ifBlank { "Auto" }}"
-                val subText = "${variant.format.name}${if (variant.hevc == true) " · HEVC" else ""}"
+                val isMkv = FrostMedia.isMatroskaSource(variant)
+                val cleanQual = if (isMkv) variant.quality.replace(Regex("""\s*·\s*MKV\b""", RegexOption.IGNORE_CASE), "").trim() else variant.quality
+                val langPrefix = variant.language.takeIf { it.isNotBlank() && !cleanQual.contains(it, true) }?.let { "$it : " }.orEmpty()
+                val titleText = "$langPrefix${cleanQual.ifBlank { "Auto" }}"
+                val protoLabel = if (isMkv) "MKV" else variant.format.name
+                val subText = "$protoLabel${if (variant.hevc == true) " · HEVC" else ""}"
                 val row = LinearLayout(this).apply {
                     id = View.generateViewId()
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -2236,12 +2244,14 @@ class MoviePlayerActivity : Activity() {
                 }
             }
             for (src in resolved) {
+                if (FourKHubClient.isExpiredSignedUrl(src.url) && currentSource?.identity != src.identity) continue
                 val active = currentSource?.identity == src.identity
                 val isDown = downSourceIdentities.contains(src.identity)
                 val name = src.scraperName.removePrefix("VidEmbed · ").ifBlank { src.provider.label }
                 val audio = src.language.ifBlank { "Multi / Original" }
-                val qual = src.quality.ifBlank { "Auto" }
-                val proto = src.format.name
+                val isMkv = FrostMedia.isMatroskaSource(src)
+                val qual = (if (isMkv) src.quality.replace(Regex("""\s*·\s*MKV\b""", RegexOption.IGNORE_CASE), "").trim() else src.quality).ifBlank { "Auto" }
+                val proto = if (isMkv) "MKV" else src.format.name
                 val detail = "$audio  ·  $qual  ·  $proto" + if (isDown) "  ·  Failed" else ""
                 addServerCard(name, detail, active, isDown) {
                     dialog?.dismiss()

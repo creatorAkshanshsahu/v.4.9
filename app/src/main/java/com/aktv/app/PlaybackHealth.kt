@@ -25,6 +25,9 @@ internal class PlaybackHealth(
     private var playbackStarted = false
     private var lastBufferedMs = -1L
     private var lastGrowthAt = startedAt
+    private var wasBuffering = false
+    private var rebufferCount = 0
+    private var firstRebufferAt = 0L
 
     fun videoProgress(now: Long) { lastVideoProgress.set(now); videoFrames.incrementAndGet() }
     fun firstFrame(now: Long) { hasVideoFrame = true; videoProgress(now) }
@@ -37,7 +40,7 @@ internal class PlaybackHealth(
      */
     fun sample(now: Long, state: State, playing: Boolean, positionMs: Long, wantsPlayback: Boolean = true,
                bufferedMs: Long = -1): Result {
-        if (!wantsPlayback) { bufferSince = null; stableSince = null; return Result() }
+        if (!wantsPlayback) { bufferSince = null; stableSince = null; wasBuffering = false; return Result() }
         if (state == State.ENDED) return Result(Failure.ENDED)
         if (bufferedMs >= 0) {
             if (lastBufferedMs >= 0 && bufferedMs > lastBufferedMs) lastGrowthAt = now
@@ -52,9 +55,24 @@ internal class PlaybackHealth(
         }
         if (state == State.BUFFERING) {
             stableSince = null
+            if (!wasBuffering) {
+                wasBuffering = true
+                if (rebufferCount == 0 || now - firstRebufferAt > 60_000) {
+                    rebufferCount = 1
+                    firstRebufferAt = now
+                } else {
+                    rebufferCount++
+                }
+            }
             val since = bufferSince ?: now.also { bufferSince = it }
+            // Chronic trickle protection: an encoder-starved feed (e.g. 0.4 Mbps on an FHD/4K channel)
+            // keeps trickling bytes so lastGrowthAt advances, yet repeatedly stalls every 1-2s of playback.
+            if (rebufferCount >= 3 && now - since >= 3_500) {
+                return Result(Failure.BUFFERING)
+            }
             return if (now - since >= stallTimeoutMs && now - lastGrowthAt >= stallTimeoutMs) Result(Failure.BUFFERING) else Result()
         }
+        wasBuffering = false
         bufferSince = null
         val frameAt = lastVideoProgress.get()
         val recentPicture = !expectsVideo || (hasVideoFrame && frameAt != Long.MIN_VALUE && now - frameAt <= 3_000)
@@ -66,6 +84,10 @@ internal class PlaybackHealth(
         }
         val since = stableSince ?: now.also { stableSince = it; stablePosition = positionMs; stableFrames = videoFrames.get() }
         val progressed = if (expectsVideo) videoFrames.get() > stableFrames + 1 else positionMs - stablePosition >= 1_000
+        if (now - since >= 10_000 && progressed) {
+            // Ten seconds of uninterrupted real-time playback clears any transient rebuffer count.
+            rebufferCount = 0
+        }
         if (!reportedStable && now - since >= 30_000 && progressed) {
             reportedStable = true
             return Result(stable = true)

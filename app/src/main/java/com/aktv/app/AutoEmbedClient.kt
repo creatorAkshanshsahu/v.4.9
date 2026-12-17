@@ -379,12 +379,13 @@ internal object AutoEmbedClient {
             if (isHtmlLandingUrl(url, rawQual)) {
                 url = resolveLandingMediaUrl(url, referer) ?: continue
             }
+            if (FourKHubClient.isExpiredSignedUrl(url)) continue
             if (!seenUrls.add(url)) continue
             val (parsedLang, baseQual) = parseNxshaQualityLabel(rawQual, entry.language)
             val parsedQual = if ((rawType == "mkv" || url.substringBefore('?').endsWith(".mkv", true) || url.contains(".mkv", true)) && !baseQual.contains("MKV", true)) {
                 "$baseQual · MKV"
             } else baseQual
-            val isHlsUrl = url.contains(".m3u8", true) || url.contains("getm3u8", true) || url.contains("playlist", true)
+            val isHlsUrl = url.contains(".m3u8", true) || url.contains("getm3u8", true) || url.contains("playlist", true) || url.contains("/stream2/", true)
             val format = when {
                 rawType == "dash" || url.contains(".mpd", true) -> VodFormat.DASH
                 rawType == "hls" || rawType == "m3u8" || isHlsUrl -> VodFormat.HLS
@@ -407,6 +408,9 @@ internal object AutoEmbedClient {
                     apiHeaders.filterKeys {
                         !it.equals("referer", true) && !it.equals("origin", true) && !it.equals("user-agent", true)
                     } + mapOf("User-Agent" to "okhttp/4.12.0")
+                }
+                url.contains("r2.cloudflarestorage.com", true) || url.contains("pixeldrain.dev", true) -> {
+                    mapOf("User-Agent" to UA)
                 }
                 apiHeaders.isNotEmpty() -> apiHeaders
                 else -> mapOf(
@@ -669,13 +673,14 @@ internal object AutoEmbedClient {
         val pool = Executors.newFixedThreadPool(7) { r -> Thread(r, "aktv-nx-resolve").apply { isDaemon = true } }
         val out = ArrayList<FrostSource>()
         val seenUrls = HashSet<String>()
-        // Nitro (fast multi-audio HLS) + Mahalala (2160p 4K & Hindi 1080p direct MP4s) lead parallel lookup.
+        // Icemango (fast Hindi/Multi HLS), Mahalala (2160p 4K & Hindi 1080p direct MP4s), CastVid, AwsPly, StremFx, and Nitro run in parallel.
         val primaryEntries = listOf(
-            DEFAULT_NXSHA_SERVERS[3], // Nitro - [Multi-Lang]
+            DEFAULT_NXSHA_SERVERS[6], // Icemango (Hindi / IN fast HLS)
             DEFAULT_NXSHA_SERVERS[0], // Mahalala - [Multi-Lang] (2160p 4K + Hindi MP4)
             DEFAULT_NXSHA_SERVERS[2], // CastVid
+            DEFAULT_NXSHA_SERVERS[4], // AwsPly-[Multi-Lang]
             DEFAULT_NXSHA_SERVERS[7], // StremFx (StreamFlix MKV/MP4)
-            DEFAULT_NXSHA_SERVERS[4]  // AwsPly-[Multi-Lang]
+            DEFAULT_NXSHA_SERVERS[3]  // Nitro - [Multi-Lang]
         )
         var resolvedSubs: List<FrostSubtitle> = emptyList()
         try {
@@ -701,7 +706,7 @@ internal object AutoEmbedClient {
                 }
             }
             val startMs = System.currentTimeMillis()
-            val hardDeadlineMs = startMs + 7_500L
+            val hardDeadlineMs = startMs + 11_500L
             var graceDeadlineMs = hardDeadlineMs
             var completed = 0
             var mahalalaFinished = false
@@ -745,7 +750,16 @@ internal object AutoEmbedClient {
         } else out
         val sorted = finalList.sortedWith(
             compareByDescending<FrostSource> { langScore(it.language, preferHindi = true) }
-                .thenBy { if (it.scraperName.contains("Nitro", true)) 0 else 1 }
+                .thenBy {
+                    when {
+                        it.scraperName.contains("Icemango", true) -> 0
+                        it.scraperName.contains("Mahalala", true) -> 0
+                        it.scraperName.contains("CastVid", true) -> 1
+                        it.scraperName.contains("AwsPly", true) -> 1
+                        it.scraperName.contains("Nitro", true) -> 3
+                        else -> 2
+                    }
+                }
                 .thenByDescending { playableResRank(it.quality) }
         )
         // Guarantee non-Hindi dubs never crowd out Original 2160p/1080p or Nitro in OgNative's preflight slice.

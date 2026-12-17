@@ -27,7 +27,30 @@ internal object FourKHubClient {
     private const val CACHE_TTL_MS = 12 * 60_000L
 
     // Known suspended/NotEntitled Cloudflare R2 buckets observed on older HubCloud mirrors.
-    private val DEAD_R2_PREFIXES = listOf("e3e6566c13b3d740733c1c229e6b3683.r2.cloudflarestorage.com")
+    internal val DEAD_R2_PREFIXES = listOf("e3e6566c13b3d740733c1c229e6b3683.r2.cloudflarestorage.com")
+
+    /** Detects expired CloudFront (`Expires=`) or AWS SigV4 / Cloudflare R2 (`X-Amz-Date` + `X-Amz-Expires`) URLs. */
+    internal fun isExpiredSignedUrl(rawUrl: String, nowEpochSec: Long = System.currentTimeMillis() / 1000L): Boolean {
+        val lower = rawUrl.lowercase(Locale.ROOT)
+        if (DEAD_R2_PREFIXES.any { lower.contains(it) }) return true
+        if (Regex("""//pixel\.[^/]*workers\.dev""").containsMatchIn(lower)) return true
+
+        Regex("""[?&]expires=(\d{9,11})\b""", RegexOption.IGNORE_CASE).find(rawUrl)?.groupValues?.getOrNull(1)?.toLongOrNull()?.let { exp ->
+            if (exp in 1_600_000_000L..4_000_000_000L && exp + 30L < nowEpochSec) return true
+        }
+        val amzDate = Regex("""[?&]X-Amz-Date=(\d{8}T\d{6}Z)""", RegexOption.IGNORE_CASE).find(rawUrl)?.groupValues?.getOrNull(1)
+        val amzExp = Regex("""[?&]X-Amz-Expires=(\d+)""", RegexOption.IGNORE_CASE).find(rawUrl)?.groupValues?.getOrNull(1)?.toLongOrNull()
+        if (amzDate != null && amzExp != null) {
+            val issuedSec = runCatching {
+                val sdf = java.text.SimpleDateFormat("yyyyMMdd'T'HHmmss'Z'", Locale.US).apply {
+                    timeZone = java.util.TimeZone.getTimeZone("UTC")
+                }
+                (sdf.parse(amzDate)?.time ?: 0L) / 1000L
+            }.getOrDefault(0L)
+            if (issuedSec > 1_600_000_000L && issuedSec + amzExp + 30L < nowEpochSec) return true
+        }
+        return false
+    }
 
     data class HubCatalogItem(
         val id: String,
@@ -272,6 +295,53 @@ internal object FourKHubClient {
             )
     }
 
+    private val probeHttp: OkHttpClient by lazy {
+        http.newBuilder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
+            .callTimeout(8, TimeUnit.SECONDS)
+            .build()
+    }
+
+    /** True when [url] answers a ranged read with real media bytes (Matroska / MP4 / TS), not an error page. */
+    internal fun looksLikeMedia(code: Int, contentType: String, head: ByteArray): Boolean {
+        if (code !in 200..299) return false
+        val ct = contentType.lowercase(Locale.ROOT)
+        if (ct.contains("text/html") || ct.contains("json") || ct.contains("xml")) return false
+        val ebml = head.size >= 4 && head[0] == 0x1A.toByte() && head[1] == 0x45.toByte() && head[2] == 0xDF.toByte() && head[3] == 0xA3.toByte()
+        val ftyp = head.size >= 8 && head[4] == 'f'.code.toByte() && head[5] == 't'.code.toByte() && head[6] == 'y'.code.toByte() && head[7] == 'p'.code.toByte()
+        val ts = head.isNotEmpty() && head[0] == 0x47.toByte()
+        return ebml || ftyp || ts || ct.startsWith("video/") || ct.contains("octet-stream")
+    }
+
+    private fun probeMirrors(candidates: List<String>): List<String> {
+        if (candidates.isEmpty()) return candidates
+        val pool = Executors.newFixedThreadPool(candidates.size.coerceAtMost(4)) { r ->
+            Thread(r, "aktv-4khub-probe").apply { isDaemon = true }
+        }
+        return try {
+            val jobs = candidates.map { u ->
+                u to pool.submit(Callable {
+                    runCatching {
+                        probeHttp.newCall(
+                            Request.Builder().url(u).header("User-Agent", UA).header("Range", "bytes=0-1023").build()
+                        ).execute().use { resp ->
+                            val head = resp.body?.byteStream()?.use { s ->
+                                val buf = ByteArray(16); var n = 0
+                                while (n < buf.size) { val r = s.read(buf, n, buf.size - n); if (r <= 0) break; n += r }
+                                buf.copyOf(n)
+                            } ?: ByteArray(0)
+                            looksLikeMedia(resp.code, resp.header("Content-Type").orEmpty(), head)
+                        }
+                    }.getOrDefault(false)
+                })
+            }
+            jobs.filter { (_, f) -> runCatching { f.get(9, TimeUnit.SECONDS) }.getOrDefault(false) }.map { it.first }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
     fun resolveItem(item: HubCatalogItem): List<FrostSource> {
         val now = System.currentTimeMillis()
         itemSourceCache[item.linkUrl]?.takeIf { it.untilMs > now && it.sources.isNotEmpty() }?.let { return it.sources }
@@ -307,7 +377,7 @@ internal object FourKHubClient {
 
             for (cand in directMatches) {
                 val lower = cand.lowercase(Locale.ROOT)
-                if (DEAD_R2_PREFIXES.any { lower.contains(it) }) continue
+                if (isExpiredSignedUrl(cand)) continue
                 if (lower.endsWith(".js") || lower.endsWith(".css") || lower.endsWith(".png")) continue
                 if (lower.contains("hbplay.pages.dev")) continue
                 urls += cand
@@ -322,17 +392,19 @@ internal object FourKHubClient {
             current = nextHop
         }
 
-        val qualText = buildString {
+        val baseQualText = buildString {
             append(item.qualityLabel)
             if (item.sizeLabel.isNotBlank()) append(" · ").append(item.sizeLabel)
-            append(" · MKV")
         }
-        val orderedUrls = urls.sortedBy { u ->
+        // Every mirror is probed before it is offered: HubCloud pages routinely list Google-Drive
+        // relays that answer `403 download quota exceeded` and R2 buckets that were suspended, and
+        // handing those to the player is what made every 4k-Hub row show "Failed".
+        val orderedUrls = probeMirrors(urls.toList()).sortedBy { u ->
             val l = u.lowercase(Locale.ROOT)
             when {
-                l.contains("pixeldrain.dev") -> 0
-                l.contains("r2.cloudflarestorage.com") -> 1
-                l.contains("workers.dev") -> 2
+                l.contains("r2.cloudflarestorage.com") -> 0
+                l.contains("workers.dev") -> 1
+                l.contains("pixeldrain.dev") -> 2
                 else -> 3
             }
         }
@@ -340,14 +412,20 @@ internal object FourKHubClient {
             val mirrorTag = when {
                 u.contains("pixeldrain", true) -> "Pixel"
                 u.contains("r2.cloudflarestorage.com", true) -> "FSL R2"
-                else -> "Mirror ${idx + 1}"
+                orderedUrls.size > 1 -> "Mirror ${idx + 1}"
+                else -> ""
+            }
+            val fullQual = buildString {
+                append(baseQualText)
+                if (mirrorTag.isNotBlank()) append(" · ").append(mirrorTag)
+                append(" · MKV")
             }
             FrostSource(
                 provider = FrostProvider.OG,
                 identity = "${item.id}_m${idx}_${u.hashCode()}",
                 url = u,
                 format = VodFormat.MP4,
-                quality = "$qualText · $mirrorTag",
+                quality = fullQual,
                 language = item.language,
                 hevc = item.hevc,
                 headers = mapOf("User-Agent" to UA),

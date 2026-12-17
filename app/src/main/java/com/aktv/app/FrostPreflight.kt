@@ -46,6 +46,10 @@ internal object FrostPreflight {
                 val baseUri = response.request.url.toString()
                 if (!verifyHlsReachable(http, baseUri, body)) return Verdict.DEAD
             }
+            if (v == Verdict.ALIVE && source.format == VodFormat.DASH) {
+                val baseUri = response.request.url.toString()
+                if (!verifyDashReachable(http, baseUri, body)) return Verdict.DEAD
+            }
             v
         }
     } catch (_: Exception) {
@@ -86,6 +90,22 @@ internal object FrostPreflight {
             }
             resolved
         }.getOrNull()
+    }
+
+    /** Probe the first DASH initialization segment so expired Edge-Cache-Cookie MPDs (HTTP 403) are rejected upfront. */
+    private fun verifyDashReachable(http: okhttp3.OkHttpClient, mpdUrl: String, mpdBody: String): Boolean {
+        val tmpl = Regex("""initialization=["']([^"']+)["']""").find(mpdBody)?.groupValues?.getOrNull(1) ?: return true
+        val repId = Regex("""<Representation[^>]*\bid=["']([^"']+)["']""").find(mpdBody)?.groupValues?.getOrNull(1) ?: return true
+        val relPath = tmpl.replace("\$RepresentationID\$", repId)
+        if (relPath.contains('$')) return true
+        val initUrl = runCatching { mpdUrl.toHttpUrlOrNull()?.resolve(relPath)?.toString() }.getOrNull() ?: return true
+        return try {
+            http.newCall(Request.Builder().url(initUrl).get().header("Range", "bytes=0-511").build()).execute().use { resp ->
+                resp.code < 400 && !resp.header("Content-Type").orEmpty().contains("html", true)
+            }
+        } catch (_: Exception) {
+            true
+        }
     }
 
     /** Enough of an answer to recognise a playlist, and no more. */
@@ -129,13 +149,19 @@ internal object FrostPreflight {
         return try {
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(maxWaitSeconds)
             val jobs = sources.map { source -> pool.submit(Callable { check(source) }) }
-            val alive = ArrayList<FrostSource>(sources.size)
+            val confirmedAlive = ArrayList<FrostSource>(sources.size)
+            val unknown = ArrayList<FrostSource>(sources.size)
             for ((index, job) in jobs.withIndex()) {
                 val remainNs = (deadline - System.nanoTime()).coerceAtLeast(10_000_000L)
                 val verdict = try { job.get(remainNs, TimeUnit.NANOSECONDS) } catch (_: Exception) { job.cancel(true); Verdict.UNKNOWN }
-                if (verdict != Verdict.DEAD) alive += sources[index]
+                when (verdict) {
+                    Verdict.ALIVE -> confirmedAlive += sources[index]
+                    Verdict.UNKNOWN -> unknown += sources[index]
+                    Verdict.DEAD -> Unit
+                }
             }
-            if (alive.isEmpty()) emptyList() else alive
+            val combined = confirmedAlive + unknown
+            if (combined.isEmpty()) emptyList() else combined
         } finally {
             pool.shutdownNow()
         }

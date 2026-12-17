@@ -198,8 +198,8 @@ internal object XtreamClient {
     private val playbackClient: OkHttpClient by lazy {
         safeBuildHttp(
             OkHttpClient.Builder()
-                .connectTimeout(10, TimeUnit.SECONDS)
-                .readTimeout(20, TimeUnit.SECONDS)
+                .connectTimeout(8, TimeUnit.SECONDS)
+                .readTimeout(12, TimeUnit.SECONDS)
                 .followRedirects(true)
                 .followSslRedirects(true)
                 .addNetworkInterceptor { chain ->
@@ -218,8 +218,8 @@ internal object XtreamClient {
     private val stalkerPlaybackClient: OkHttpClient by lazy {
         safeBuildHttp(
             OkHttpClient.Builder()
-                .connectTimeout(10, TimeUnit.SECONDS)
-                .readTimeout(20, TimeUnit.SECONDS)
+                .connectTimeout(8, TimeUnit.SECONDS)
+                .readTimeout(12, TimeUnit.SECONDS)
                 .followRedirects(true)
                 .followSslRedirects(true)
                 .addNetworkInterceptor { chain ->
@@ -752,8 +752,147 @@ internal object XtreamClient {
             omitOrigin = true
         )
 
-        // HLS (.m3u8) first: raw MPEG-TS (.ts) lags/stutters on many networks while HLS plays smoothly.
-        return listOf(hlsStream, tsStream, directStream)
+        val formats = allowedFormats.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }
+        val hlsOnly = "m3u8" in formats && "ts" !in formats && "mpegts" !in formats
+        // StarShare panels (livebox.pro) frequently stall/time out on .m3u8 generation while .ts redirects
+        // in <2s to a live MPEG-TS edge token. Prefer .ts whenever allowed; keep .m3u8 only when HLS-only or as fallback.
+        return if (hlsOnly) {
+            listOf(hlsStream, tsStream, directStream)
+        } else {
+            listOf(tsStream, directStream, hlsStream)
+        }
+    }
+
+    private val SIBLING_NOISE_TOKENS = setOf(
+        "hd", "fhd", "uhd", "4k", "8k", "sd", "hq", "hevc", "h265", "h264", "raw", "vip", "in", "ind", "india", "cric"
+    )
+    private val SIBLING_REGIONAL_LANGS = setOf(
+        "tamil", "telugu", "kannada", "malayalam", "bengali", "bangla", "marathi",
+        "gujarati", "punjabi", "odia", "oriya", "assamese", "bhojpuri", "urdu"
+    )
+    private val SIBLING_ALL_LANGS = SIBLING_REGIONAL_LANGS + setOf("hindi", "hin", "english", "eng", "dual", "multi")
+
+    internal data class SiblingCandidate(
+        val streamId: String,
+        val name: String,
+        val qualityTag: String
+    )
+
+    internal fun siblingCoreAndLang(name: String): Pair<String, String> {
+        val tokens = name.lowercase(Locale.ROOT)
+            .split(Regex("[^a-z0-9]+"))
+            .filter { it.isNotEmpty() }
+        var detectedLang = ""
+        val core = ArrayList<String>(tokens.size)
+        for (t in tokens) {
+            when {
+                t == "hindi" || t == "hin" -> if (detectedLang.isEmpty()) detectedLang = "hindi"
+                t == "english" || t == "eng" -> if (detectedLang.isEmpty()) detectedLang = "english"
+                t in SIBLING_REGIONAL_LANGS -> if (detectedLang.isEmpty()) detectedLang = t
+                t in SIBLING_NOISE_TOKENS || t == "dual" || t == "multi" || t == "audio" -> Unit
+                else -> core += t
+            }
+        }
+        return core.joinToString("") to detectedLang
+    }
+
+    /**
+     * Finds alternate StarShare feeds for the exact same channel (e.g. when `Star Sports 2 (4K)` `98865`
+     * is encoder-starved at 0.5 Mbps while `Star Sports 2 Hindi (FHD)` `213049` runs cleanly at 14.5 Mbps).
+     * Never crosses channel numbers (`Star Sports 1` != `Star Sports 2`) and never switches Hindi/English
+     * channels onto regional Tamil/Telugu feeds.
+     */
+    fun findSiblingFeeds(
+        targetId: String,
+        targetName: String,
+        candidates: List<SiblingCandidate>,
+        preferHindi: Boolean = true,
+        maxSiblings: Int = 4
+    ): List<SiblingCandidate> {
+        val cleanTargetId = targetId.trim()
+        val (targetCore, targetLang) = siblingCoreAndLang(targetName)
+        if (targetCore.length < 3) return emptyList()
+        val targetIsRegional = targetLang in SIBLING_REGIONAL_LANGS
+
+        return candidates.asSequence()
+            .filter { it.streamId.trim() != cleanTargetId }
+            .mapNotNull { cand ->
+                val (candCore, candLang) = siblingCoreAndLang(cand.name)
+                if (candCore != targetCore) return@mapNotNull null
+                if (targetIsRegional && candLang != targetLang) return@mapNotNull null
+                if (!targetIsRegional && candLang in SIBLING_REGIONAL_LANGS) return@mapNotNull null
+
+                val langRank = when {
+                    targetLang.isNotEmpty() && candLang == targetLang -> 0
+                    preferHindi && candLang == "hindi" -> 1
+                    !preferHindi && candLang == "english" -> 1
+                    candLang.isEmpty() -> 2
+                    candLang == "hindi" || candLang == "english" -> 3
+                    else -> 4
+                }
+                val qUpper = cand.qualityTag.uppercase(Locale.ROOT)
+                // FHD and HD hardware transcoders on StarShare are significantly steadier than overloaded 4K relays.
+                val qualityRank = when {
+                    qUpper == "FHD" -> 0
+                    qUpper == "HD" -> 1
+                    qUpper.contains("4K") || qUpper.contains("UHD") -> 2
+                    else -> 3
+                }
+                Triple(cand, langRank, qualityRank)
+            }
+            .sortedWith(compareBy({ it.second }, { it.third }))
+            .map { it.first }
+            .distinctBy { it.streamId.trim() }
+            .take(maxSiblings)
+            .toList()
+    }
+
+    /**
+     * Builds primary + sibling StarShare `.ts` candidates followed by `.m3u8` fallback so ExoPlayer
+     * and the manual Server menu can immediately step past a stalled panel encoder.
+     */
+    fun liveStreamsWithSiblings(
+        account: XtreamAccount,
+        streamId: String,
+        channelName: String,
+        siblingsPool: List<SiblingCandidate>,
+        allowedFormats: List<String> = listOf("ts", "m3u8"),
+        workingOrigin: String = account.normalizedOrigin,
+        preferHindi: Boolean = true
+    ): List<TgStream> {
+        val primary = liveStreamsFor(account, streamId, allowedFormats, workingOrigin)
+        val siblings = findSiblingFeeds(streamId, channelName, siblingsPool, preferHindi = preferHindi)
+        if (siblings.isEmpty()) return primary
+
+        val origin = workingOrigin.ifBlank { account.normalizedOrigin }.trimEnd('/')
+        val u = encodeSegment(account.username)
+        val p = encodeSegment(account.password)
+        val headers = mapOf("User-Agent" to PLAYER_USER_AGENT)
+
+        val result = ArrayList<TgStream>(primary.size + siblings.size)
+        // Put primary MPEG-TS first
+        val primaryTs = primary.firstOrNull { it.type == "ts" } ?: primary.first()
+        result += primaryTs
+
+        // Next: sibling MPEG-TS feeds (e.g. Hindi FHD 14.5 Mbps, English HD 1.5 Mbps)
+        siblings.forEachIndexed { idx, sib ->
+            val qSuffix = sib.qualityTag.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+            result += TgStream(
+                label = "StarShare · ${sib.name}$qSuffix",
+                url = "$origin/live/$u/$p/${sib.streamId.trim()}.ts",
+                type = "ts",
+                headers = headers,
+                requestOrigin = XTREAM_ORIGIN_TAG,
+                omitReferrer = true,
+                omitOrigin = true
+            )
+        }
+
+        // Finally: remaining primary fallbacks (Direct / HLS)
+        for (s in primary) {
+            if (s.url != primaryTs.url) result += s
+        }
+        return result
     }
 
     fun vodSourcesFor(
@@ -885,13 +1024,13 @@ internal object XtreamClient {
             else -> {
                 // Keep open-GOP non-IDR recovery without FLAG_DETECT_ACCESS_UNITS: IPTV broadcasts
                 // frequently omit standard H.264 AUD NALs, and splitting without them causes a black screen.
+                // Do not attach LiveConfiguration targetOffsetMs to unseekable progressive HTTP MPEG-TS streams.
                 val extractors = DefaultExtractorsFactory()
                     .setTsExtractorMode(TsExtractor.MODE_MULTI_PMT)
                     .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
-                    .setTsExtractorTimestampSearchBytes(600 * 188)
+                    .setTsExtractorTimestampSearchBytes(1800 * 188)
                 val item = MediaItem.Builder()
                     .setUri(source.url)
-                    .setLiveConfiguration(liveCfg)
                     .setMimeType(MimeTypes.VIDEO_MP2T)
                     .build()
                 ProgressiveMediaSource.Factory(data, extractors)

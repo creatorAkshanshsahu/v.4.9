@@ -162,7 +162,7 @@ internal object OgNative {
         }
         val collected = LinkedHashMap<String, List<FrostSource>>()
         val startMs = System.currentTimeMillis()
-        val hardDeadlineMs = startMs + 8_200L
+        val hardDeadlineMs = startMs + 12_000L
         var graceDeadlineMs = hardDeadlineMs
         var finished = 0
         try {
@@ -223,7 +223,10 @@ internal object OgNative {
         if (ogDirect.isNotEmpty()) {
             report = notes.joinToString("\n")
             outcome = notes.joinToString(" · ").take(320)
-            synchronized(memo) { memo[memoKey(title)] = Memo(System.currentTimeMillis() + 10 * 60_000L, ogDirect) }
+            // Keep TTL short (3 min) when short-lived Edge-Cache-Cookie DASH sources are present.
+            val hasEdgeCookie = ogDirect.any { src -> src.headers.keys.any { it.equals("cookie", true) } }
+            val ttlMs = if (hasEdgeCookie) 3 * 60_000L else 10 * 60_000L
+            synchronized(memo) { memo[memoKey(title)] = Memo(System.currentTimeMillis() + ttlMs, ogDirect) }
             return ogDirect
         }
         // Fallback when AutoEmbed, VidEmbed, VidLink, Elfura, and VidRift have no stream (bounded 10s budget).

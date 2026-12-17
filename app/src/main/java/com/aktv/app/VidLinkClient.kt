@@ -127,6 +127,14 @@ internal class VidLinkClient(
         private val SIGMA = intArrayOf(0x61707865, 0x3320646e, 0x79622d32, 0x6b206574) // "expand 32-byte k"
         private val POLY_P = BigInteger.ONE.shiftLeft(130).subtract(BigInteger.valueOf(5))
         private val MOVIEBOX_HOSTS = listOf("hakunaymatata.com", "inmoviebox.com", "aoneroom.com")
+        private val HONEYPOT_HOSTS = listOf("fzmovies.cms", "example.invalid", "localhost")
+
+        private fun isHoneypotUrl(rawUrl: String): Boolean {
+            val host = rawUrl.toHttpUrlOrNull()?.host?.lowercase(Locale.US)
+                ?: rawUrl.substringAfter("://", "").substringBefore('/').lowercase(Locale.US)
+            if (host.isBlank() || host.endsWith(".cms")) return true
+            return HONEYPOT_HOSTS.any { host == it || host.endsWith(".$it") }
+        }
 
         @Volatile private var defaultHttpClientRef: OkHttpClient? = null
         private val defaultHttpClient: OkHttpClient
@@ -237,7 +245,7 @@ internal class VidLinkClient(
 
             // 1. Adaptive DASH or HLS stream (`stream.playlist` + `stream.playlistHeaders`)
             val playlist = stream.optString("playlist").trim()
-            if (playlist.startsWith("https://", ignoreCase = true) || playlist.startsWith("http://", ignoreCase = true)) {
+            if ((playlist.startsWith("https://", ignoreCase = true) || playlist.startsWith("http://", ignoreCase = true)) && !isHoneypotUrl(playlist)) {
                 val playlistHeaders = parseHeaders(stream.optJSONObject("playlistHeaders"))
                 val combinedHeaders = if (playlistHeaders.isNotEmpty()) playlistHeaders + streamHeaders else streamHeaders
                 val headers = if (combinedHeaders.isNotEmpty()) combinedHeaders
@@ -257,7 +265,8 @@ internal class VidLinkClient(
                     format = playlistFmt,
                     quality = "Auto",
                     language = "Multi-Audio",
-                    hevc = null,
+                    // VidLink mwVault DASH (`sbcdn7.hakunaymatata.com`) encodes video as HEVC (`hev1.1.6.L90.90`).
+                    hevc = if (playlistFmt == VodFormat.DASH) true else null,
                     headers = headers,
                     subtitles = captions,
                     credentialOrigin = playlist,
@@ -286,6 +295,7 @@ internal class VidLinkClient(
                     val qObj = qualities.optJSONObject(key) ?: continue
                     val url = qObj.optString("url").trim()
                     if (!url.startsWith("https://", ignoreCase = true) && !url.startsWith("http://", ignoreCase = true)) continue
+                    if (isHoneypotUrl(url)) continue
                     val rank = key.filter { it.isDigit() }.toIntOrNull() ?: 0
                     val label = if (rank > 0) "${rank}p" else key.ifBlank { "HD" }
                     val codec = qObj.optString("codecName").lowercase(Locale.US)

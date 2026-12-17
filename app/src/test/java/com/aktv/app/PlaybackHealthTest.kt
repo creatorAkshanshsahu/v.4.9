@@ -141,4 +141,26 @@ class PlaybackHealthTest {
         budget.clear()
         assertFalse(budget.expired(500_000))
     }
+
+    @Test fun `chronic rebuffering trickle feed fails over on third stall despite arriving bytes`() {
+        val health = PlaybackHealth(0)
+        health.firstFrame(0)
+        // Rebuffer #1 (trickling bytes)
+        assertNull(health.sample(1_000, buffering, false, 500, true, 200).failure)
+        assertNull(health.sample(3_000, buffering, false, 500, true, 600).failure)
+        // Plays 1 second, drains buffer
+        health.videoProgress(4_000)
+        assertNull(health.sample(4_000, ready, true, 1_500, true, 0).failure)
+        // Rebuffer #2
+        assertNull(health.sample(5_000, buffering, false, 1_500, true, 300).failure)
+        // Plays 1 second, drains buffer
+        health.videoProgress(8_000)
+        assertNull(health.sample(8_000, ready, true, 2_500, true, 0).failure)
+        // Rebuffer #3: after 3.5s in BUFFERING, chronic trickle fails over even with bufferedMs growing!
+        assertNull(health.sample(9_000, buffering, false, 2_500, true, 150).failure)
+        assertEquals(
+            PlaybackHealth.Failure.BUFFERING,
+            health.sample(12_600, buffering, false, 2_500, true, 450).failure
+        )
+    }
 }

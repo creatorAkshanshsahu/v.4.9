@@ -22,7 +22,8 @@ import java.util.concurrent.TimeUnit
  */
 internal object VidRiftClient {
     const val SITE = "https://embed.vidrift.net"
-    private const val UA = "okhttp/4.12.0"
+    private const val PARENT_REFERER = "https://vidrift.net/"
+    private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
     val PROVIDERS = listOf("orion", "titan", "atlas", "bigbang", "vela", "evion", "vexon")
 
@@ -72,7 +73,16 @@ internal object VidRiftClient {
         val client = baseHttp.newBuilder().cookieJar(jar).build()
         val embedUrl = embedUrlFor(title)
         val html = try {
-            client.newCall(Request.Builder().url(embedUrl).header("User-Agent", UA).build()).execute().use { resp ->
+            val embedReq = Request.Builder()
+                .url(embedUrl)
+                .header("User-Agent", UA)
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                .header("Referer", PARENT_REFERER)
+                .header("Sec-Fetch-Dest", "iframe")
+                .header("Sec-Fetch-Mode", "navigate")
+                .header("Sec-Fetch-Site", "same-site")
+                .build()
+            client.newCall(embedReq).execute().use { resp ->
                 if (!resp.isSuccessful) return emptyList()
                 resp.body?.string().orEmpty()
             }

@@ -147,8 +147,9 @@ class XtreamClientTest {
     fun `liveStreamsFor orders TS vs HLS from allowedFormats and redactUrl masks secrets`() {
         val account = XtreamAccount("http://livebox.pro:8080", "myUser", "mySecretPass")
         val defaultOrder = XtreamClient.liveStreamsFor(account, "101", listOf("ts", "m3u8"))
-        assertEquals("hls", defaultOrder[0].type)
+        assertEquals("ts", defaultOrder[0].type)
         assertEquals("ts", defaultOrder[1].type)
+        assertEquals("hls", defaultOrder[2].type)
         assertTrue(defaultOrder.all { XtreamClient.isXtreamStream(it) })
 
         val hlsOnlyOrder = XtreamClient.liveStreamsFor(account, "101", listOf("m3u8"))
@@ -231,6 +232,26 @@ class XtreamClientTest {
 
         val hlsFirst = XtreamClient.portalStreamsFor("http://edge.maxtv.be:8080/live/101/index.m3u8?token=xyz")
         assertEquals(listOf("hls", "ts"), hlsFirst.map { it.type })
+
+        // Sibling StarShare feed selection for Star Sports 2:
+        val pool = listOf(
+            XtreamClient.SiblingCandidate("98865", "Star Sports 2", "4K UHD"),
+            XtreamClient.SiblingCandidate("1001", "Star Sports 1 Hindi", "FHD"),
+            XtreamClient.SiblingCandidate("1002", "Star Sports Select 2", "HD"),
+            XtreamClient.SiblingCandidate("1003", "Star Sports 2 Tamil", "HD"),
+            XtreamClient.SiblingCandidate("124284", "Star Sports 2 English", "4K UHD"),
+            XtreamClient.SiblingCandidate("239", "Star Sports 2 English", "HD"),
+            XtreamClient.SiblingCandidate("213049", "Star Sports 2 Hindi", "FHD")
+        )
+        val siblings = XtreamClient.findSiblingFeeds("98865", "Star Sports 2", pool, preferHindi = true)
+        assertEquals(listOf("213049", "239", "124284"), siblings.map { it.streamId })
+
+        val account = XtreamAccount("http://livebox.pro:8080", "u", "p")
+        val chained = XtreamClient.liveStreamsWithSiblings(account, "98865", "Star Sports 2", pool, preferHindi = true)
+        assertTrue(chained[0].url.endsWith("/98865.ts"))
+        assertTrue(chained[1].url.endsWith("/213049.ts"))
+        assertTrue(chained[2].url.endsWith("/239.ts"))
+        assertTrue(chained.last().url.endsWith("/98865.m3u8"))
 
         // Android ICU regex check: no Regex field on XtreamClient may contain unescaped '{' or '}' inside '[...]'.
         for (field in XtreamClient::class.java.declaredFields) {

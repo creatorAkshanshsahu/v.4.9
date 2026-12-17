@@ -792,16 +792,48 @@ class SegmentedBarDrawable(private val dp: Float, private val segments: Int = 40
     override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
 
-/** Keeps the focused item pinned to the start edge, like Google TV / Netflix rows. */
+/** Keeps the focused item pinned to the start edge, like Google TV / Netflix rows, with crash-hardened TV layout passes. */
 class SnapLayoutManager(c: Context, orientation: Int) : LinearLayoutManager(c, orientation, false) {
+    override fun supportsPredictiveItemAnimations(): Boolean = false
+
+    override fun onLayoutChildren(recycler: RecyclerView.Recycler?, state: RecyclerView.State?) {
+        try {
+            super.onLayoutChildren(recycler, state)
+        } catch (_: IndexOutOfBoundsException) {
+        } catch (_: IllegalStateException) {
+        }
+    }
+
+    override fun scrollVerticallyBy(dy: Int, recycler: RecyclerView.Recycler?, state: RecyclerView.State?): Int =
+        try {
+            super.scrollVerticallyBy(dy, recycler, state)
+        } catch (_: IndexOutOfBoundsException) {
+            0
+        } catch (_: IllegalStateException) {
+            0
+        }
+
+    override fun scrollHorizontallyBy(dx: Int, recycler: RecyclerView.Recycler?, state: RecyclerView.State?): Int =
+        try {
+            super.scrollHorizontallyBy(dx, recycler, state)
+        } catch (_: IndexOutOfBoundsException) {
+            0
+        } catch (_: IllegalStateException) {
+            0
+        }
+
     override fun requestChildRectangleOnScreen(parent: RecyclerView, child: View, rect: Rect,
                                                immediate: Boolean, focusedChildVisible: Boolean): Boolean {
-        val lp = child.layoutParams as ViewGroup.MarginLayoutParams
+        val lp = child.layoutParams as? ViewGroup.MarginLayoutParams ?: return false
         val d = if (orientation == RecyclerView.HORIZONTAL) child.left - lp.leftMargin - parent.paddingLeft
                 else child.top - lp.topMargin - parent.paddingTop
         if (d == 0) return false
-        if (orientation == RecyclerView.HORIZONTAL) { if (immediate) parent.scrollBy(d, 0) else parent.smoothScrollBy(d, 0) }
-        else { if (immediate) parent.scrollBy(0, d) else parent.smoothScrollBy(0, d) }
+        val fastRepeat = parent.scrollState == RecyclerView.SCROLL_STATE_SETTLING
+        if (orientation == RecyclerView.HORIZONTAL) {
+            if (immediate || fastRepeat) parent.scrollBy(d, 0) else parent.smoothScrollBy(d, 0)
+        } else {
+            if (immediate || fastRepeat) parent.scrollBy(0, d) else parent.smoothScrollBy(0, d)
+        }
         return true
     }
 }

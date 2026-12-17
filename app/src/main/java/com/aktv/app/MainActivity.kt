@@ -184,7 +184,9 @@ class MainActivity : AppCompatActivity() {
     private var portal2RowsCached = listOf<Row>()
     private var portal2Msg = ""; private var portal2Genres = mapOf<String, String>()
     private var portalDialog: AlertDialog? = null
-    private val portalIo = Executors.newSingleThreadExecutor()
+    private val portalIo = Executors.newFixedThreadPool(2) { r ->
+        Thread(r, "aktv-portal-io").apply { isDaemon = true }
+    }
     // TG TV: a plain M3U playlist with a section of its own, fetched the first time that tab opens.
     private var allPlaylist = listOf<Channel>(); private var playlistLoaded = false; private var playlistInFlight = false
     private var playlistMsg = "Loading TG TV channels…"
@@ -218,7 +220,38 @@ class MainActivity : AppCompatActivity() {
     private var jioRetried = false
     /** The second list has its own loader and its own retry. */
     private var tataLoaded = false
-    private var rows = listOf<Row>(); private val inner = HashMap<Int, TileAdapter>()
+    private var rows = listOf<Row>()
+    private var adapterRows = listOf<Row>()
+    private var pendingAdapterCommit: Pair<List<Row>, (() -> Unit)?>? = null
+    private var coalescedRefreshFocus = false
+    private val coalescedRefreshRunnable = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed) return
+            if (rowsView.isComputingLayout || rowsView.scrollState != RecyclerView.SCROLL_STATE_IDLE) {
+                ui.postDelayed(this, 180)
+                return
+            }
+            val req = coalescedRefreshFocus
+            coalescedRefreshFocus = false
+            refreshRowsKeepFocus(requestFocus = req)
+        }
+    }
+    private val applyPendingAdapterCommitRunnable = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed) return
+            if (rowsView.isComputingLayout) {
+                ui.post(this)
+                return
+            }
+            val pending = pendingAdapterCommit ?: return
+            pendingAdapterCommit = null
+            adapterRows = pending.first
+            inner.clear()
+            rowAdapter.notifyDataSetChanged()
+            pending.second?.invoke()
+        }
+    }
+    private val inner = HashMap<Int, TileAdapter>()
     /** Bound channel captions by channel key; weak so a recycled tile never leaks through the guide. */
     private val captionLive = HashMap<String, MutableList<WeakReference<TextView>>>()
     private var captionLoopStarted = false
@@ -275,6 +308,7 @@ class MainActivity : AppCompatActivity() {
     private var refusalRetryCount = 0
     private var okLong = false
     private var renderedFrame = false
+    private var streamReachedStable = false
     private val television get() = NativePlaybackPolicy.isTelevision(this)
 
     /**
@@ -675,16 +709,27 @@ class MainActivity : AppCompatActivity() {
 
         favs = prefs.getStringSet("favs", emptySet())!!.toSet()
         rowsView.layoutManager = SnapLayoutManager(this, RecyclerView.VERTICAL); rowsView.adapter = rowAdapter
-        rowsView.itemAnimator = null; rowsView.setItemViewCacheSize(6)
-        (rowsView.layoutManager as LinearLayoutManager).initialPrefetchItemCount = 3
+        rowsView.itemAnimator = null; rowsView.setItemViewCacheSize(8)
+        (rowsView.layoutManager as LinearLayoutManager).initialPrefetchItemCount = 4
         rowsView.overScrollMode = View.OVER_SCROLL_NEVER
+        rowsView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                val idle = newState == RecyclerView.SCROLL_STATE_IDLE
+                findViewById<AuroraView>(R.id.aurora)?.animate = idle && !safeMode && layer.visibility != View.VISIBLE
+            }
+        })
         rowsView.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
             dimRows()
             if (new != null && isInside(new, rowsView)) {
                 lastRowsFocus = new
                 // first row = full hero; any row below it = hero folds away, so the list is the whole page and you can see where you are
                 val pos = rowsView.findContainingItemView(new)?.let { rowsView.getChildAdapterPosition(it) } ?: 0
-                setHeroCollapsed(pos >= 1)
+                val collapse = pos >= 1
+                if (rowsView.isComputingLayout) {
+                    rowsView.post { if (!isFinishing && !isDestroyed) setHeroCollapsed(collapse) }
+                } else {
+                    setHeroCollapsed(collapse)
+                }
             }
             val ni = segs.indexOfFirst { it === new }
             if (ni >= 0) {
@@ -732,7 +777,7 @@ class MainActivity : AppCompatActivity() {
                                         xtream = true
                                     ).apply { qualityTag = ChannelBranding.qualityDesignation(ch.name, ch.categoryName) }
                                 }
-                                val slice = computeChannelSlice(mapped, xtreamFilterMode, maxPerRow = 250)
+                                val slice = computeChannelSlice(mapped, xtreamFilterMode, maxPerRow = 100)
                                 seedAccents(slice.second)
                                 runOnUiThread {
                                     if (!isFinishing && !isDestroyed && allXtream.isEmpty()) {
@@ -740,7 +785,7 @@ class MainActivity : AppCompatActivity() {
                                         xtreamVisibleCached = slice.first
                                         xtreamFeaturedCached = slice.second
                                         xtreamLiveRowsCached = slice.third
-                                        if (tab == 0 || tab == 9) refreshRowsKeepFocus(requestFocus = false)
+                                        if (tab == 9) refreshRows() else if (tab == 0) scheduleRefreshRowsKeepFocus()
                                     }
                                 }
                             }
@@ -751,7 +796,7 @@ class MainActivity : AppCompatActivity() {
                         val (cachedList, cachedGenres) = StalkerProtocol.loadCache(portalCacheDir(), pAcc.cacheKey)
                         if (cachedList.isNotEmpty()) {
                             val mapped = mapStalkerChannels(pAcc, cachedList, cachedGenres)
-                            val slice = computePortalSlice(mapped, portalFilterMode, maxPerRow = 250)
+                            val slice = computePortalSlice(mapped, portalFilterMode, maxPerRow = 100)
                             seedAccents(slice.second)
                             runOnUiThread {
                                 if (!isFinishing && !isDestroyed && allPortal.isEmpty()) {
@@ -760,7 +805,7 @@ class MainActivity : AppCompatActivity() {
                                     portalVisibleCached = slice.first
                                     portalFeaturedCached = slice.second
                                     portalCategoryRowsCached = slice.third
-                                    if (tab == 0 || tab == 6) refreshRowsKeepFocus(requestFocus = false)
+                                    if (tab == 6) refreshRows() else if (tab == 0) scheduleRefreshRowsKeepFocus()
                                 }
                             }
                         }
@@ -781,7 +826,7 @@ class MainActivity : AppCompatActivity() {
                         val (cachedList2, cachedGenres2) = StalkerProtocol.loadCache(portalCacheDir(), pAcc2.cacheKey)
                         if (cachedList2.isNotEmpty()) {
                             val mapped2 = mapStalkerChannels(pAcc2, cachedList2, cachedGenres2, portalId = 1)
-                            val slice2 = computePortalSlice(mapped2, portalFilterMode, maxPerRow = 250)
+                            val slice2 = computePortalSlice(mapped2, portalFilterMode, maxPerRow = 100)
                             seedAccents(slice2.second)
                             runOnUiThread {
                                 if (!isFinishing && !isDestroyed && allPortal2.isEmpty()) {
@@ -790,18 +835,41 @@ class MainActivity : AppCompatActivity() {
                                     portal2VisibleCached = slice2.first
                                     portal2FeaturedCached = slice2.second
                                     portal2RowsCached = slice2.third
-                                    if (tab == 0 || tab == 6 || tab == 10) refreshRowsKeepFocus(requestFocus = false)
+                                    if (tab == 6 || tab == 10) refreshRows() else if (tab == 0) scheduleRefreshRowsKeepFocus()
                                 }
                             }
                         }
                     }
+                    runCatching {
+                        val cachedM3u = readCache("playlist_m3u.txt")
+                        if (!cachedM3u.isNullOrBlank()) {
+                            val channels = M3uPlaylist.parse(cachedM3u).map { e ->
+                                Channel(
+                                    id = e.id, name = e.name, category = e.group, logo = e.logo,
+                                    m3u = true, stream = e.url, tvg = e.tvgId, ua = e.userAgent,
+                                    cookie = e.cookie, licenseType = e.licenseType, licenseKey = e.licenseKey
+                                )
+                            }
+                            if (channels.isNotEmpty()) runOnUiThread {
+                                if (!isFinishing && !isDestroyed && allPlaylist.isEmpty()) applyPlaylist(channels)
+                            }
+                        }
+                    }
                 }
-                // Quietly sync JioTV and both portal playlists right away so they open instantly.
+                // Preload all Live TV sections (JioTV, maxTV, Fusion, StarShare, TG TV, TATA) in staggered background
+                // waves right at startup so switching to any tab renders already-loaded channels with zero wait.
                 if (!isFinishing && !isDestroyed && !jioCatalogLoaded && !jioInFlight) loadJioChannels()
                 ui.postDelayed({
-                    if (!isFinishing && !isDestroyed && !portalLoaded && !portalInFlight) loadPortalChannels()
-                    if (!isFinishing && !isDestroyed && stalkerAccount2() != null && !portal2Loaded && !portal2InFlight) loadPortal2Channels()
-                }, 400)
+                    if (isFinishing || isDestroyed) return@postDelayed
+                    if (!portalLoaded && !portalInFlight) loadPortalChannels()
+                    if (stalkerAccount2() != null && !portal2Loaded && !portal2InFlight) loadPortal2Channels()
+                    if (xtreamAccount().isConfigured && !xtreamLiveLoaded && !xtreamInFlight) loadXtreamCurrentMode(force = false)
+                }, 250)
+                ui.postDelayed({
+                    if (isFinishing || isDestroyed) return@postDelayed
+                    if (!playlistLoaded && !playlistInFlight) loadPlaylistChannels()
+                    if (tataJio.isEmpty() && !tataLoaded) loadTataChannels()
+                }, 900)
             }
         }.onFailure { playMsg("Something in the home screen did not start. Everything else is still usable.") }
 
@@ -834,11 +902,14 @@ class MainActivity : AppCompatActivity() {
         Movies.diskDir = File(filesDir, "tmdb").apply { mkdirs() }
         Movies.timingListener = { event -> android.util.Log.i("AKTV-VOD", "${event.stage} ${event.elapsedMs}ms cache=${event.cacheHit}") }
         loadHomeTrending()
-        // Warm only the first Movies and Series shelves, after the entrance and channel list have begun loading.
+        // Pre-build Movies and Series shelves in background shortly after launch so both tabs open already loaded.
         if (!safeMode) ui.postDelayed({
             if (isFinishing || isDestroyed) return@postDelayed
-            runCatching { Movies.prefetchOnLaunch() }.onFailure { CrashLog.record(this, it, "prefetch") }
-        }, 8_000)
+            runCatching {
+                if (vodRows[0].isEmpty() && !vodLoading[0]) loadVod(3)
+                if (vodRows[1].isEmpty() && !vodLoading[1]) loadVod(4)
+            }.onFailure { CrashLog.record(this, it, "prefetch") }
+        }, 1_800)
         // A new APK published on GitHub is installed from inside the app, without a manual reinstall.
         ui.postDelayed({ if (!isFinishing && !isDestroyed) checkForUpdates(interactive = false) }, 3_500)
         watchNetworkForUpdates()
@@ -1720,20 +1791,20 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 trendingLoading = false
                 trendingFailed = loaded.isEmpty()
-                if (!isFinishing && !isDestroyed) {
-                    if (loaded.isNotEmpty()) trendingTitles = loaded
-                    if (tab == 0) {
-                        refreshRowsKeepFocus(requestFocus = false)
-                        // The shelf painted on a fallback hero; the films replace it as soon as they exist,
-                        // unless a card already owns the hero because the viewer is browsing.
-                        val focus = currentFocus
-                        if (loaded.isNotEmpty() && !heroCollapsed && (focus == null || !isInside(focus, rowsView))) {
-                            setHero(Tile.Mv(loaded.first()), immediate = true)
-                            if (loaded.size > 1) setHero2(Tile.Mv(loaded[1]))
-                        }
-                        scheduleHeroRotation(reset = true)
+            if (!isFinishing && !isDestroyed) {
+                if (loaded.isNotEmpty()) trendingTitles = loaded
+                if (tab == 0) {
+                    scheduleRefreshRowsKeepFocus()
+                    // The shelf painted on a fallback hero; the films replace it as soon as they exist,
+                    // unless a card already owns the hero because the viewer is browsing.
+                    val focus = currentFocus
+                    if (loaded.isNotEmpty() && !heroCollapsed && (focus == null || !isInside(focus, rowsView))) {
+                        setHero(Tile.Mv(loaded.first()), immediate = true)
+                        if (loaded.size > 1) setHero2(Tile.Mv(loaded[1]), immediate = true)
                     }
+                    scheduleHeroRotation(reset = true)
                 }
+            }
             }
         }
     }
@@ -1941,7 +2012,7 @@ class MainActivity : AppCompatActivity() {
         add(Row("TATA · Playlist", featuredChannels(list).map { Tile.Ch(it) }))
         add(Row(FAV, favTiles()))
         addAll(recentRow())
-        addAll(list.groupBy { it.category }.toSortedMap().map { (name, items) -> Row("TATA · $name", items.map { Tile.Ch(it) }) })
+        addAll(list.groupBy { it.category }.toSortedMap().map { (name, items) -> Row("TATA · $name", items.take(100).map { Tile.Ch(it) }) })
     }
 
     /**
@@ -1951,7 +2022,7 @@ class MainActivity : AppCompatActivity() {
     private fun computeChannelSlice(
         raw: List<Channel>,
         mode: Int,
-        maxPerRow: Int = 250
+        maxPerRow: Int = 100
     ): Triple<List<Channel>, List<Channel>, List<Row>> {
         if (raw.isEmpty()) return Triple(emptyList(), emptyList(), emptyList())
         val primary = raw.filter { XtreamClient.keepsByFilter(it.name, it.category, mode) }
@@ -1982,7 +2053,7 @@ class MainActivity : AppCompatActivity() {
     private fun computePortalSlice(
         raw: List<Channel>,
         mode: Int,
-        maxPerRow: Int = 250
+        maxPerRow: Int = 100
     ): Triple<List<Channel>, List<Channel>, List<Row>> {
         if (raw.isEmpty()) return Triple(emptyList(), emptyList(), emptyList())
         val primary = when (mode) {
@@ -2177,7 +2248,7 @@ class MainActivity : AppCompatActivity() {
             refreshRows()
             if (intro.visibility != View.VISIBLE && currentFocus == null) rowsView.requestFocus()
         } else if (tab == 0) {
-            refreshRowsKeepFocus(requestFocus = false)
+            scheduleRefreshRowsKeepFocus()
         }
         if (searchShown) updateResults()
     }
@@ -2295,7 +2366,7 @@ class MainActivity : AppCompatActivity() {
             refreshRows()
             if (intro.visibility != View.VISIBLE && currentFocus == null) rowsView.requestFocus()
         } else if (tab == 0) {
-            refreshRowsKeepFocus(requestFocus = false)
+            scheduleRefreshRowsKeepFocus()
         }
         if (searchShown) updateResults()
     }
@@ -2396,6 +2467,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 // A playlist is not JSON: ask for anything and take the text as it comes.
                 val body = get(PLAYLIST_URL, accept = "*/*")
+                if (body.isNotBlank()) writeCache("playlist_m3u.txt", body)
                 val channels = M3uPlaylist.parse(body).map { e ->
                     Channel(
                         id = e.id, name = e.name, category = e.group, logo = e.logo,
@@ -2676,7 +2748,7 @@ class MainActivity : AppCompatActivity() {
                             xtreamLiveRowsCached = slice.third
                             xtreamMsg = if (mapped.isEmpty()) "StarShare returned no live channels." else ""
                             if (tab == 9) { refreshRows(); if (intro.visibility != View.VISIBLE && currentFocus == null) rowsView.requestFocus() }
-                            else if (tab == 0) refreshRowsKeepFocus(requestFocus = false)
+                            else if (tab == 0) scheduleRefreshRowsKeepFocus()
                             if (searchShown) updateResults()
                         }
                     }
@@ -2846,14 +2918,23 @@ class MainActivity : AppCompatActivity() {
         infoNext.text = "StarShare · opening native stream"
         infoNext.visibility = View.VISIBLE
         playMsg(null)
-        val streams = XtreamClient.liveStreamsFor(
+        val prefLang = prefs.getString("preferred_audio_lang", "hi").orEmpty().ifBlank { "hi" }
+        val preferHindi = prefLang.startsWith("hi", true) || ch.name.contains("Hindi", true)
+        val siblingsPool = allXtream.map { XtreamClient.SiblingCandidate(it.id, it.name, it.qualityTag) }
+        val streams = XtreamClient.liveStreamsWithSiblings(
             account = account,
             streamId = ch.id,
+            channelName = ch.name,
+            siblingsPool = siblingsPool,
             allowedFormats = xtreamAllowedFormats(base),
-            workingOrigin = xtreamWorkingOrigin(base)
+            workingOrigin = xtreamWorkingOrigin(base),
+            preferHindi = preferHindi
         )
         val saved = prefs.getString("source_${ch.key}", null)
-        val rememberedIdx = streams.indexOfFirst { sourceKey(it) == saved }.takeIf { it >= 0 } ?: 0
+        val hasTs = streams.any { it.type == "ts" }
+        val rememberedIdx = streams.indexOfFirst {
+            sourceKey(it) == saved && (!hasTs || it.type == "ts")
+        }.takeIf { it >= 0 } ?: 0
         nativeSources = streams
         serverIdx = rememberedIdx
         startNative()
@@ -3378,7 +3459,12 @@ class MainActivity : AppCompatActivity() {
         // Only its own section redraws: a JioTV list arriving while the viewer is on the shelf used to
         // rebuild the shelf's rows for no visible reason, which is the stutter that came with this list.
         // The one exception is the disk copy, because it is what fills the shelf's Sony row.
-        if (tab == 2 || (fromCache && tab == 0)) { refreshRows(); if (intro.visibility != View.VISIBLE && currentFocus == null) rowsView.requestFocus() }
+        if (tab == 2) {
+            refreshRows()
+            if (intro.visibility != View.VISIBLE && currentFocus == null) rowsView.requestFocus()
+        } else if (fromCache && tab == 0) {
+            scheduleRefreshRowsKeepFocus()
+        }
         if (searchShown) updateResults()
     }
     /** The channel behind a stored key without allocating concatenated lists per lookup. */
@@ -3642,11 +3728,11 @@ class MainActivity : AppCompatActivity() {
                             val fresh = dedupeShelves(shelves, res, k, vodRows[idx])
                             val before = vodRows[idx].size; vodRows[idx] = fresh
                             if (tab == t) {
-                                if (before == 0) { refreshRows(); if (segs.none { it.isFocused } && !searchBtn.isFocused && !searchShown) rowsView.requestFocus() }
-                                else {
-                                    val base = continueRow().size
-                                    rows = continueRow() + vodRows[idx]
-                                    if (fresh.size > before) rowAdapter.notifyItemRangeInserted(base + before, fresh.size - before)
+                                if (before == 0) {
+                                    refreshRows()
+                                    if (segs.none { it.isFocused } && !searchBtn.isFocused && !searchShown) rowsView.requestFocus()
+                                } else {
+                                    scheduleRefreshRowsKeepFocus(requestFocus = false)
                                 }
                             }
                             updateStatus()
@@ -3686,19 +3772,43 @@ class MainActivity : AppCompatActivity() {
         return out
     }
 
+    private fun scheduleRefreshRowsKeepFocus(requestFocus: Boolean = false, delayMs: Long = 160L) {
+        if (isFinishing || isDestroyed) return
+        if (requestFocus) coalescedRefreshFocus = true
+        ui.removeCallbacks(coalescedRefreshRunnable)
+        ui.postDelayed(coalescedRefreshRunnable, delayMs)
+    }
+
+    private fun commitRowsSafely(nextRows: List<Row>, afterCommit: (() -> Unit)? = null) {
+        val snapshot = nextRows.map { r -> Row(r.title, ArrayList(r.tiles), r.landscape) }
+        rows = snapshot
+        if (rowsView.isComputingLayout) {
+            pendingAdapterCommit = snapshot to afterCommit
+            ui.removeCallbacks(applyPendingAdapterCommitRunnable)
+            ui.post(applyPendingAdapterCommitRunnable)
+        } else {
+            pendingAdapterCommit = null
+            ui.removeCallbacks(applyPendingAdapterCommitRunnable)
+            adapterRows = snapshot
+            inner.clear()
+            rowAdapter.notifyDataSetChanged()
+            afterCommit?.invoke()
+        }
+    }
+
     private fun refreshRows() {
         try {
             buildRows()
         } catch (t: Throwable) {
             // Row building runs on the main thread after every list arrives; a throw here closed the app.
             CrashLog.record(this, t, "rows")
-            rows = emptyList(); inner.clear(); rowAdapter.notifyDataSetChanged()
+            commitRowsSafely(emptyList())
             playMsg("This section could not be drawn. Another section will still work.")
         }
     }
 
     private fun buildRows() {
-        rows = when (tab) {
+        val computed = when (tab) {
             0 -> liveRows(all)
             1 -> liveRows(allV2, alwaysOn = true)
             2 -> jioRows(allJio)
@@ -3709,24 +3819,24 @@ class MainActivity : AppCompatActivity() {
             10 -> fusionRows(allPortal2)
             else -> { loadVod(tab); continueRow() + vodRowsFor(tab).ifEmpty { loadingRowsFor(tab) } }
         }
-        rows = viewRows(rows)
+        val finalRows = viewRows(computed)
         setHeroCollapsed(false)
-        inner.clear()
         entranceUntil = SystemClock.uptimeMillis() + 900
-        rowAdapter.notifyDataSetChanged()
-        setHero(openingHeroTile(), immediate = true)
-        setHero2(secondHeroTile())
-        scheduleHeroRotation(reset = true)
-        updateStatus(); styleSegs()
-        // Captions paint over finished shelves: a throw here must never reach the rows' own catch.
-        runCatching { prefetchGuideForRows() }
-        renderFlixChips()
-        // First paint owns initial focus: with no interaction yet, the shelf takes focus instead of
-        // leaving the viewer parked on the tab strip above an open playlist.
-        if (!launchInteraction && layer.visibility != View.VISIBLE && !searchShown &&
-            (currentFocus == null || currentFocus in segs || currentFocus in phoneSegs) && rowsHaveTiles()
-        ) {
-            rowsView.requestFocus()
+        commitRowsSafely(finalRows) {
+            setHero(openingHeroTile(), immediate = true)
+            setHero2(secondHeroTile(), immediate = true)
+            scheduleHeroRotation(reset = true)
+            updateStatus(); styleSegs()
+            // Captions paint over finished shelves: a throw here must never reach the rows' own catch.
+            runCatching { prefetchGuideForRows() }
+            renderFlixChips()
+            // First paint owns initial focus: with no interaction yet, the shelf takes focus instead of
+            // leaving the viewer parked on the tab strip above an open playlist.
+            if (!launchInteraction && layer.visibility != View.VISIBLE && !searchShown &&
+                (currentFocus == null || currentFocus in segs || currentFocus in phoneSegs) && rowsHaveTiles()
+            ) {
+                rowsView.requestFocus()
+            }
         }
     }
 
@@ -3735,11 +3845,13 @@ class MainActivity : AppCompatActivity() {
         favs = s; prefs.edit().putStringSet("favs", s).apply()
         Toast.makeText(this, if (added) "Added to favorites" else "Removed from favorites", Toast.LENGTH_SHORT).show()
         for ((ri, ad) in inner) {
-            val idx = rows.getOrNull(ri)?.tiles?.indexOfFirst { it is Tile.Ch && it.c.key == c.key } ?: -1
-            if (idx >= 0) ad.notifyItemChanged(idx, "fav")
+            val idx = adapterRows.getOrNull(ri)?.tiles?.indexOfFirst { it is Tile.Ch && it.c.key == c.key } ?: -1
+            if (idx >= 0 && !rowsView.isComputingLayout) ad.notifyItemChanged(idx, "fav")
         }
         val favRow = rows.indexOfFirst { it.title == FAV }
-        if (favRow >= 0) { rows[favRow].tiles = favTiles(); rowAdapter.notifyItemChanged(favRow) }
+        if (favRow >= 0) {
+            scheduleRefreshRowsKeepFocus(requestFocus = false, delayMs = 60L)
+        }
         (heroTile as? Tile.Ch)?.let { if (it.c.key == c.key) fillHero(it) }
     }
 
@@ -3806,7 +3918,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------- hero ----------
-    private val heroRunnable = Runnable { applyHero(heroTile) }
+    private var pendingHero2Tile: Tile? = null
+    private var pendingPrefetchUrls: List<String> = emptyList()
+    private val heroRunnable = Runnable {
+        if (isFinishing || isDestroyed || heroCollapsed) return@Runnable
+        applyHero(heroTile)
+        pendingHero2Tile?.let { fillHero2(it) }
+        pendingHero2Tile = null
+        val urls = pendingPrefetchUrls
+        pendingPrefetchUrls = emptyList()
+        urls.forEach { prefetch(it) }
+    }
 
     // Home turns its hero over through the trending shelf; the decision lives in HeroRotation.
     private var heroSpot = 0
@@ -3952,9 +4074,15 @@ class MainActivity : AppCompatActivity() {
         else -> rows.firstOrNull()?.tiles?.getOrNull(1)
     }
 
-    private fun setHero2(t: Tile?) {
+    private fun setHero2(t: Tile?, immediate: Boolean = false) {
         hero2Tile = t
-        if (!heroCollapsed) fillHero2(t)
+        if (heroCollapsed) return
+        if (immediate) {
+            pendingHero2Tile = null
+            fillHero2(t)
+        } else {
+            pendingHero2Tile = t
+        }
     }
 
     /** The wide card: the next feature beside the hero, filled the same way, without the extras. */
@@ -4142,7 +4270,7 @@ class MainActivity : AppCompatActivity() {
         if (t is Tile.Ch && !HeroRotation.channelHero(tab)) return
         heroTile = t; ui.removeCallbacks(heroRunnable)
         if (heroCollapsed && !immediate) return                 // hero is folded away: nothing to redraw while scrolling down
-        if (immediate) fillHero(t) else ui.postDelayed(heroRunnable, 130)   // debounce fast scrolling
+        if (immediate) fillHero(t) else ui.postDelayed(heroRunnable, 200)   // debounce fast scrolling
     }
     private fun applyHero(t: Tile?) {
         heroText.animate().cancel()
@@ -4925,7 +5053,7 @@ class MainActivity : AppCompatActivity() {
         val tsExtractors: androidx.media3.extractor.ExtractorsFactory = androidx.media3.extractor.DefaultExtractorsFactory()
             .setTsExtractorMode(androidx.media3.extractor.ts.TsExtractor.MODE_MULTI_PMT)
             .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
-            .setTsExtractorTimestampSearchBytes(600 * 188)
+            .setTsExtractorTimestampSearchBytes(1800 * 188)
         val factory: MediaSource.Factory = when (source.type) {
             "hls" -> HlsMediaSource.Factory(data)
                 .setExtractorFactory(DefaultHlsExtractorFactory(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES, true))
@@ -4935,7 +5063,12 @@ class MainActivity : AppCompatActivity() {
             "mp4" -> ProgressiveMediaSource.Factory(data).setLoadErrorHandlingPolicy(NativeLoadErrorPolicy())
             else -> DashMediaSource.Factory(data).setLoadErrorHandlingPolicy(NativeLoadErrorPolicy())
         }
-        val item = MediaItem.Builder().setUri(source.url).setLiveConfiguration(liveCfg())
+        val item = MediaItem.Builder().setUri(source.url)
+            .apply {
+                if (source.type != "ts" && source.type != "mp4") {
+                    setLiveConfiguration(liveCfg())
+                }
+            }
             .setMimeType(when (source.type) {
                 "hls" -> MimeTypes.APPLICATION_M3U8
                 "ts" -> MimeTypes.VIDEO_MP2T
@@ -5111,7 +5244,7 @@ class MainActivity : AppCompatActivity() {
             .setInitialBitrateEstimate(if (profile.softwareFirst) 1_000_000L else if (television) 2_000_000L else 4_000_000L).build()
         val loadControl = when {
             channel != null && (channel.portal || channel.xtream) -> androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                .setBufferDurationsMs(12_000, 40_000, 1200, 2500).setBackBuffer(0, false)
+                .setBufferDurationsMs(8_000, 28_000, 900, 2_200).setBackBuffer(0, false)
                 .setTargetBufferBytes(profile.bufferBytes).setPrioritizeTimeOverSizeThresholds(true).build()
             stable -> androidx.media3.exoplayer.DefaultLoadControl.Builder()
                 .setBufferDurationsMs(10_000, 30_000, 1500, 4000).setBackBuffer(0, false)
@@ -5135,6 +5268,7 @@ class MainActivity : AppCompatActivity() {
         p.addAnalyticsListener(controller); p.addListener(controller)
         p.addAnalyticsListener(NativePlaybackDiagnostics(trace))
         renderedFrame = false
+        streamReachedStable = false
         val health = PlaybackHealth(SystemClock.elapsedRealtime(), expectsVideo())
         playbackHealth = health
         p.setVideoFrameMetadataListener { _, _, _, _ -> health.videoProgress(SystemClock.elapsedRealtime()) }
@@ -5271,7 +5405,9 @@ class MainActivity : AppCompatActivity() {
             if (owner.playbackState == Player.STATE_READY) { spinner.visibility = View.GONE; playMsg(null) }
             val ch = shown.getOrNull(current) ?: return
             val source = nativeSources.getOrNull(serverIdx)
-            source?.let { rememberNativeSource(ch, it) }
+            if (!ch.xtream || nativeSources.size <= 1) {
+                source?.let { rememberNativeSource(ch, it) }
+            }
             val provider = providerName(currentNativeProvider)
             recordChannelPlayback(ch, ChannelPlaybackOutcome.WORKING, "Rendered first video frame", provider, serverIdx + 1)
             infoNext.text = (if (healthScanActive) "CHECKING ${healthScanIndex + 1}/${healthScanChannels.size} · " else "PLAYING · ") +
@@ -5327,6 +5463,9 @@ class MainActivity : AppCompatActivity() {
      */
     private fun relinkSubscription(ch: Channel, reason: String): Boolean {
         if (!(ch.portal || ch.xtream) || !playbackActive || layer.visibility != View.VISIBLE) return false
+        // StarShare carries multiple distinct sibling/format feeds in nativeSources: if the active feed
+        // has not proven 30s-stable and untried feeds remain, step to the next feed instead of relinking index 0.
+        if (ch.xtream && (!streamReachedStable && serverIdx + 1 < nativeSources.size)) return false
         val now = SystemClock.elapsedRealtime()
         val delay = relink.next(now, subscriptionPlayed) ?: return false
         val token = ++playToken
@@ -5512,9 +5651,13 @@ class MainActivity : AppCompatActivity() {
                     PlaybackHealth.Failure.STARTUP, PlaybackHealth.Failure.BUFFERING, PlaybackHealth.Failure.ENDED ->
                         advanceNative(relayStallReason())
                     null -> if (result.stable) {
+                        streamReachedStable = true
                         recovery.reset(); authRecovery.reset(); freshCredentialProviders.clear(); refusalRetryCount = 0
                         relink.stable()
                         shown.getOrNull(current)?.let { ch ->
+                            if (ch.xtream) {
+                                nativeSources.getOrNull(serverIdx)?.let { rememberNativeSource(ch, it) }
+                            }
                             // Single-rendition portal/StarShare streams never persist a decoder downgrade.
                             if (!ch.portal && !ch.xtream)
                                 prefs.edit().putBoolean("native_compat_${ch.key}_${currentNativeProvider.name}", compatiblePlayback).apply()
@@ -5713,13 +5856,14 @@ class MainActivity : AppCompatActivity() {
         poll()
     }
 
-    /** Same channel, every working subscription: the viewer's own Fusion first, then maxTV, then StarShare. */
+    /** Same channel, every working subscription: portals first, then StarShare, JioTV, and Live TV. */
     private fun orderedTwins(ch: Channel): List<Channel> {
         val pools = when {
-            ch.portal && ch.portalId == 1 -> listOf(allPortal, allXtream)
-            ch.portal -> listOf(allPortal2, allXtream)
-            ch.xtream -> listOf(allPortal2, allPortal)
-            else -> listOf(allPortal2, allPortal, allXtream)
+            ch.portal && ch.portalId == 1 -> listOf(allPortal, allXtream, allJio, all)
+            ch.portal -> listOf(allPortal2, allXtream, allJio, all)
+            ch.xtream -> listOf(allPortal2, allPortal, allJio, all)
+            ch.jio -> listOf(allPortal2, allPortal, allXtream, all)
+            else -> listOf(allPortal2, allPortal, allXtream, allJio)
         }
         return PortalFallback.twinIndices(ch.name, pools.map { pool -> pool.map { it.name } })
             .map { (pool, item) -> pools[pool][item] }
@@ -5792,9 +5936,11 @@ class MainActivity : AppCompatActivity() {
             }
             is PlaybackRecovery.Action.MoreSources -> loadMoreNative(ch, action.fresh || nativePassFresh, reason)
             PlaybackRecovery.Action.Refresh -> {
-                // A playlist channel's token and key document both live behind the playlist lookup;
-                // a maxTV portal channel asks `create_link` for one fresh token.
-                if (ch.portal || ch.xtream || ch.m3u) {
+                // StarShare deterministic stream URLs do not rotate on refresh; once primary + sibling
+                // feeds have all been tried, jump straight to cross-subscription failover.
+                if (ch.xtream) {
+                    if (!advancePlayChain(ch)) fail("$reason. Hold OK to reload or choose another channel.")
+                } else if (ch.portal || ch.m3u) {
                     if (ch.m3u && ch.tvg.isNotBlank()) TgServers.invalidate(ch.tvg)
                     resolveAndStart(ch, fresh = true)
                 } else {
@@ -7194,7 +7340,7 @@ class MainActivity : AppCompatActivity() {
             return VH(v)
         }
         override fun onBindViewHolder(h: VH, i: Int) {
-            val v = h.itemView; val ch = results[i]
+            val v = h.itemView; val ch = results.getOrNull(i) ?: return
             val name = v.findViewById<TextView>(R.id.chName)
             name.text = ch.name
             v.findViewById<TextView>(R.id.chNum).text = (i + 1).toString()
@@ -7357,7 +7503,7 @@ class MainActivity : AppCompatActivity() {
             return VH(v)
         }
         override fun onBindViewHolder(h: VH, i: Int) {
-            val v = h.itemView; val cat = guideCats[i]
+            val v = h.itemView; val cat = guideCats.getOrNull(i) ?: return
             val name = v.findViewById<TextView>(R.id.catName)
             name.text = cat
             v.findViewById<TextView>(R.id.catCount).text = (catCounts[cat] ?: 0).toString()
@@ -7380,7 +7526,7 @@ class MainActivity : AppCompatActivity() {
             return VH(v)
         }
         override fun onBindViewHolder(h: VH, i: Int) {
-            val v = h.itemView; val ch = guideChannels[i]
+            val v = h.itemView; val ch = guideChannels.getOrNull(i) ?: return
             val name = v.findViewById<TextView>(R.id.chName)
             name.text = ch.name
             v.findViewById<TextView>(R.id.chNum).text = (i + 1).toString()
@@ -7540,8 +7686,8 @@ class MainActivity : AppCompatActivity() {
         val lm = rowsView.layoutManager as LinearLayoutManager
         val pos = lm.findFirstVisibleItemPosition()
         val top = lm.findViewByPosition(pos)?.top ?: 0
-        val old = rows.map { it.title }
-        rows = when (tab) {
+        val oldSize = adapterRows.size
+        val computed = when (tab) {
             0 -> liveRows(all)
             1 -> liveRows(allV2, alwaysOn = true)
             2 -> jioRows(allJio)
@@ -7552,14 +7698,18 @@ class MainActivity : AppCompatActivity() {
             10 -> fusionRows(allPortal2)
             else -> continueRow() + vodRowsFor(tab)
         }
-        rows = viewRows(rows)
-        inner.clear(); rowAdapter.notifyDataSetChanged()
-        val shift = rows.size - old.size
-        if (pos >= 0) lm.scrollToPositionWithOffset((pos + if (pos > 0) shift else 0).coerceAtLeast(0), top)
-        if (requestFocus) rowsView.postDelayed({ if (layer.visibility != View.VISIBLE && !searchShown && currentFocus == null) rowsView.requestFocus() }, 80)
-        runCatching { prefetchGuideForRows() }
-        renderFlixChips()
-        if (!rowsView.hasFocus()) setHero2(secondHeroTile())
+        val finalRows = viewRows(computed)
+        commitRowsSafely(finalRows) {
+            val shift = adapterRows.size - oldSize
+            if (pos >= 0 && adapterRows.isNotEmpty()) {
+                val targetPos = (pos + if (pos > 0) shift else 0).coerceIn(0, adapterRows.lastIndex)
+                lm.scrollToPositionWithOffset(targetPos, top)
+            }
+            if (requestFocus) rowsView.postDelayed({ if (layer.visibility != View.VISIBLE && !searchShown && currentFocus == null) rowsView.requestFocus() }, 80)
+            runCatching { prefetchGuideForRows() }
+            renderFlixChips()
+            if (!rowsView.hasFocus()) setHero2(secondHeroTile(), immediate = true)
+        }
     }
 
     // ---------- adapters ----------
@@ -7625,13 +7775,16 @@ class MainActivity : AppCompatActivity() {
 
     private inner class TileAdapter(val row: Row) : RecyclerView.Adapter<VH>() {
         override fun getItemCount() = row.tiles.size
-        override fun getItemViewType(i: Int) = when {
-            row.landscape && row.tiles[i] is Tile.Mv -> 3
-            row.tiles[i] is Tile.Ch -> 0
-            row.tiles[i] is Tile.Mv -> 1
-            row.tiles[i] is Tile.Action -> 4
-            row.tiles[i] is Tile.Skeleton -> 5
-            else -> 2
+        override fun getItemViewType(i: Int): Int {
+            val tile = row.tiles.getOrNull(i) ?: return 2
+            return when {
+                row.landscape && tile is Tile.Mv -> 3
+                tile is Tile.Ch -> 0
+                tile is Tile.Mv -> 1
+                tile is Tile.Action -> 4
+                tile is Tile.Skeleton -> 5
+                else -> 2
+            }
         }
         override fun onCreateViewHolder(p: ViewGroup, t: Int): VH {
             val l = when (t) { 0 -> R.layout.item_tile; 1 -> R.layout.item_poster; 3 -> R.layout.item_trending; 5 -> R.layout.item_skeleton; else -> R.layout.item_hint }
@@ -7643,21 +7796,24 @@ class MainActivity : AppCompatActivity() {
         }
         override fun onViewRecycled(h: VH) { (h as? ChVH)?.stopPulse(); (h as? SkelVH)?.stopBreath(); super.onViewRecycled(h) }
         override fun onBindViewHolder(h: VH, i: Int, payloads: MutableList<Any>) {
-            val t = row.tiles[i]
+            val t = row.tiles.getOrNull(i) ?: return
             val chh0 = h as? ChVH
             if (payloads.isNotEmpty() && t is Tile.Ch && chh0 != null) { chh0.fav.visibility = if (t.c.key in favs) View.VISIBLE else View.GONE; return }
             super.onBindViewHolder(h, i, payloads)
         }
         override fun onBindViewHolder(h: VH, i: Int) {
+            val t = row.tiles.getOrNull(i) ?: return
             val v = h.itemView
-            // Staggered entrance after a tab switch / catalogue load: the first tiles rise in, one beat apart.
-            if (i < 8 && SystemClock.uptimeMillis() < entranceUntil) Motion.rise(v, delay = rows.indexOf(row).coerceIn(0, 3) * 70L + i * 45L, distanceDp = 20f)
-            else if (v.alpha < 1f && !v.hasFocus()) { v.alpha = 1f; v.translationY = 0f }
-            when (val t = row.tiles[i]) {
+            // Staggered entrance only while stationary after a tab switch (never while flinging shelves).
+            if (i < 8 && rowsView.scrollState == RecyclerView.SCROLL_STATE_IDLE && SystemClock.uptimeMillis() < entranceUntil) {
+                Motion.rise(v, delay = adapterRows.indexOf(row).coerceIn(0, 3) * 70L + i * 45L, distanceDp = 20f)
+            } else if (v.alpha < 1f && !v.hasFocus()) { v.alpha = 1f; v.translationY = 0f }
+            when (t) {
                 is Tile.Ch -> {
                     val chh = h as? ChVH ?: return
                     val bg = chh.bg
-                    v.tag = t.c.key; bg.glassTint = accentOf(t.c); bg.accent = Ui.mix(accentOf(t.c), Accent.BRAND_LIGHT, 0.5f)
+                    val chAccent = accentOf(t.c)
+                    v.tag = t.c.key; bg.glassTint = chAccent; bg.accent = Ui.mix(chAccent, Accent.BRAND_LIGHT, 0.5f)
                     chh.name.text = t.c.name
                     val playingNow = layer.visibility == View.VISIBLE && renderedFrame && shown.getOrNull(current)?.key == t.c.key
                     val result = channelPlaybackResults[t.c.key]
@@ -7674,9 +7830,9 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                     chh.badge.text = badgeText; chh.badgeBg.setColor(badgeColor)
-                    // The badge text keeps the scan verdict; the dot is the live indicator: red, pulsing.
+                    // Static crisp live dot on shelf cards avoids 24 simultaneous infinite 60fps ObjectAnimators during scroll.
                     chh.dot.backgroundTintList = ColorStateList.valueOf(Accent.LIVE_DOT)
-                    chh.startPulse()
+                    chh.stopPulse()
                     val nowCaption = chh.caption
                     nowCaption.tag = t.c.key
                     nowCaption.text = when {
@@ -7695,24 +7851,19 @@ class MainActivity : AppCompatActivity() {
                     if (tileLogo.isBlank()) {
                         logo.setImageDrawable(null); logo.visibility = View.GONE
                         mono.visibility = View.VISIBLE; mono.text = initials(t.c.name)
-                        val ac = accentOf(t.c)
+                        val ac = chAccent
                         chh.monoBg.orientation = GradientDrawable.Orientation.TL_BR
                         chh.monoBg.colors = intArrayOf(Ui.mix(ac, Color.WHITE, 0.22f), Accent.partner(ac))
                         chh.monoBg.setStroke((1 * dp).toInt().coerceAtLeast(1), Ui.alpha(Color.WHITE, 0.40f))
                     } else {
                         mono.visibility = View.GONE; logo.visibility = View.VISIBLE
                         logo.load(tileLogo) {
-                            allowHardware(false); size(256, 256); placeholder(null)
+                            size(220, 220); crossfade(false); placeholder(null)
                             listener(
-                                onSuccess = { _, r ->
-                                    extractAccent(t.c.key, r.drawable) { c ->
-                                        if (v.tag == t.c.key) { bg.glassTint = c; bg.accent = Ui.mix(c, Accent.BRAND_LIGHT, 0.5f) }
-                                    }
-                                },
                                 onError = { _, _ ->
                                     if (tileLogo != fallbackLogo && fallbackLogo.isNotBlank()) {
                                         logo.load(fallbackLogo) {
-                                            allowHardware(false); size(256, 256); placeholder(null)
+                                            size(220, 220); crossfade(false); placeholder(null)
                                             listener(onError = { _, _ ->
                                                 if (v.tag == t.c.key) {
                                                     logo.setImageDrawable(null); logo.visibility = View.GONE
@@ -7730,14 +7881,14 @@ class MainActivity : AppCompatActivity() {
                     }
                     chh.fav.visibility = if (t.c.key in favs) View.VISIBLE else View.GONE
                     v.setOnFocusChangeListener { x, f ->
-                        focusAnim(x, f, Ui.mix(accentOf(t.c), Accent.BRAND_LIGHT, 0.5f))
+                        focusAnim(x, f, Ui.mix(chAccent, Accent.BRAND_LIGHT, 0.5f))
                         if (f) {
                             heroFilmFocus = false
-                            setHero(t)                          // ignored on home, which keeps its films
                             if (tab != HeroRotation.HOME) {
                                 val p = h.bindingAdapterPosition
                                 if (p >= 0) setHero2(row.tiles.getOrNull(p + 1))
                             }
+                            setHero(t)                          // debounces hero + hero2 together
                             if (channelsTab) scheduleSourceWarmup(t.c)
                             fetchGuide(t.c) { guide ->
                                 if (nowCaption.tag == t.c.key) nowCaption.text = when {
@@ -7788,10 +7939,14 @@ class MainActivity : AppCompatActivity() {
                         v.findViewById<TextView>(R.id.posterTitle)?.isSelected = f
                         if (f) {
                             heroFilmFocus = true
-                            setHero(t)
                             val p = h.bindingAdapterPosition
-                            if (p >= 0) setHero2(row.tiles.getOrNull(p + 1))
-                            for (d in 1..3) (row.tiles.getOrNull(p + d) as? Tile.Mv)?.let { prefetch(it.m.background) }
+                            if (p >= 0) {
+                                setHero2(row.tiles.getOrNull(p + 1))
+                                pendingPrefetchUrls = (1..2).mapNotNull { d ->
+                                    (row.tiles.getOrNull(p + d) as? Tile.Mv)?.m?.background?.takeIf { it.isNotBlank() }
+                                }
+                            }
+                            setHero(t)
                         }
                     }
                     v.setOnClickListener {
@@ -7888,17 +8043,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private val tilePool = RecyclerView.RecycledViewPool().apply { setMaxRecycledViews(0, 40); setMaxRecycledViews(1, 40); setMaxRecycledViews(3, 24); setMaxRecycledViews(4, 16) }
+    private val tilePool = RecyclerView.RecycledViewPool().apply {
+        setMaxRecycledViews(0, 48); setMaxRecycledViews(1, 48); setMaxRecycledViews(3, 24); setMaxRecycledViews(4, 16); setMaxRecycledViews(5, 16)
+    }
     private val rowAdapter = object : RecyclerView.Adapter<VH>() {
-        override fun getItemCount() = rows.size
+        override fun getItemCount() = adapterRows.size
         override fun onCreateViewHolder(p: ViewGroup, t: Int): VH {
             val v = LayoutInflater.from(p.context).inflate(R.layout.item_row, p, false)
             HomeChrome.styleRow(v, compact, dp)
             return VH(v)
         }
         override fun onBindViewHolder(h: VH, i: Int) {
+            val row = adapterRows.getOrNull(i) ?: return
             val v = h.itemView
-            val row = rows[i]
             val title = v.findViewById<TextView>(R.id.rowTitle); val count = v.findViewById<TextView>(R.id.rowCount)
             title.text = row.title
             val n = row.tiles.count { it is Tile.Ch || it is Tile.Mv }

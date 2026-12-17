@@ -50,13 +50,19 @@ internal object FrostMedia {
         .setBackBuffer(10_000, false).setTargetBufferBytes(profile.bufferBytes)
         .setPrioritizeTimeOverSizeThresholds(true).build()
 
+    fun isMatroskaSource(source: FrostSource): Boolean {
+        val path = source.url.substringBefore('?')
+        if (path.endsWith(".mp4", true) || path.endsWith(".m3u8", true) || path.endsWith(".mpd", true)) return false
+        return path.endsWith(".mkv", true) ||
+            source.url.contains(".mkv", true) ||
+            source.quality.contains("MKV", true) ||
+            (source.scraperName.contains("4k-Hub", true) && source.format == VodFormat.MP4)
+    }
+
     fun item(source: FrostSource): MediaItem = MediaItem.Builder().setMediaId(source.identity)
         .setUri(source.url)
         .setMimeType(
-            if (source.url.substringBefore('?').endsWith(".mkv", true) ||
-                source.url.contains(".mkv", true) ||
-                source.quality.contains("MKV", true)
-            ) {
+            if (isMatroskaSource(source)) {
                 androidx.media3.common.MimeTypes.VIDEO_MATROSKA
             } else {
                 source.format.mime
