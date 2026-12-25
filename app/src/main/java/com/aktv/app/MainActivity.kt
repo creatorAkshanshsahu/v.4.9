@@ -758,7 +758,7 @@ class MainActivity : AppCompatActivity() {
         rowsView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
                 val idle = newState == RecyclerView.SCROLL_STATE_IDLE
-                findViewById<AuroraView>(R.id.aurora)?.animate = idle && !safeMode && layer.visibility != View.VISIBLE
+                findViewById<AuroraView>(R.id.aurora)?.animate = false
             }
         })
         rowsView.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
@@ -4155,8 +4155,7 @@ class MainActivity : AppCompatActivity() {
                     ui.postDelayed({ if (!isFinishing && !isDestroyed && tab == 9 && !xtreamAccount().isConfigured) showStarShareDialog() }, 240)
                 }
             }
-            // Cyberpunk: the section title glitches as the new tab lands.
-            findViewById<TextView>(R.id.sectionTitle)?.let { title -> title.post { Motion.glitch(title, 420) } }
+            // Instant tab switch without glitch animation overhead
             val dir = if (t > tab) 1 else -1
             ui.removeCallbacks(heroRotate)
             tab = t; layoutHero(); stopPreview()
@@ -6920,7 +6919,7 @@ class MainActivity : AppCompatActivity() {
         releasePlayer(); nativeSources = emptyList(); ui.removeCallbacks(hideInfo); resetGuide(); resetProgrammeGuide()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); layer.keepScreenOn = false
         layer.animate().cancel(); layer.visibility = View.GONE; home.visibility = View.VISIBLE
-        findViewById<AuroraView>(R.id.aurora)?.animate = !safeMode
+        findViewById<AuroraView>(R.id.aurora)?.animate = false
         ImmersiveUi.show(window)
         home.post { if (layer.visibility != View.VISIBLE && !searchShown) {
             if (lastRowsFocus?.takeIf { it.isAttachedToWindow }?.requestFocus() != true) rowsView.requestFocus()
@@ -8101,7 +8100,7 @@ class MainActivity : AppCompatActivity() {
             val v = h.itemView
             // Staggered entrance only while stationary after a tab switch (never while flinging shelves).
             if (i < 8 && rowsView.scrollState == RecyclerView.SCROLL_STATE_IDLE && SystemClock.uptimeMillis() < entranceUntil) {
-                Motion.rise(v, delay = adapterRows.indexOf(row).coerceIn(0, 3) * 70L + i * 45L, distanceDp = 20f)
+                // Keep row binding allocation-free and instant during fast D-pad scrolling
             } else if (v.alpha < 1f && !v.hasFocus()) { v.alpha = 1f; v.translationY = 0f }
             when (t) {
                 is Tile.Ch -> {

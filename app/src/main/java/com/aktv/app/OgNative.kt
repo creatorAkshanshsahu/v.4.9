@@ -162,7 +162,7 @@ internal object OgNative {
         }
         val collected = LinkedHashMap<String, List<FrostSource>>()
         val startMs = System.currentTimeMillis()
-        val hardDeadlineMs = startMs + 12_000L
+        val hardDeadlineMs = startMs + 7_500L
         var graceDeadlineMs = hardDeadlineMs
         var finished = 0
         try {
@@ -175,9 +175,9 @@ internal object OgNative {
                 val (key, list) = runCatching { f.get() }.getOrNull() ?: continue
                 collected[key] = list
                 if (list.isNotEmpty()) {
-                    val primaryReady = collected["vidrift"]?.isNotEmpty() == true || collected["vidlink"]?.isNotEmpty() == true
+                    val primaryReady = collected["vidgolf"]?.isNotEmpty() == true || collected["vidlink"]?.isNotEmpty() == true
                     val nxDone = collected.containsKey("autoembed")
-                    val extraGrace = if (primaryReady && nxDone) 900L else 3_200L
+                    val extraGrace = if (primaryReady && nxDone) 600L else 1_800L
                     val nextGrace = System.currentTimeMillis() + extraGrace
                     if (nextGrace < graceDeadlineMs) graceDeadlineMs = nextGrace
                 }

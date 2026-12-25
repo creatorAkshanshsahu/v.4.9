@@ -32,20 +32,20 @@ internal object NativePlaybackPolicy {
     )
 
     fun profile(tv: Boolean, lowMemory: Boolean, compatible: Boolean, requestedHeight: Int): Profile {
-        val conservative = tv || lowMemory || compatible
+        val conservative = lowMemory || compatible
         return Profile(
-            height = minOf(requestedHeight.coerceAtLeast(240), if (compatible) 480 else if (conservative) 720 else 1080),
+            height = minOf(requestedHeight.coerceAtLeast(240), if (compatible) 480 else if (lowMemory) 720 else 2160),
             synchronous = tv || compatible,
             softwareFirst = compatible,
             preferAvc = conservative,
             // v4.7.2 permitted this. Some generic TV firmware understates profile/level limits.
             // Media3 still rejects unsupported DRM and unsupported codec types/subtypes.
             allowReportedCapabilityExceedance = tv,
-            maxBitrate = if (compatible) 1_500_000 else if (conservative) 3_000_000 else Int.MAX_VALUE,
+            maxBitrate = if (compatible) 1_500_000 else if (lowMemory) 4_000_000 else Int.MAX_VALUE,
             maxFrameRate = if (conservative) 30 else Int.MAX_VALUE,
-            bufferBytes = (if (compatible || lowMemory) 24 else if (tv) 32 else 96) * 1024 * 1024,
-            minBufferMs = if (conservative) 6_000 else 15_000,
-            maxBufferMs = if (conservative) 20_000 else 40_000
+            bufferBytes = (if (compatible || lowMemory) 24 else if (tv) 48 else 96) * 1024 * 1024,
+            minBufferMs = if (conservative) 6_000 else 10_000,
+            maxBufferMs = if (conservative) 20_000 else 30_000
         )
     }
 

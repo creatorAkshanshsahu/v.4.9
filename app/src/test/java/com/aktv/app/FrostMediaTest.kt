@@ -34,7 +34,7 @@ class FrostMediaTest {
         val profile = NativePlaybackPolicy.profile(true, false, false, 1080)
         val selector = FrostMedia.tracks(org.robolectric.RuntimeEnvironment.getApplication(), profile, false)
         assertEquals(Int.MAX_VALUE, selector.parameters.maxVideoWidth)
-        assertEquals(720, selector.parameters.maxVideoHeight)
+        assertEquals(1080, selector.parameters.maxVideoHeight)
         assertEquals(10_000_000L, FrostMedia.buffers(profile).backBufferDurationUs)
         selector.release()
     }

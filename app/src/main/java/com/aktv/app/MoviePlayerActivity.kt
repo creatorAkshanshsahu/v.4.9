@@ -2452,9 +2452,13 @@ class MoviePlayerActivity : Activity() {
             val dir = if (vidEmbedDirectory.isEmpty()) VidEmbedClient.fetchServerDirectory(title) else vidEmbedDirectory
             ui.post {
                 if (!foreground || isDestroyed) return@post
+                val changed = nx != nxshaServers || dir != vidEmbedDirectory
                 nxshaServers = nx
                 vidEmbedDirectory = dir
-                renderDirectory(dir, vidEmbedHealth)
+                if (changed && listBox.findFocus() == null) {
+                    renderDirectory(dir, vidEmbedHealth)
+                    focusFirstInteractive(listBox)
+                }
             }
         }
 

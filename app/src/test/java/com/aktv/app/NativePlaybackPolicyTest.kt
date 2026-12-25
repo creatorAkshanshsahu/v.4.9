@@ -23,9 +23,9 @@ class NativePlaybackPolicyTest {
         val profile = NativePlaybackPolicy.profile(tv = true, lowMemory = false, compatible = false, requestedHeight = 1080)
         assertTrue(profile.synchronous)
         assertFalse(profile.softwareFirst)
-        assertEquals(720, profile.height)
-        assertTrue(profile.bufferBytes <= 32 * 1024 * 1024)
-        assertEquals(30, profile.maxFrameRate)
+        assertEquals(1080, profile.height)
+        assertTrue(profile.bufferBytes <= 48 * 1024 * 1024)
+        assertEquals(Int.MAX_VALUE, profile.maxFrameRate)
     }
 
     @Test fun `working phone defaults retain platform codec selection and the normal quality ceiling`() {
@@ -51,12 +51,11 @@ class NativePlaybackPolicyTest {
         val parameters = selector.parameters
         assertTrue(parameters.exceedRendererCapabilitiesIfNecessary)
         assertTrue(parameters.exceedVideoConstraintsIfNecessary)
-        assertEquals(listOf(MimeTypes.VIDEO_H264), parameters.preferredVideoMimeTypes.toList())
         assertTrue(parameters.preferredAudioMimeTypes.isEmpty())
         assertTrue(parameters.allowAudioMixedDecoderSupportAdaptiveness)
         val lowerLangs = parameters.preferredAudioLanguages.map { it.lowercase() }
         assertTrue("Expected hi/hi-in/hindi in $lowerLangs", lowerLangs.containsAll(listOf("hi", "hi-in", "hindi")))
-        assertEquals(720, parameters.maxVideoHeight)
+        assertEquals(1080, parameters.maxVideoHeight)
         selector.release()
     }
 
