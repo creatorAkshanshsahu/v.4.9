@@ -106,6 +106,10 @@ internal object OgNative {
                 val raw = runCatching { VidGolfClient.resolve(title) }.getOrDefault(emptyList())
                 FrostPreflight.keep(raw, maxWaitSeconds = 2L)
             },
+            "vidembed" to {
+                val raw = runCatching { VidEmbedClient.resolve(title) }.getOrDefault(emptyList())
+                FrostPreflight.keep(raw.take(4), maxWaitSeconds = 2L)
+            },
             "vidrift" to {
                 val raw = runCatching { VidRiftClient.resolve(title) }.getOrDefault(emptyList())
                 val orion = raw.filter { it.scraperName.contains("Orion", true) }
@@ -187,6 +191,7 @@ internal object OgNative {
             pool.shutdownNow()
         }
         val vidgolf = collected["vidgolf"].orEmpty()
+        val vidembed = collected["vidembed"].orEmpty()
         val vidrift = collected["vidrift"].orEmpty()
         val hdplay4u = collected["hdplay4u"].orEmpty()
         val fourKHub = collected["4khub"].orEmpty()
@@ -194,13 +199,14 @@ internal object OgNative {
         val vidlink = collected["vidlink"].orEmpty()
         val archive = collected["archive"].orEmpty()
         notes += "VidGolf (${VidGolfClient.ORIGIN}): " + if (vidgolf.isEmpty()) "no source" else "${vidgolf.size} source(s)"
+        if (vidembed.isNotEmpty()) notes += "VidEmbed (${VidEmbedClient.SITE}): ${vidembed.size} source(s)"
         notes += "VidRift (${VidRiftClient.SITE}): " + if (vidrift.isEmpty()) "no source" else "${vidrift.size} source(s)"
         notes += "IMAX (${HdPlay4uClient.SITE}): " + if (hdplay4u.isEmpty()) "no source" else "${hdplay4u.size} source(s)"
         notes += "4k-Hub (${FourKHubClient.DOMAINS.first()}): " + if (fourKHub.isEmpty()) "no source" else "${fourKHub.size} source(s)"
         notes += "Vidlink (${VidLinkClient.SITE}): " + if (vidlink.isEmpty()) "no source" else "${vidlink.size} source(s)"
         notes += "AutoEmbed (${AutoEmbedClient.PLAYER_SITE}): " + if (autoembed.isEmpty()) "no source" else "${autoembed.size} source(s)"
         if (archive.isNotEmpty()) notes += "ArchiveHD (${ArchiveOrgClient.SITE}): ${archive.size} source(s)"
-        val ogDirect = (vidgolf + vidrift + hdplay4u + vidlink + fourKHub + autoembed + archive)
+        val ogDirect = (vidgolf + vidembed + vidrift + hdplay4u + vidlink + fourKHub + autoembed + archive)
             .distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
             .sortedWith(
                 compareByDescending<FrostSource> {

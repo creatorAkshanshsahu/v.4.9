@@ -762,7 +762,7 @@ class MoviePlayerActivity : Activity() {
         avoidIdentity: String? = null,
         fresh: Boolean = false
     ) {
-        captureProgress(); releasePlayer(); dialog?.dismiss()
+        captureProgress(); releasePlayer(); runCatching { dialog?.dismiss() }
         provider = nextProvider; recovery.visit(provider); currentSource = null
         val request = title
         val token = ++generation
@@ -786,8 +786,10 @@ class MoviePlayerActivity : Activity() {
                         }
                     }
                     val remembered = prefs.getString("vod_source_${request.progressKey}", null)
+                    val rememberedScraper = prefs.getString("vod_scraper_${request.progressKey}", null)
+                        ?: if (request.isSeries) prefs.getString("vod_series_scraper_${request.type}_${request.id}", null) else null
                     val favored = preferred ?: remembered?.takeUnless { it == avoidIdentity }
-                    val ordered = VodSourceOrder.prioritize(mergedList, favored, avoidIdentity)
+                    val ordered = VodSourceOrder.prioritize(mergedList, favored, avoidIdentity, rememberedScraper)
                     val first = ordered.firstOrNull()
                     val rememberedFirst = preferred == null && first != null && first.identity == favored
                     val isDirectOg = first != null && nextProvider == FrostProvider.OG && (
@@ -855,7 +857,7 @@ class MoviePlayerActivity : Activity() {
         if (!foreground || failed) return
         val prevSource = currentSource
         currentSource?.let(::forgetFailedSource)
-        captureProgress(); releasePlayer(); dialog?.dismiss()
+        captureProgress(); releasePlayer(); runCatching { dialog?.dismiss() }
         if (startupAt == 0L) startupAt = SystemClock.elapsedRealtime()
         val budgetMs = if (pinnedOg || isTrue4kSource(prevSource)) 120_000L else 60_000L
         if (SystemClock.elapsedRealtime() - startupAt > budgetMs) { fail("No picture within ${budgetMs / 1000} seconds. Try another source or retry."); return }
@@ -898,7 +900,7 @@ class MoviePlayerActivity : Activity() {
 
     private fun startSource(source: FrostSource, software: Boolean, forceAsync: Boolean = false) {
         if (!foreground) return
-        captureProgress(); releasePlayer(); dialog?.dismiss()
+        captureProgress(); releasePlayer(); runCatching { dialog?.dismiss() }
         startedIdentities.add(source.identity)
         currentSource = source; compatible = software; forceAsyncCodec = forceAsync; frame = false; frameAt = 0L; framePosition = 0L; sourceConfirmed = false; failed = false
         shortClipConfirmation.disarm()
@@ -915,7 +917,7 @@ class MoviePlayerActivity : Activity() {
             if (!getSharedPreferences("aktv", MODE_PRIVATE).contains("spatial_atmos_enabled")) {
                 spatialAudio.enabled = true
             }
-            val capH = if (isUltraHd) 2160 else if (television) 720 else 1080
+            val capH = if (isUltraHd) 2160 else 1080
             val baseProfile = NativePlaybackPolicy.profile(television, lowMemory, software, capH)
             val profile = when {
                 isUltraHd -> baseProfile.copy(
@@ -1289,8 +1291,16 @@ class MoviePlayerActivity : Activity() {
                         elapsedSinceFrameMs = now - frameAt,
                         playbackAdvancedMs = (owner?.currentPosition ?: framePosition) - framePosition
                     )) {
-                    prefs.edit().putString("vod_source_${title.progressKey}", activeSource.identity)
-                        .putString("vod_provider_${title.progressKey}", activeSource.provider.id).apply()
+                    val edit = prefs.edit()
+                        .putString("vod_source_${title.progressKey}", activeSource.identity)
+                        .putString("vod_provider_${title.progressKey}", activeSource.provider.id)
+                    if (activeSource.scraperName.isNotBlank()) {
+                        edit.putString("vod_scraper_${title.progressKey}", activeSource.scraperName)
+                        if (title.isSeries) {
+                            edit.putString("vod_series_scraper_${title.type}_${title.id}", activeSource.scraperName)
+                        }
+                    }
+                    edit.apply()
                     sourceConfirmed = true
                     status.text = "Playing · ${activeSource.label}"
                 }

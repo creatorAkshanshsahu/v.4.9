@@ -36,10 +36,12 @@ object Movies {
      * first shelf that contains it, so the broad shelves come first and the genre shelves only add what is new.
      */
     val MOVIE_SHELVES: List<Shelf> = listOf(
-        Shelf("Trending movies", "movie", "top", null),
-        Shelf("New Releases", "movie", "now_playing", null, "&sort_by=release_date.desc&vote_count.gte=15"),
-        Shelf("Popular Worldwide", "movie", "popular_mv", null, "&sort_by=popularity.desc&vote_count.gte=50"),
-        Shelf("Top rated movies", "movie", "imdbRating", null),
+        Shelf("Trending Now", "movie", "trending_day", null),
+        Shelf("New Releases", "movie", "now_playing", null),
+        Shelf("Trending This Week", "movie", "top", null),
+        Shelf("Popular Worldwide", "movie", "popular_mv", null),
+        Shelf("Upcoming Movies", "movie", "upcoming_mv", null),
+        Shelf("Top Rated Movies", "movie", "imdbRating", null),
         Shelf("Netflix · Movies", "movie", "og_netflix_mv", null, "&with_watch_providers=8&watch_region=US&sort_by=popularity.desc"),
         Shelf("Prime Video · Movies", "movie", "og_prime_mv", null, "&with_watch_providers=9|119&watch_region=IN&sort_by=popularity.desc"),
         Shelf("Disney+ Hotstar", "movie", "og_hotstar_mv", null, "&with_watch_providers=2336|122|337&watch_region=IN&sort_by=popularity.desc"),
@@ -54,10 +56,12 @@ object Movies {
         .map { Shelf("$it movies", "movie", "top", it) }
 
     val SERIES_SHELVES: List<Shelf> = listOf(
-        Shelf("Trending series", "series", "top", null),
-        Shelf("New Episodes & Releases", "series", "on_the_air", null, "&sort_by=first_air_date.desc&vote_count.gte=15"),
-        Shelf("Popular Series", "series", "popular_tv", null, "&sort_by=popularity.desc&vote_count.gte=50"),
-        Shelf("Top rated series", "series", "imdbRating", null),
+        Shelf("Trending Series Today", "series", "trending_day", null),
+        Shelf("New Episodes & On The Air", "series", "on_the_air", null),
+        Shelf("Airing Today", "series", "airing_today", null),
+        Shelf("Trending This Week", "series", "top", null),
+        Shelf("Popular Series", "series", "popular_tv", null),
+        Shelf("Top Rated Series", "series", "imdbRating", null),
         Shelf("Netflix · Series", "series", "og_netflix_tv", null, "&with_watch_providers=8&watch_region=US&sort_by=popularity.desc"),
         Shelf("Prime Video · Series", "series", "og_prime_tv", null, "&with_watch_providers=9|119&watch_region=IN&sort_by=popularity.desc"),
         Shelf("Disney+ Hotstar · Series", "series", "og_hotstar_tv", null, "&with_watch_providers=2336|122|337&watch_region=IN&sort_by=popularity.desc"),
@@ -68,7 +72,7 @@ object Movies {
         Shelf("Crunchyroll · Anime", "series", "og_crunchyroll_tv", null, "&with_watch_providers=283&watch_region=US&sort_by=popularity.desc"),
         Shelf("Indian Web Series", "series", "og_regional_hi_tv", null, "&with_original_language=hi&sort_by=popularity.desc&vote_count.gte=5"),
         Shelf("Korean Dramas", "series", "og_regional_ko_tv", null, "&with_original_language=ko&sort_by=popularity.desc&vote_count.gte=10")
-    ) + listOf("Action", "Comedy", "Crime", "Drama", "Sci-Fi", "Animation", "Mystery", "Reality-TV")
+    ) + listOf("Action", "Comedy", "Crime", "Drama", "Sci-Fi", "Animation", "Mystery", "Thriller", "Horror", "Romance", "Family", "Documentary", "Reality-TV")
         .map { Shelf("$it series", "series", "top", it) }
 
     /** Streaming platform & regional shelves shown in the OG & Platforms hub (`tab = 8`). */
@@ -95,7 +99,11 @@ object Movies {
         9648 to "Mystery", 10764 to "Reality", 10765 to "Sci-Fi & Fantasy")
     private val MOVIE_IDS = mapOf("Action" to 28, "Comedy" to 35, "Thriller" to 53, "Sci-Fi" to 878, "Horror" to 27, "Romance" to 10749, "Animation" to 16,
         "Crime" to 80, "Drama" to 18, "Family" to 10751, "Fantasy" to 14, "Mystery" to 9648, "Adventure" to 12, "Documentary" to 99)
-    private val TV_IDS = mapOf("Action" to 10759, "Comedy" to 35, "Crime" to 80, "Drama" to 18, "Sci-Fi" to 10765, "Animation" to 16, "Mystery" to 9648, "Reality-TV" to 10764)
+    private val TV_IDS = mapOf(
+        "Action" to 10759, "Comedy" to 35, "Crime" to 80, "Drama" to 18, "Sci-Fi" to 10765,
+        "Animation" to 16, "Mystery" to 9648, "Thriller" to 9648, "Horror" to 9648,
+        "Romance" to 18, "Family" to 10751, "Documentary" to 99, "Reality-TV" to 10764
+    )
 
     data class Timing(val stage: String, val elapsedMs: Long, val cacheHit: Boolean)
     private data class DetailCache(val savedAt: Long, val title: Title, val episodes: List<Episode>)
@@ -187,6 +195,12 @@ object Movies {
         val kind = if (sh.type == "series") "tv" else "movie"
         val path = when {
             sh.discoverQuery != null || sh.genre != null -> "/discover/$kind"
+            sh.catalog == "now_playing" && kind == "movie" -> "/movie/now_playing"
+            sh.catalog == "upcoming_mv" && kind == "movie" -> "/movie/upcoming"
+            sh.catalog == "popular_mv" || sh.catalog == "popular_tv" -> "/$kind/popular"
+            sh.catalog == "on_the_air" && kind == "tv" -> "/tv/on_the_air"
+            sh.catalog == "airing_today" && kind == "tv" -> "/tv/airing_today"
+            sh.catalog == "trending_day" -> "/trending/$kind/day"
             sh.catalog == "imdbRating" -> "/$kind/top_rated"
             else -> "/trending/$kind/week"
         }

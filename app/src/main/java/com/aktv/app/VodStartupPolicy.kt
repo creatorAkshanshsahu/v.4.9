@@ -12,9 +12,15 @@ internal object VodSourceOrder {
     fun isFuzzyOgScraper(source: FrostSource): Boolean =
         source.provider == FrostProvider.OG && FUZZY_OG_SCRAPERS.matches(source.scraperName.trim())
 
-    fun prioritize(sources: List<FrostSource>, preferredIdentity: String? = null, avoidIdentity: String? = null): List<FrostSource> =
+    fun prioritize(
+        sources: List<FrostSource>,
+        preferredIdentity: String? = null,
+        avoidIdentity: String? = null,
+        preferredScraper: String? = null
+    ): List<FrostSource> =
         sources.sortedWith(compareBy<FrostSource>(
             { if (preferredIdentity != null && it.identity == preferredIdentity) 0 else 1 },
+            { if (!preferredScraper.isNullOrBlank() && it.scraperName.equals(preferredScraper, true)) 0 else 1 },
             { if (avoidIdentity != null && it.identity == avoidIdentity) 1 else 0 },
             { if (isFuzzyOgScraper(it)) 1 else 0 }
         ))

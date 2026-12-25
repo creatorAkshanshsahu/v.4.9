@@ -4016,13 +4016,14 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
-    /** Builds rows for the first [upTo] shelves, keeping each genre/platform shelf full while deduping within each shelf. */
+    /** Builds rows for the first [upTo] shelves, deduplicating titles across shelves so genres/platforms stay fresh. */
     private fun dedupeShelves(shelves: List<Movies.Shelf>, res: Array<List<Movies.Title>?>, upTo: Int, old: List<Row>): List<Row> {
         val out = ArrayList<Row>()
         val byTitle = old.associateBy { it.title }
+        val seen = HashSet<String>()
         for (i in 0 until upTo) {
             val l = res[i] ?: continue
-            val keep = l.distinctBy { it.imdb }.take(40)
+            val keep = l.filter { seen.add(it.imdb) }.take(40)
             if (keep.isEmpty()) continue
             val tiles = keep.map { Tile.Mv(it) }
             val title = shelves[i].title
