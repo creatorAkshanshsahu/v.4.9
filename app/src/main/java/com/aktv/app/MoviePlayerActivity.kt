@@ -2307,7 +2307,7 @@ class MoviePlayerActivity : Activity() {
             if (directSources.isEmpty() && resolved.none { it.scraperName.equals("VidGolf", true) }) {
                 addServerCard(
                     "VidGolf",
-                    "Original  ·  4K / 1080p  ·  HLS Native",
+                    "Hindi / Multi  ·  4K (2160p) / 1080p  ·  HLS Native",
                     currentSource?.scraperName?.equals("VidGolf", true) == true,
                     false
                 ) {

@@ -33,4 +33,28 @@ class VidGolfClientTest {
         assertEquals(androidx.media3.common.MimeTypes.TEXT_VTT, src.subtitles[0].mime)
         assertEquals(androidx.media3.common.MimeTypes.APPLICATION_SUBRIP, src.subtitles[1].mime)
     }
+
+    @Test
+    fun `parseJson reads top-level quality object and Hindi multi-audio tracks from punkflix schema`() {
+        val json = """
+            {
+              "quality": {
+                "resolution": "3840x1608",
+                "video_codec": "h264",
+                "hdr": "HDR"
+              },
+              "audio": [
+                { "codec": "aac", "language": "hin", "title": "Dolby Digital Plus 5.1" },
+                { "codec": "aac", "language": "eng", "title": "Dolby TrueHD/Atmos" }
+              ],
+              "stream": {
+                "hls": "https://media.punkflix.net/s/abc/index.m3u8"
+              }
+            }
+        """.trimIndent()
+        val src = VidGolfClient.parseJson(json, FrostTitle(533535, "movie")).single()
+        assertEquals("4K (2160p) · HDR", src.quality)
+        assertEquals("Hindi / Multi", src.language)
+        assertTrue(src.hevc == false)
+    }
 }

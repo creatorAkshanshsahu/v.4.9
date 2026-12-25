@@ -59,21 +59,59 @@ internal object VidGolfClient {
             .ifBlank { stream.optString("original").trim() }
         if (!url.startsWith("http", ignoreCase = true)) return emptyList()
 
+        val qObj = root.optJSONObject("quality")
         val width = stream.optInt("width", 0).takeIf { it > 0 }
-            ?: root.optInt("width", 0)
-        val resStr = stream.optString("resolution").ifBlank { root.optString("resolution") }
+            ?: root.optInt("width", 0).takeIf { it > 0 }
+            ?: qObj?.optInt("width", 0) ?: 0
+        val resStr = listOf(
+            qObj?.optString("resolution").orEmpty(),
+            stream.optString("resolution"),
+            root.optString("resolution")
+        ).firstOrNull { it.isNotBlank() }.orEmpty()
         val parsedW = Regex("""(\d{3,4})\s*[x×]""").find(resStr)?.groupValues?.get(1)?.toIntOrNull() ?: 0
         val effectiveW = maxOf(width, parsedW)
-        val quality = when {
+        val hdrTag = qObj?.optString("hdr").orEmpty().trim()
+        val baseQuality = when {
             effectiveW >= 3800 || resStr.contains("2160") || resStr.contains("4k", true) -> "4K (2160p)"
             effectiveW >= 1900 || resStr.contains("1080") -> "1080p"
             else -> "720p"
+        }
+        val quality = when {
+            hdrTag.contains("dolby", true) || hdrTag.contains("vision", true) -> "$baseQuality · DV"
+            hdrTag.contains("hdr", true) -> "$baseQuality · HDR"
+            else -> baseQuality
+        }
+        val codecStr = listOf(
+            qObj?.optString("video_codec").orEmpty(),
+            stream.optString("codec"),
+            root.optString("codec")
+        ).firstOrNull { it.isNotBlank() }.orEmpty()
+
+        val audioLangs = LinkedHashSet<String>()
+        var hasHindiAudio = false
+        val audioArr = root.optJSONArray("audio")
+        if (audioArr != null) {
+            for (i in 0 until audioArr.length()) {
+                val a = audioArr.optJSONObject(i) ?: continue
+                val l = a.optString("language").trim().lowercase(Locale.ROOT)
+                val t = a.optString("title").trim().lowercase(Locale.ROOT)
+                if (l.isNotBlank() && l != "und") audioLangs += l
+                if (l == "hi" || l == "hin" || l.startsWith("hi-") || t.contains("hindi")) {
+                    hasHindiAudio = true
+                }
+            }
+        }
+        val language = when {
+            hasHindiAudio && audioLangs.size > 1 -> "Hindi / Multi"
+            hasHindiAudio -> "Hindi"
+            audioLangs.size > 1 -> "Multi-Lang"
+            else -> "Original"
         }
 
         val subs = ArrayList<FrostSubtitle>()
         val subsArr = root.optJSONArray("subtitles") ?: stream.optJSONArray("subtitles")
         if (subsArr != null) {
-            for (i in 0 until minOf(subsArr.length(), 15)) {
+            for (i in 0 until minOf(subsArr.length(), 40)) {
                 val s = subsArr.optJSONObject(i) ?: continue
                 val sUrl = s.optString("url").ifBlank { s.optString("file") }.trim()
                 if (!sUrl.startsWith("http", ignoreCase = true)) continue
@@ -93,6 +131,13 @@ internal object VidGolfClient {
                 )
             }
         }
+        val prioritySubs = subs.distinctBy { it.url }.let { unique ->
+            val prio = unique.filter {
+                val l = (it.language ?: it.label).lowercase(Locale.ROOT)
+                l.startsWith("en") || l.startsWith("hi")
+            }
+            (prio + unique.filterNot { it in prio }).take(4)
+        }
 
         val headers = mapOf(
             "User-Agent" to UA,
@@ -106,10 +151,10 @@ internal object VidGolfClient {
                 url = url,
                 format = VodFormat.HLS,
                 quality = quality,
-                language = "Original",
-                hevc = quality.contains("2160") || stream.optString("codec").contains("hevc", true),
+                language = language,
+                hevc = codecStr.contains("hevc", true) || codecStr.contains("h265", true) || codecStr.contains("265"),
                 headers = headers,
-                subtitles = subs,
+                subtitles = prioritySubs,
                 credentialOrigin = ORIGIN,
                 scraperName = "VidGolf"
             )

@@ -217,10 +217,10 @@ internal object OgNative {
                     if (it.scraperName.equals("VidGolf", true) || it.scraperName.contains("VidLink", true) || it.scraperName.contains("Mahalala", true) || it.scraperName.contains("Orion", true) || it.scraperName.contains("IMAX", true) || it.scraperName.contains("HDPlay4u", true)) 0 else 1
                 }.thenByDescending {
                     when {
-                        it.quality.contains("IMAX", true) -> 1200
+                        it.quality.contains("IMAX", true) -> 2400
+                        it.quality.contains("2160") || it.quality.contains("4k", true) -> 2160
                         it.quality.contains("1080") -> 1080
                         it.quality.contains("720") -> 720
-                        it.quality.contains("2160") || it.quality.contains("4k", true) -> 680
                         it.quality.contains("480") -> 480
                         else -> 600
                     }
