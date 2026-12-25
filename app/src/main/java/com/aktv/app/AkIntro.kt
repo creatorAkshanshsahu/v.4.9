@@ -102,11 +102,11 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
     private var soundLoaded = false
 
     private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 1750L
-        interpolator = LinearInterpolator()
+        duration = 1650L
+        interpolator = android.view.animation.DecelerateInterpolator(1.4f)
         addUpdateListener {
             progress = it.animatedValue as Float
-            if (it.currentPlayTime >= 1300L) reveal()
+            if (it.currentPlayTime >= 1250L) reveal()
             invalidate()
         }
         addListener(object : AnimatorListenerAdapter() {
@@ -264,28 +264,43 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
         val cx = w / 2f; val cy = h / 2f
 
         // Pure Velvet Cinema Black backdrop
-        ink.color = Color.argb(alpha, 4, 4, 7)
+        ink.color = Color.argb(alpha, 5, 6, 11)
         canvas.drawRect(0f, 0f, w, h, ink)
 
         // Subtle zoom-through-camera push in the final beat like Netflix's Ta-Dum reveal
-        val zoom = 1f + exit * 0.24f
+        val zoom = 1f + exit * 0.22f
         canvas.save()
         canvas.scale(zoom, zoom, cx, cy)
 
-        // Expanding Cinema Crimson + Gold radial spotlight
+        // Dual Cinema Crimson + Violet radial stage halo
         val spotIn = window(0.02f, 0.45f)
-        val spotR = maxOf(w, h) * (0.28f + 0.34f * spotIn)
+        val spotR = maxOf(w, h) * (0.28f + 0.36f * spotIn)
         glowPaint.shader = RadialGradient(
-            cx, h * 0.46f, maxOf(1f, spotR),
+            cx, h * 0.44f, maxOf(1f, spotR),
             intArrayOf(
-                Color.argb((alpha * 0.50f * spotIn).toInt(), 229, 9, 20),
-                Color.argb((alpha * 0.22f * spotIn).toInt(), 255, 184, 77),
+                Color.argb((alpha * 0.52f * spotIn).toInt(), 229, 9, 20),
+                Color.argb((alpha * 0.26f * spotIn).toInt(), 123, 97, 255),
+                Color.argb((alpha * 0.14f * spotIn).toInt(), 255, 184, 77),
                 Color.TRANSPARENT
             ),
-            floatArrayOf(0f, 0.46f, 1f),
+            floatArrayOf(0f, 0.36f, 0.65f, 1f),
             Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, 0f, w, h, glowPaint)
+
+        // Concentric cinema orbital ring pulse
+        val ringIn = window(0.05f, 0.72f)
+        if (ringIn > 0f) {
+            val baseR = minOf(w, h) * (0.16f + 0.14f * ringIn)
+            hudPaint.shader = null
+            hudPaint.style = Paint.Style.STROKE
+            hudPaint.strokeWidth = 2f * dp
+            hudPaint.color = Ui.alpha(0xFF7B61FF.toInt(), (0.45f * (1f - exit) * ringIn).coerceIn(0f, 1f))
+            canvas.drawCircle(cx, h * 0.33f, baseR, hudPaint)
+            hudPaint.strokeWidth = 1.2f * dp
+            hudPaint.color = Ui.alpha(0xFFFFB84D.toInt(), (0.30f * (1f - exit) * ringIn).coerceIn(0f, 1f))
+            canvas.drawCircle(cx, h * 0.33f, baseR * 1.26f, hudPaint)
+        }
 
         val short = h < 420 * dp
         // Three unfolding Netflix-style 3D Crimson "S" ribbons sweeping in behind the STREAMR "S" crest

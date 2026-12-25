@@ -590,15 +590,16 @@ class MainActivity : AppCompatActivity() {
         listOf(infoGuideAction, infoSourceAction, infoAudioAction, infoAtmosAction, infoQualityAction, infoRetryAction).forEach { action ->
             action.background = getDrawable(R.drawable.player_action)
             action.setTextColor(Accent.TEXT)
-            action.outlineSpotShadowColor = Accent.BRAND_LIGHT; action.outlineAmbientShadowColor = Ui.alpha(Accent.BRAND, 0.5f)
             action.setOnFocusChangeListener { v, focused ->
-                Motion.focus(v, focused, scale = 1.07f, liftDp = 8f, glow = Accent.BRAND_LIGHT)
+                (v as? TextView)?.setTextColor(if (focused) 0xFF08080C.toInt() else Accent.TEXT)
+                v.animate().scaleX(if (focused) 1.06f else 1f).scaleY(if (focused) 1.06f else 1f).setDuration(120).start()
                 if (focused && infoActions.visibility == View.VISIBLE && !healthScanActive) {
                     ui.removeCallbacks(hideInfo)
                     ui.postDelayed(hideInfo, 8000)
                 }
             }
         }
+        infoCard.background = GlassKit.panel(dp, 20f, density = 0.28f)
         pv.setOnClickListener {
             if (guideShown || programmeGuideShown || healthScanActive) return@setOnClickListener
             if (infoCard.alpha > 0.5f) hideInfo.run() else showInfo()
@@ -4936,8 +4937,7 @@ class MainActivity : AppCompatActivity() {
         infoCat.text = "${if (ch.v2) "V2 · 24/7" else ch.category} · $infoQuality   ${current + 1} of ${shown.size}"
         // The site's top bar names the channel the same way its guide numbers it.
         playerTopTitle.text = "${current + 1} · ${ch.name}"
-        // Zapping glitches the channel name into place.
-        Motion.glitch(infoName); Motion.glitch(playerTopTitle)
+        // Smooth instant update on channel zap (no text glitch jitter)
         playerHud.text = "LINKING…"
         bindLogo(infoLogo, infoMono, ch)
         val ac = accentOf(ch.key)
@@ -6905,17 +6905,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun releasePlayer() {
-        NativePlaybackPolicy.applyWindowHdrMode(this, false)
-        spatialAudio.detach()
-        surfaceWait?.let { (holder, callback) -> holder.removeCallback(callback) }; surfaceWait = null
+        runCatching { NativePlaybackPolicy.applyWindowHdrMode(this, false) }
+        runCatching { spatialAudio.detach() }
+        surfaceWait?.let { (holder, callback) -> runCatching { holder.removeCallback(callback) } }; surfaceWait = null
         playbackHealth = null; activeAttempt = null
         val old = player; player = null; trackSel = null
         pv.player = null
         picture?.let { controller -> old?.removeAnalyticsListener(controller); old?.removeListener(controller) }; picture = null
-        old?.release()
+        runCatching { old?.release() }
     }
     private fun closePlayer() {
-        sourceMenu?.dismiss(); diagnosticsDialog?.dismiss()
+        runCatching { sourceMenu?.dismiss() }; runCatching { diagnosticsDialog?.dismiss() }
         endNativeSession(); playToken++; resolveJob?.cancel(true); playMsg(null); playerSession = false
         releasePlayer(); nativeSources = emptyList(); ui.removeCallbacks(hideInfo); resetGuide(); resetProgrammeGuide()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); layer.keepScreenOn = false

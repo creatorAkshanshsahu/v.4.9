@@ -4,42 +4,58 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Cinema Velvet Obsidian Squircle Base -->
+    <!-- Deep Obsidian-Indigo Squircle Base (Modern Cinema Glass) -->
     <path
-        android:pathData="M32,14 L76,14 A18,18 0 0,1 94,32 L94,76 A18,18 0 0,1 76,94 L32,94 A18,18 0 0,1 14,76 L14,32 A18,18 0 0,1 32,14 Z">
+        android:pathData="M30,12 L78,12 A18,18 0 0,1 96,30 L96,78 A18,18 0 0,1 78,96 L30,96 A18,18 0 0,1 12,78 L12,30 A18,18 0 0,1 30,12 Z">
         <aapt:attr name="android:fillColor" xmlns:aapt="http://schemas.android.com/aapt">
             <gradient
                 android:type="linear"
-                android:startX="18" android:startY="14"
-                android:endX="90" android:endY="94"
-                android:startColor="#FF240B14"
-                android:centerColor="#FF110A12"
+                android:startX="16" android:startY="12"
+                android:endX="92" android:endY="96"
+                android:startColor="#FF150D22"
+                android:centerColor="#FF0B0A12"
                 android:endColor="#FF050508" />
         </aapt:attr>
     </path>
 
-    <!-- Crimson Cinema Ambient Halo -->
+    <!-- Dual Aura Glow: Cinema Crimson + Electric Violet -->
     <path
-        android:pathData="M54,18 A28,28 0 1,1 53.99,18 Z">
+        android:pathData="M54,16 A30,30 0 1,1 53.99,16 Z">
         <aapt:attr name="android:fillColor" xmlns:aapt="http://schemas.android.com/aapt">
             <gradient
                 android:type="radial"
-                android:centerX="54" android:centerY="42" android:gradientRadius="32"
-                android:startColor="#55E50914"
-                android:centerColor="#1EE50914"
+                android:centerX="50" android:centerY="40" android:gradientRadius="36"
+                android:startColor="#66E50914"
+                android:centerColor="#287B61FF"
                 android:endColor="#00000000" />
+        </aapt:attr>
+    </path>
+
+    <!-- Precision Orbital Ring Arc behind the S Crest -->
+    <path
+        android:pathData="M54,19 A22.5,22.5 0 1,1 53.9,19 Z"
+        android:strokeWidth="1.1"
+        android:fillColor="#00000000">
+        <aapt:attr name="android:strokeColor" xmlns:aapt="http://schemas.android.com/aapt">
+            <gradient
+                android:type="linear"
+                android:startX="32" android:startY="22"
+                android:endX="76" android:endY="62"
+                android:startColor="#88FF4D58"
+                android:centerColor="#447B61FF"
+                android:endColor="#88FFB84D" />
         </aapt:attr>
     </path>
 
     <!-- Upper Glass Specular Sweep -->
     <path
-        android:pathData="M32,14 L76,14 A18,18 0 0,1 94,32 L94,45 C74,39 34,39 14,45 L14,32 A18,18 0 0,1 32,14 Z">
+        android:pathData="M30,12 L78,12 A18,18 0 0,1 96,30 L96,43 C74,37 34,37 12,43 L12,30 A18,18 0 0,1 30,12 Z">
         <aapt:attr name="android:fillColor" xmlns:aapt="http://schemas.android.com/aapt">
             <gradient
                 android:type="linear"
-                android:startX="54" android:startY="14"
-                android:endX="54" android:endY="45"
-                android:startColor="#28FFFFFF"
+                android:startX="54" android:startY="12"
+                android:endX="54" android:endY="43"
+                android:startColor="#26FFFFFF"
                 android:endColor="#00FFFFFF" />
         </aapt:attr>
     </path>
@@ -179,19 +195,19 @@
         </aapt:attr>
     </path>
 
-    <!-- Precision Crimson-Gold Rim -->
+    <!-- Precision Rim: Crimson + Indigo + Champagne Gold -->
     <path
-        android:pathData="M32,14 L76,14 A18,18 0 0,1 94,32 L94,76 A18,18 0 0,1 76,94 L32,94 A18,18 0 0,1 14,76 L14,32 A18,18 0 0,1 32,14 Z"
-        android:strokeWidth="1.5"
+        android:pathData="M30,12 L78,12 A18,18 0 0,1 96,30 L96,78 A18,18 0 0,1 78,96 L30,96 A18,18 0 0,1 12,78 L12,30 A18,18 0 0,1 30,12 Z"
+        android:strokeWidth="1.6"
         android:fillColor="#00000000">
         <aapt:attr name="android:strokeColor" xmlns:aapt="http://schemas.android.com/aapt">
             <gradient
                 android:type="linear"
-                android:startX="14" android:startY="14"
-                android:endX="94" android:endY="94"
-                android:startColor="#AAE50914"
-                android:centerColor="#55FFFFFF"
-                android:endColor="#AAFFB84D" />
+                android:startX="12" android:startY="12"
+                android:endX="96" android:endY="96"
+                android:startColor="#CCE50914"
+                android:centerColor="#777B61FF"
+                android:endColor="#CCFFB84D" />
         </aapt:attr>
     </path>
 </vector>

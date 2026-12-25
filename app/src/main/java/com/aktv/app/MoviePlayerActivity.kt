@@ -286,13 +286,14 @@ class MoviePlayerActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         }
         val back = ImageView(this).apply {
+            id = View.generateViewId()
             background = androidx.core.content.res.ResourcesCompat.getDrawable(resources, R.drawable.circle_glass, theme)
             setImageResource(R.drawable.ic_back)
             scaleType = ImageView.ScaleType.CENTER
             contentDescription = "Back"; isFocusable = true; isClickable = true
             setOnClickListener { finish() }
             setOnFocusChangeListener { v, focused ->
-                Motion.focus(v, focused, scale = 1.12f, liftDp = 8f, glow = Accent.ACID)
+                v.animate().scaleX(if (focused) 1.1f else 1f).scaleY(if (focused) 1.1f else 1f).setDuration(140).start()
                 if (focused) { setOverlayVisible(true); if (!failed) view.showController() }
             }
         }
@@ -400,8 +401,27 @@ class MoviePlayerActivity : Activity() {
         val scroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false; clipToPadding = false; addView(row)
         }
-        overlay.addView(scroll, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
-            leftMargin = px(if (compactH) 24 else 36); rightMargin = px(if (compactH) 24 else 36); bottomMargin = px(if (compactH) 66 else 86)
+        val bottomDock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = 18f * dp
+                setColor(0xD90A0C12.toInt())
+                setStroke(px(1).coerceAtLeast(1), 0x26FFFFFF)
+            }
+            setPadding(px(14), px(10), px(14), px(10))
+            addView(scroll)
+        }
+        sourcesButton.id = View.generateViewId()
+        qualityPill.id = View.generateViewId()
+        back.nextFocusDownId = sourcesButton.id
+        qualityPill.nextFocusDownId = sourcesButton.id
+        subsPill.nextFocusDownId = sourcesButton.id
+        dlPill.nextFocusDownId = sourcesButton.id
+        for (i in 0 until row.childCount) {
+            row.getChildAt(i).nextFocusUpId = qualityPill.id
+        }
+        overlay.addView(bottomDock, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
+            leftMargin = px(if (compactH) 20 else 32); rightMargin = px(if (compactH) 20 else 32); bottomMargin = px(if (compactH) 58 else 78)
         })
 
         // VidRift white rounded "Skip intro" pill above bottom-right of scrub bar.
@@ -450,14 +470,14 @@ class MoviePlayerActivity : Activity() {
         setContentView(root)
         view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
             setOverlayVisible(visibility == View.VISIBLE || failed || spinner.visibility == View.VISIBLE || actionHasFocus())
-            // A controller that appears with focus nowhere strands the next D-pad press: park it on
-            // play/pause (TV only; touch layouts have no focus ring to keep).
+            // Keep D-pad focus on Server while connecting, or on play/pause once video frames are rendering.
             if (visibility == View.VISIBLE && television && currentFocus == null) {
-                view.findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)?.requestFocus()
+                if (!frame) sourcesButton.requestFocus()
+                else view.findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)?.requestFocus()
             }
         })
         updateTitle()
-        view.requestFocus()
+        if (television) sourcesButton.requestFocus() else view.requestFocus()
     }
 
     private fun vodAspectMode(): Int = prefs.getInt("vod_aspect_mode", 0).coerceIn(0, 7)
@@ -609,6 +629,7 @@ class MoviePlayerActivity : Activity() {
             }
         }
         val action = TextView(this).apply {
+            id = View.generateViewId()
             text = label; textSize = if (compact) 12f else 13f; gravity = Gravity.CENTER
             isFocusable = true; isClickable = true
             setPadding(px(if (compact) 14 else 18), px(if (compact) 7 else 9), px(if (compact) 14 else 18), px(if (compact) 7 else 9))
@@ -617,7 +638,7 @@ class MoviePlayerActivity : Activity() {
             styleButton(this, false)
             setOnFocusChangeListener { v, focused ->
                 styleButton(v as TextView, focused)
-                Motion.focus(v, focused, scale = 1.07f, liftDp = 8f, glow = Accent.LIVE)
+                v.animate().scaleX(if (focused) 1.06f else 1f).scaleY(if (focused) 1.06f else 1f).setDuration(120).start()
                 if (focused) {
                     setOverlayVisible(true)
                     if (!failed) view.showController()
@@ -684,6 +705,9 @@ class MoviePlayerActivity : Activity() {
         spinner.visibility = if (loading) View.VISIBLE else View.GONE
         setOverlayVisible(true)
         view.showController()
+        if (television && loading && !actionHasFocus()) {
+            sourcesButton.requestFocus()
+        }
     }
 
     override fun onStart() {
@@ -965,7 +989,7 @@ class MoviePlayerActivity : Activity() {
                 .setTrackSelector(selector).setLoadControl(loadControl)
                 .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build()
             player = owner; view.player = owner
-            spatialAudio.attach(owner)
+            runCatching { spatialAudio.attach(owner) }
             owner.setHandleAudioBecomingNoisy(true)
             if (playbackSpeed != 1.0f) owner.setPlaybackSpeed(playbackSpeed)
             owner.repeatMode = if (loopPlayback) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
@@ -3035,11 +3059,11 @@ class MoviePlayerActivity : Activity() {
     }
 
     private fun releasePlayer() {
-        spatialAudio.detach()
-        surfaceWait?.let { (holder, callback) -> holder.removeCallback(callback) }; surfaceWait = null
+        runCatching { spatialAudio.detach() }
+        surfaceWait?.let { (holder, callback) -> runCatching { holder.removeCallback(callback) } }; surfaceWait = null
         val old = player; player = null
         if (::view.isInitialized) view.player = null
-        old?.release()
+        runCatching { old?.release() }
         frame = false; frameAt = 0L; framePosition = 0L; sourceConfirmed = false; attemptAt = 0; bufferingAt = 0
     }
 
@@ -3071,10 +3095,19 @@ class MoviePlayerActivity : Activity() {
                 // so seeking never means climbing to the ±10s buttons. A focused action button or an
                 // open dialog still owns the keys via the guards above; up/down still moves focus.
                 KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (player == null || !frame) {
+                        setOverlayVisible(true)
+                        if (::sourcesButton.isInitialized) sourcesButton.requestFocus()
+                        return true
+                    }
                     if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) player?.seekBack() else player?.seekForward()
                     view.showController(); return true
                 }
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                    if (player == null && ::sourcesButton.isInitialized) {
+                        showServersPanel()
+                        return true
+                    }
                     val focusedId = currentFocus?.id ?: View.NO_ID
                     val onExoSub = focusedId == androidx.media3.ui.R.id.exo_subtitle ||
                         focusedId == androidx.media3.ui.R.id.exo_settings ||
@@ -3109,7 +3142,7 @@ class MoviePlayerActivity : Activity() {
         // Detach the SurfaceView before revealing the detail screen, including on older TV firmware.
         if (initialized) {
             captureProgress(); foreground = false; generation++
-            lookup?.cancel(true); runtimeLookup?.cancel(true); runtimeLookup = null; resolver.cancel(); dialog?.dismiss(); releasePlayer()
+            lookup?.cancel(true); runtimeLookup?.cancel(true); runtimeLookup = null; resolver.cancel(); runCatching { dialog?.dismiss() }; releasePlayer()
             runCatching { snifferWebView?.destroy() }; snifferWebView = null
             ui.removeCallbacksAndMessages(null)
         }
@@ -3121,7 +3154,7 @@ class MoviePlayerActivity : Activity() {
         if (initialized) captureProgress()
         lookup?.cancel(true); episodeLookup?.cancel(true); runtimeLookup?.cancel(true); runtimeLookup = null
         episodesLoading = false; resolver.cancel()
-        dialog?.dismiss(); releasePlayer(); ui.removeCallbacksAndMessages(null)
+        runCatching { dialog?.dismiss() }; releasePlayer(); ui.removeCallbacksAndMessages(null)
         super.onStop()
     }
     override fun onDestroy() { resolver.cancel(); io.shutdownNow(); ui.removeCallbacksAndMessages(null); super.onDestroy() }
