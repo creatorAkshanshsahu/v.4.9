@@ -58,6 +58,7 @@ internal object DirectMovieBoxClient {
         } ?: return emptyList()
 
         val targetNorm = norm(query)
+        val targetTokens = targetNorm.split(' ').filter { it.isNotBlank() }
         val matched = ArrayList<Triple<Int, String, String>>() // score, subjectId, detailPath + title
         for (i in 0 until items.length()) {
             val it = items.optJSONObject(i) ?: continue
@@ -67,8 +68,9 @@ internal object DirectMovieBoxClient {
             val relDate = it.optString("releaseDate").take(4)
             if (subId.isBlank() || t.isBlank()) continue
             val tNorm = norm(t)
-            if (tNorm != targetNorm && !tNorm.contains(targetNorm)) continue
-            var score = if (tNorm == targetNorm) 100 else 65
+            val tTokens = tNorm.split(' ').filter { it.isNotBlank() }.toSet()
+            if (tNorm != targetNorm && (targetTokens.isEmpty() || !targetTokens.all { it in tTokens })) continue
+            var score = if (tNorm == targetNorm) 100 else 70
             if (meta.year.isNotBlank() && relDate == meta.year) score += 35
             if (preferHindi && t.contains("hindi", true)) score += 20
             matched += Triple(score, subId, "$detailPath|$t")

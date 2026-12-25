@@ -69,7 +69,7 @@ class MobileHomeActivity : AppCompatActivity() {
     }
 
     // Live state: each provider loads once, on demand.
-    private var providerTabs = listOf("All", "Sony & Sports", "TG", "Jio", "TATA", "Portal", "Portal 2", "Xtream")
+    private var providerTabs = listOf("All", "Sony & Sports", "ZEE5", "TG", "Jio", "TATA", "Portal", "Portal 2", "Xtream")
     private val liveCache = HashMap<String, List<LiveItem>>()
     private val liveLoading = HashSet<String>()
     private val liveErrors = HashMap<String, String>()
@@ -732,6 +732,9 @@ class MobileHomeActivity : AppCompatActivity() {
             "Sony & Sports" -> AllinoneMediaClient.fetchAll().map { e ->
                 LiveItem("Sony & Sports", e.id, e.name, e.logo, e.category, streams = e.streams)
             }
+            "ZEE5" -> AllinoneMediaClient.fetchZee5Channels().map { e ->
+                LiveItem("ZEE5", e.id, e.name, e.logo, e.category, streams = e.streams)
+            }
             "Xtream" -> {
                 val account = XtreamAccount.INBUILT
                 if (!account.isConfigured) emptyList()
@@ -785,7 +788,7 @@ class MobileHomeActivity : AppCompatActivity() {
     /** Resolve one channel to playable streams on a worker thread. Null when it stays dark. */
     private fun liveCommand(item: LiveItem): MobilePlayerActivity.LiveCommand? = runCatching {
         when (item.provider) {
-            "Sony & Sports" -> {
+            "Sony & Sports", "ZEE5" -> {
                 val streams = item.streams
                 if (streams.isEmpty()) return null
                 MobilePlayerActivity.LiveCommand(item.name,

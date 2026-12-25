@@ -26,7 +26,7 @@ android {
     namespace = "com.aktv.app"
     compileSdk = 35
     buildFeatures { buildConfig = true }
-    defaultConfig { applicationId = "com.akshansh.aktv"; minSdk = 28; targetSdk = 33; versionCode = 215; versionName = "5.4.96-sony-sports"
+    defaultConfig { applicationId = "com.akshansh.aktv"; minSdk = 28; targetSdk = 33; versionCode = 216; versionName = "5.4.97-zee5-vidgolf"
         resValue("string", "build_run_id", System.getenv("GITHUB_RUN_ID")?.takeIf { it.matches(Regex("[0-9]{1,20}")) } ?: "local")
         buildConfigField("String", "STARSHARE_SERVER", quoteBuildConfig(starshareServer))
         buildConfigField("String", "STARSHARE_USER", quoteBuildConfig(starshareUser))
@@ -94,6 +94,8 @@ dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
     implementation("io.coil-kt:coil:2.6.0")
     implementation("androidx.palette:palette:1.0.0")
+    implementation("com.dylibso.chicory:runtime:1.4.0")
+    implementation("com.dylibso.chicory:wasm:1.4.0")
     "arm32Implementation"("org.mozilla.geckoview:geckoview-armeabi-v7a:123.0.20240213221259")
     "arm64Implementation"("org.mozilla.geckoview:geckoview-arm64-v8a:123.0.20240213221259")
 }

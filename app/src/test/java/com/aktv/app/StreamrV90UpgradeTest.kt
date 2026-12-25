@@ -356,8 +356,9 @@ class StreamrV90UpgradeTest {
             assertNotNull(dialog)
             val dialogViews = collectViews(dialog.window!!.decorView)
             assertTrue(
-                "Expected 4K (2160p · Mahalala) fallback option when 2160p is not yet cached",
-                dialogViews.filterIsInstance<TextView>().any { it.text.toString().contains("2160p") && it.text.toString().contains("Mahalala") }
+                "Expected Auto (Best) and 1080p options without cross-server Mahalala hijacking",
+                dialogViews.filterIsInstance<TextView>().any { it.text.toString() == "1080p" } &&
+                    dialogViews.filterIsInstance<TextView>().none { it.text.toString().contains("Mahalala") }
             )
             dialog.dismiss()
         } finally {

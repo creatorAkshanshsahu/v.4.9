@@ -198,6 +198,11 @@ class MainActivity : AppCompatActivity() {
     private var sonySportsLoaded = false
     private var sonySportsInFlight = false
     private var sonySportsMsg = "Loading SonyLIV & Live Sports…"
+    // ZEE5 (tab = 12): allinonereborn2.online/z5 ClearKey DASH channels, played via the Sony & Sports native path.
+    private var allZee5 = listOf<Channel>()
+    private var zee5Loaded = false
+    private var zee5InFlight = false
+    private var zee5Msg = "Loading ZEE5…"
     // StarShare / Xtream Codes IPTV section (tab = 9): credentials live privately in aktv_xtream prefs.
     // Filtered channel lists & category rows are prebuilt on background threads so UI-thread tab switches take <1ms.
     private val xtreamPrefs by lazy { getSharedPreferences("aktv_xtream", Context.MODE_PRIVATE) }
@@ -919,6 +924,7 @@ class MainActivity : AppCompatActivity() {
                     if (stalkerAccount2() != null && !portal2Loaded && !portal2InFlight) loadPortal2Channels()
                     if (xtreamAccount().isConfigured && !xtreamLiveLoaded && !xtreamInFlight) loadXtreamCurrentMode(force = false)
                     if (!sonySportsLoaded && !sonySportsInFlight) loadSonySportsChannels()
+                    if (!zee5Loaded && !zee5InFlight) loadZee5Channels()
                 }, 250)
                 ui.postDelayed({
                     if (isFinishing || isDestroyed) return@postDelayed
@@ -1300,7 +1306,7 @@ class MainActivity : AppCompatActivity() {
         navStyle(phoneSearchBtn, phoneSegBgs[phoneSegs.size], phoneSearchBtn.isFocused, false, false)
         flixTabName = when (tab) {
             0 -> "Live TV"; 1 -> "Always on"; 2 -> "JioTV"; 3 -> "Movies"; 4 -> "Series"; 5 -> "TATA"; 6 -> "maxTV"
-            7 -> "TG TV"; 8 -> "OG & Platforms"; 9 -> "StarShare"; 10 -> "Fusion"; 11 -> "Sony & Sports"; else -> "Live TV"
+            7 -> "TG TV"; 8 -> "OG & Platforms"; 9 -> "StarShare"; 10 -> "Fusion"; 11 -> "Sony & Sports"; 12 -> "ZEE5"; else -> "Live TV"
         }
         findViewById<TextView>(R.id.sectionTitle).text = FlixView.headerFor(flixTabName, flixChip, vodTab)
         findViewById<TextView>(R.id.sectionKicker).apply {
@@ -1310,6 +1316,7 @@ class MainActivity : AppCompatActivity() {
                 3 -> "YOUR NEXT MOVIE NIGHT"; 4 -> "STORIES THAT KEEP GOING"; 6 -> "MAXTV PORTAL · NATIVE PLAYBACK"
                 10 -> "FUSION PORTAL · NATIVE PLAYBACK"
                 11 -> "SONYLIV & LIVE SPORTS · NATIVE PLAYBACK"
+                12 -> "ZEE5 · NATIVE CLEARKEY"
                 7 -> "TG TV PLAYLIST · NATIVE PLAYBACK"
                 8 -> "THEOGPIRATEBOT · NETFLIX · PRIME · HOTSTAR · ANIME"
                 9 -> "STARSHARE · XTREAM CODES · NATIVE PLAYBACK"
@@ -1321,6 +1328,7 @@ class MainActivity : AppCompatActivity() {
             0 -> all.size; 1 -> allV2.size; 2 -> allJio.size; 5 -> tataJio.size; 6 -> visiblePortalChannels().size; 7 -> allPlaylist.size
             10 -> visiblePortal2Channels().size
             11 -> allSonySports.size
+            12 -> allZee5.size
             9 -> if (xtreamMode == 0) visibleXtreamChannels().size else vodRowsFor(9).sumOf { it.tiles.size }
             else -> vodRowsFor(tab).sumOf { it.tiles.size }
         }
@@ -1529,6 +1537,7 @@ class MainActivity : AppCompatActivity() {
         addNavVectorItem(R.drawable.ic_luma_series, "Series", tabIds[5]) { switchTab(tabIds[5]) }
         addNavVectorItem(R.drawable.ic_luma_starshare, "StarShare", tabIds[6]) { switchTab(tabIds[6]) }
         addNavVectorItem(R.drawable.ic_luma_sports, "Sony & Sports", 11) { switchTab(11) }
+        addNavVectorItem(R.drawable.ic_luma_zee5, "ZEE5", 12) { switchTab(12) }
         addNavVectorItem(R.drawable.ic_luma_bookmark, "My List", null) { switchTab(8) }
         addNavVectorItem(R.drawable.ic_luma_search, "Search", null) { openSearch() }
 
@@ -1814,6 +1823,7 @@ class MainActivity : AppCompatActivity() {
             tab == 6 && allPortal.isEmpty() -> portalMsg
             tab == 10 && allPortal2.isEmpty() -> portal2Msg
             tab == 11 && allSonySports.isEmpty() -> sonySportsMsg
+            tab == 12 && allZee5.isEmpty() -> zee5Msg
             tab == 7 && allPlaylist.isEmpty() -> playlistMsg
             tab == 9 && xtreamNeedsStatus() -> xtreamMsg
             tab == 8 && ogRows.isEmpty() -> {
@@ -1924,7 +1934,7 @@ class MainActivity : AppCompatActivity() {
         // stutter on open and die when the JioTV tab was finally opened. It now loads when that tab is opened.
     }
 
-    private fun pool() = when (tab) { 1 -> allV2; 2 -> allJio; 5 -> tataJio; 6 -> visiblePortalChannels(); 7 -> allPlaylist; 9 -> visibleXtreamChannels(); 10 -> visiblePortal2Channels(); 11 -> allSonySports; else -> all }
+    private fun pool() = when (tab) { 1 -> allV2; 2 -> allJio; 5 -> tataJio; 6 -> visiblePortalChannels(); 7 -> allPlaylist; 9 -> visibleXtreamChannels(); 10 -> visiblePortal2Channels(); 11 -> allSonySports; 12 -> allZee5; else -> all }
 
     /** Loads the JioTV m3u8 playlist and builds a channel catalogue from it. */
     /**
@@ -2011,6 +2021,7 @@ class MainActivity : AppCompatActivity() {
         tiles = listOf(
             Tile.Action("Allinone Live\nMain live shelf", active = tab == 0) { switchTab(0) },
             Tile.Action("Sony & Sports\nSonyLIV + Live Sports", active = tab == 11) { switchTab(11) },
+            Tile.Action("ZEE5\nZee channels · native", active = tab == 12) { switchTab(12) },
             Tile.Action("maxTV Playlist\nStalker live TV", active = tab == 6) { switchTab(6) },
             Tile.Action("Fusion Playlist\nYour own portal", active = tab == 10) { switchTab(10) },
             Tile.Action("StarShare\nXtream Live + VOD", active = tab == 9) { switchTab(9) },
@@ -2700,11 +2711,58 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun loadZee5Channels(force: Boolean = false) {
+        if (zee5InFlight || (zee5Loaded && !force)) return
+        zee5InFlight = true
+        zee5Msg = "Loading ZEE5…"
+        if (tab == 12) updateStatus()
+        submit(io) {
+            var html = ""
+            var err: Exception? = null
+            try {
+                html = get(AllinoneMediaClient.ZEE5_SITE, accept = "text/html,*/*")
+                if (html.isNotBlank()) writeCache("zee5_page.html", html)
+            } catch (e: Exception) {
+                err = e
+                html = readCache("zee5_page.html").orEmpty()
+            }
+            val mapped = mapSonySportsEntries(runCatching { AllinoneMediaClient.parseZee5Html(html) }.getOrDefault(emptyList()))
+            seedAccents(mapped)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                zee5InFlight = false
+                zee5Loaded = mapped.isNotEmpty()
+                if (mapped.isNotEmpty()) {
+                    allZee5 = mapped; updateStatus()
+                    if (tab == 12) refreshRows()
+                    if (searchShown) updateResults()
+                } else {
+                    zee5Msg = err?.let { "ZEE5 didn't load (${why(it)}). Select this tab again to retry." } ?: "No ZEE5 channels available right now."
+                    if (tab == 12) updateStatus()
+                }
+            }
+        }
+    }
+
+    private fun zee5Rows(channels: List<Channel>): List<Row> = buildList {
+        add(playlistSwitcherRow())
+        if (channels.isEmpty() && zee5InFlight) {
+            add(Row("Loading ZEE5…", List(8) { Tile.Skeleton }))
+            return@buildList
+        }
+        if (channels.isNotEmpty()) add(Row("ZEE5 · All Channels", channels.map { Tile.Ch(it) }))
+        add(Row(FAV, favTiles()))
+        addAll(recentRow())
+        for ((catName, items) in channels.groupBy { it.category }) {
+            if (items.size > 1 && !catName.equals("ZEE5", true)) add(Row(catName, items.map { Tile.Ch(it) }))
+        }
+    }
+
     private fun playSonySportsChannel(ch: Channel) {
         ++playToken
         resolveJob?.cancel(true)
         val streams = ch.directStreams.ifEmpty {
-            allSonySports.firstOrNull { it.key == ch.key }?.directStreams.orEmpty()
+            (allSonySports + allZee5).firstOrNull { it.key == ch.key }?.directStreams.orEmpty()
         }
         nativeProviders = emptyList(); nextNativeProvider = 0; nativePassFresh = false
         currentNativeProvider = LiveProvider.TG
@@ -3451,7 +3509,7 @@ class MainActivity : AppCompatActivity() {
      * `00:1A:79:EE:03:9F`) if an earlier build (`5.4.33`) migrated prefs to the web embed MAC (`00:1A:79:BA:DF:D7`).
      */
     private fun restoreWorkingMaxTvDefaultsIfNeeded() {
-        if (prefs.getBoolean("portal_restored_ee_03_9f_v1", false)) return
+        if (prefs.getBoolean("portal_restored_ee_03_9f_v1", false)) { resetMaxTvToMax4kOnce(); return }
         val savedMac = prefs.getString("portal_mac", null)?.trim()
         val savedUrl = prefs.getString("portal_url", null)?.trim()
         val hadBrokenMigration = prefs.getBoolean("portal_migrated_ba_df_d7", false)
@@ -3467,6 +3525,19 @@ class MainActivity : AppCompatActivity() {
             edit.remove("portal_endpoint")
             if (hadBrokenMigration || isBrokenMac) edit.remove("portal_mac")
             if (hadBrokenMigration || isBrokenUrl) edit.remove("portal_url")
+            runCatching { portalCacheDir().listFiles()?.forEach { it.delete() } }
+        }
+        edit.apply()
+        resetMaxTvToMax4kOnce()
+    }
+
+    /** One-time move of upgraded TVs onto the tv.max4k.us portal identity shipped in build 216. */
+    private fun resetMaxTvToMax4kOnce() {
+        if (prefs.getBoolean("maxtv_max4k_1224_v1", false)) return
+        val savedUrl = prefs.getString("portal_url", null)?.trim().orEmpty()
+        val edit = prefs.edit().putBoolean("maxtv_max4k_1224_v1", true)
+        if (savedUrl.isNotEmpty() && !savedUrl.equals(StalkerAccount.DEFAULT_PORTAL, true)) {
+            edit.remove("portal_url").remove("portal_mac").remove("portal_serial").remove("portal_device").remove("portal_endpoint")
             runCatching { portalCacheDir().listFiles()?.forEach { it.delete() } }
         }
         edit.apply()
@@ -3659,6 +3730,7 @@ class MainActivity : AppCompatActivity() {
             ?: allPortal.firstOrNull { it.key == key }
             ?: allPortal2.firstOrNull { it.key == key }
             ?: allSonySports.firstOrNull { it.key == key }
+            ?: allZee5.firstOrNull { it.key == key }
             ?: allPlaylist.firstOrNull { it.key == key }
             ?: allXtream.firstOrNull { it.key == key }
 
@@ -4005,6 +4077,7 @@ class MainActivity : AppCompatActivity() {
             9 -> xtreamRows()
             10 -> fusionRows(allPortal2)
             11 -> sonySportsRows(allSonySports)
+            12 -> zee5Rows(allZee5)
             else -> { loadVod(tab); continueRow() + vodRowsFor(tab).ifEmpty { loadingRowsFor(tab) } }
         }
         val finalRows = viewRows(computed)
@@ -4060,6 +4133,7 @@ class MainActivity : AppCompatActivity() {
                 if (t == 6 && stalkerAccount2() != null && !portal2Loaded) loadPortal2Channels(force = true)
                 if (t == 10) { if (stalkerAccount2() != null) loadPortal2Channels(force = true) else showMaxTvDialog() }
                 if (t == 11 && !sonySportsInFlight) { loadSonySportsChannels(force = true); return }
+                if (t == 12 && !zee5InFlight) { loadZee5Channels(force = true); return }
                 if (t == 7 && !playlistLoaded && !playlistInFlight) loadPlaylistChannels()
                 if (t == 0 && trendingTitles.isEmpty()) loadHomeTrending()
                 return
@@ -4071,6 +4145,7 @@ class MainActivity : AppCompatActivity() {
             if (t == 6 && stalkerAccount2() != null && !portal2Loaded) loadPortal2Channels()
             if (t == 10) loadPortal2Channels()
             if (t == 11 && !sonySportsLoaded && !sonySportsInFlight) loadSonySportsChannels()
+            if (t == 12 && !zee5Loaded && !zee5InFlight) loadZee5Channels()
             if (t == 7 && !playlistLoaded) loadPlaylistChannels()
             if (t == 0 && trendingTitles.isEmpty()) loadHomeTrending()
             if (t == 9) {
@@ -4169,6 +4244,7 @@ class MainActivity : AppCompatActivity() {
         6 -> portalFeaturedCached.firstOrNull()?.let { Tile.Ch(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull()
         10 -> portal2FeaturedCached.firstOrNull()?.let { Tile.Ch(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull()
         11 -> allSonySports.firstOrNull()?.let { Tile.Ch(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull()
+        12 -> allZee5.firstOrNull()?.let { Tile.Ch(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull()
         9 -> when {
             !xtreamAccount().isConfigured -> null
             xtreamMode == 0 -> xtreamFeaturedCached.firstOrNull()?.let { Tile.Ch(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull()
@@ -5255,12 +5331,12 @@ class MainActivity : AppCompatActivity() {
                 .setAllowChunklessPreparation(false)
                 .setLoadErrorHandlingPolicy(NativeLoadErrorPolicy())
             "ts" -> ProgressiveMediaSource.Factory(data, tsExtractors).setLoadErrorHandlingPolicy(NativeLoadErrorPolicy())
-            "mp4" -> ProgressiveMediaSource.Factory(data).setLoadErrorHandlingPolicy(NativeLoadErrorPolicy())
+            "mp4", "flv" -> ProgressiveMediaSource.Factory(data).setLoadErrorHandlingPolicy(NativeLoadErrorPolicy())
             else -> DashMediaSource.Factory(data).setLoadErrorHandlingPolicy(NativeLoadErrorPolicy())
         }
         val item = MediaItem.Builder().setUri(source.url)
             .apply {
-                if (source.type != "ts" && source.type != "mp4") {
+                if (source.type != "ts" && source.type != "mp4" && source.type != "flv") {
                     setLiveConfiguration(liveCfg())
                 }
             }
@@ -5268,6 +5344,7 @@ class MainActivity : AppCompatActivity() {
                 "hls" -> MimeTypes.APPLICATION_M3U8
                 "ts" -> MimeTypes.VIDEO_MP2T
                 "mp4" -> MimeTypes.VIDEO_MP4
+                "flv" -> MimeTypes.VIDEO_FLV
                 else -> MimeTypes.APPLICATION_MPD
             })
         source.drm?.let { drm ->
@@ -7913,6 +7990,7 @@ class MainActivity : AppCompatActivity() {
             9 -> xtreamRows()
             10 -> fusionRows(allPortal2)
             11 -> sonySportsRows(allSonySports)
+            12 -> zee5Rows(allZee5)
             else -> continueRow() + vodRowsFor(tab)
         }
         val finalRows = viewRows(computed)

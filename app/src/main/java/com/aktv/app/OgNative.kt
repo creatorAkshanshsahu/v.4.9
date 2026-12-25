@@ -102,6 +102,10 @@ internal object OgNative {
         val pool = Executors.newFixedThreadPool(7) { r -> Thread(r, "aktv-og-resolve").apply { isDaemon = true } }
         val cs = ExecutorCompletionService<Pair<String, List<FrostSource>>>(pool)
         val resolvers: List<Pair<String, () -> List<FrostSource>>> = listOf(
+            "vidgolf" to {
+                val raw = runCatching { VidGolfClient.resolve(title) }.getOrDefault(emptyList())
+                FrostPreflight.keep(raw, maxWaitSeconds = 2L)
+            },
             "vidrift" to {
                 val raw = runCatching { VidRiftClient.resolve(title) }.getOrDefault(emptyList())
                 val orion = raw.filter { it.scraperName.contains("Orion", true) }
@@ -120,7 +124,7 @@ internal object OgNative {
                 val aliveHosts = FrostPreflight.keep(reps, maxWaitSeconds = 2L)
                     .map { src -> runCatching { URI(src.url).host?.lowercase() }.getOrNull().orEmpty().ifBlank { src.identity } }
                     .toSet()
-                if (aliveHosts.isEmpty()) raw
+                if (aliveHosts.isEmpty()) emptyList()
                 else raw.filter { src ->
                     val h = runCatching { URI(src.url).host?.lowercase() }.getOrNull().orEmpty().ifBlank { src.identity }
                     h in aliveHosts
@@ -129,10 +133,6 @@ internal object OgNative {
             "vidlink" to {
                 val raw = runCatching { VidLinkClient.resolveDefault(title) }.getOrDefault(emptyList())
                 FrostPreflight.keep(raw.take(4), maxWaitSeconds = 2L)
-            },
-            "moviebox_direct" to {
-                val raw = runCatching { DirectMovieBoxClient.resolve(title) }.getOrDefault(emptyList())
-                FrostPreflight.keep(raw.take(2), maxWaitSeconds = 2L)
             },
             "autoembed" to {
                 val raw = runCatching { AutoEmbedClient.resolve(title) }.getOrDefault(emptyList())
@@ -146,7 +146,7 @@ internal object OgNative {
                 val aliveHosts = FrostPreflight.keep(reps, maxWaitSeconds = 3L)
                     .map { src -> runCatching { URI(src.url).host?.lowercase() }.getOrNull().orEmpty().ifBlank { src.identity } }
                     .toSet()
-                if (aliveHosts.isEmpty()) candidates
+                if (aliveHosts.isEmpty()) emptyList()
                 else candidates.filter { src ->
                     val h = runCatching { URI(src.url).host?.lowercase() }.getOrNull().orEmpty().ifBlank { src.identity }
                     h in aliveHosts
@@ -186,21 +186,21 @@ internal object OgNative {
         } finally {
             pool.shutdownNow()
         }
+        val vidgolf = collected["vidgolf"].orEmpty()
         val vidrift = collected["vidrift"].orEmpty()
         val hdplay4u = collected["hdplay4u"].orEmpty()
         val fourKHub = collected["4khub"].orEmpty()
-        val mbDirect = collected["moviebox_direct"].orEmpty()
         val autoembed = collected["autoembed"].orEmpty()
         val vidlink = collected["vidlink"].orEmpty()
         val archive = collected["archive"].orEmpty()
+        notes += "VidGolf (${VidGolfClient.ORIGIN}): " + if (vidgolf.isEmpty()) "no source" else "${vidgolf.size} source(s)"
         notes += "VidRift (${VidRiftClient.SITE}): " + if (vidrift.isEmpty()) "no source" else "${vidrift.size} source(s)"
         notes += "IMAX (${HdPlay4uClient.SITE}): " + if (hdplay4u.isEmpty()) "no source" else "${hdplay4u.size} source(s)"
         notes += "4k-Hub (${FourKHubClient.DOMAINS.first()}): " + if (fourKHub.isEmpty()) "no source" else "${fourKHub.size} source(s)"
         notes += "Vidlink (${VidLinkClient.SITE}): " + if (vidlink.isEmpty()) "no source" else "${vidlink.size} source(s)"
-        if (mbDirect.isNotEmpty()) notes += "Mahalala Direct: ${mbDirect.size} source(s)"
         notes += "AutoEmbed (${AutoEmbedClient.PLAYER_SITE}): " + if (autoembed.isEmpty()) "no source" else "${autoembed.size} source(s)"
         if (archive.isNotEmpty()) notes += "ArchiveHD (${ArchiveOrgClient.SITE}): ${archive.size} source(s)"
-        val ogDirect = (vidrift + hdplay4u + vidlink + mbDirect + fourKHub + autoembed + archive)
+        val ogDirect = (vidgolf + vidrift + hdplay4u + vidlink + fourKHub + autoembed + archive)
             .distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
             .sortedWith(
                 compareByDescending<FrostSource> {
@@ -208,7 +208,7 @@ internal object OgNative {
                 }.thenByDescending {
                     it.language.contains("multi", true) || it.scraperName.contains("multi", true)
                 }.thenBy {
-                    if (it.scraperName.contains("Orion", true) || it.scraperName.contains("IMAX", true) || it.scraperName.contains("HDPlay4u", true) || it.scraperName.contains("VidLink", true)) 0 else 1
+                    if (it.scraperName.equals("VidGolf", true) || it.scraperName.contains("VidLink", true) || it.scraperName.contains("Mahalala", true) || it.scraperName.contains("Orion", true) || it.scraperName.contains("IMAX", true) || it.scraperName.contains("HDPlay4u", true)) 0 else 1
                 }.thenByDescending {
                     when {
                         it.quality.contains("IMAX", true) -> 1200

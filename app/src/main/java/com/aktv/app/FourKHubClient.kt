@@ -172,16 +172,32 @@ internal object FourKHubClient {
             if (candidates.isEmpty()) continue
 
             val wantsSeries = title.isSeries
-            val picked = candidates.maxByOrNull { (url, label, snippet) ->
+            val targetTokens = targetNorm.split(' ').filter { it.isNotBlank() }
+            val targetYearInt = meta.year.toIntOrNull()
+            val yearRx = Regex("""\b(19[5-9]\d|20[0-3]\d)\b""")
+            val scored = candidates.map { cand ->
+                val (url, label, snippet) = cand
                 var score = 0
                 val isSeriesUrl = url.contains("-series-", true)
-                if (isSeriesUrl == wantsSeries) score += 50
+                if (isSeriesUrl == wantsSeries) score += 40
                 val normLbl = normalizeTitle(label)
-                if (normLbl == targetNorm) score += 100
-                else if (normLbl.contains(targetNorm) || targetNorm.contains(normLbl)) score += 60
-                if (meta.year.isNotBlank() && snippet.contains(meta.year)) score += 25
-                score
-            } ?: continue
+                val lblTokens = normLbl.split(' ').filter { it.isNotBlank() }.toSet()
+                if (normLbl == targetNorm) {
+                    score += 100
+                } else if (targetTokens.isNotEmpty() && targetTokens.all { it in lblTokens }) {
+                    score += 70
+                }
+                if (meta.year.isNotBlank() && snippet.contains(meta.year)) {
+                    score += 25
+                } else if (targetYearInt != null) {
+                    val foundYear = yearRx.find(snippet)?.groupValues?.get(1)?.toIntOrNull()
+                    if (foundYear != null && kotlin.math.abs(foundYear - targetYearInt) > 1) score -= 80
+                }
+                score to cand
+            }
+            val best = scored.maxByOrNull { it.first }
+            if (best == null || best.first < 110) continue
+            val picked = best.second
 
             detailResult = fetchHtml(picked.first, searchUrl)
             if (detailResult != null) break

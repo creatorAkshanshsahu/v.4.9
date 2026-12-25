@@ -38,15 +38,62 @@ class AllinoneMediaClientTest {
         assertFalse(direct.omitOrigin)
         assertFalse(direct.omitReferrer)
 
-        // Verify StreamRequestPolicy emits the exact Origin + Referer required by mini.allinonereborn.site & sliv-proxy
+        // Verify StreamRequestPolicy emits the exact Origin + Referer required by mini.allinonereborn.site
         val directReq = StreamRequestPolicy(direct).request(direct.url)
         assertEquals("https://suniliv.pages.dev", directReq.headers["Origin"])
         assertEquals("https://suniliv.pages.dev/", directReq.headers["Referer"])
 
-        assertTrue(proxy.url.startsWith("https://sliv-proxy.pages.dev/stream_proxy.php?url="))
+        assertEquals("https://mini.allinonereborn.site/sony-new/playlists/Sony_HD.m3u8", proxy.url)
         val proxyReq = StreamRequestPolicy(proxy).request(proxy.url)
-        assertEquals("https://suniliv.pages.dev", proxyReq.headers["Origin"])
-        assertEquals("https://suniliv.pages.dev/", proxyReq.headers["Referer"])
+        assertEquals("https://allinonereborn2.online", proxyReq.headers["Origin"])
+        assertEquals("https://allinonereborn2.online/sony/", proxyReq.headers["Referer"])
+    }
+
+    @Test
+    fun `parseSonyJson supports object-map format from sliv3 json`() {
+        val raw = """
+            {
+              "sony-hd": {
+                "title": "SONY HD",
+                "genre": "Entertainment",
+                "m3u8": "https://mini.allinonereborn.site/sony-new/playlists/sony_hd.m3u8"
+              },
+              "sony-sab": {
+                "title": "SONY SAB HD",
+                "genre": "Entertainment",
+                "m3u8": "https://mini.allinonereborn.site/sony-new/playlists/sony_sab.m3u8"
+              }
+            }
+        """.trimIndent()
+        val entries = AllinoneMediaClient.parseSonyJson(raw)
+        assertEquals(2, entries.size)
+        assertTrue(entries.any { it.id == "sony_sony-hd" })
+        assertTrue(entries.any { it.id == "sony_sony-sab" })
+        assertEquals("hls", entries[0].streams[0].type)
+    }
+
+    @Test
+    fun `inferStreamType detects http-flv sports streams`() {
+        assertEquals("flv", AllinoneMediaClient.inferStreamType("https://live1080.nyxelledgepipeline.com/live/channel21.flv", "", false))
+    }
+
+    @Test
+    fun `parseZee5Html decodes XOR-reversed ClearKey DASH channels`() {
+        val kid = "11223344556677889900aabbccddeeff"
+        val key = "ffeeddccbbaa00998877665544332211"
+        val json = """{"name":"Zee Cinema HD","logo":"https://example.com/zc.png","mpd":"https://d75dqofg5kmfk.cloudfront.net/bpk-tv/Zeecinemahd/default/manifest.mpd","clearkey":{"keyId":"$kid","key":"$key"}}"""
+        val raw = json.toByteArray(Charsets.UTF_8)
+        val xorKey = "A7x!kQ9#mZ2@pL5\$vR8&nW3^tY6*bC1".toByteArray(Charsets.UTF_8)
+        for (i in raw.indices) raw[i] = (raw[i].toInt() xor xorKey[i % xorKey.size].toInt()).toByte()
+        raw.reverse()
+        val payload = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(raw)
+        val html = """<a class="channel-card" href="https://z5byallinone.site.je/z5/player.html#c=$payload">Zee Cinema HD</a>"""
+        val entries = AllinoneMediaClient.parseZee5Html(html)
+        assertEquals(1, entries.size)
+        val stream = entries.single().streams.single()
+        assertEquals("dash", stream.type)
+        assertNotNull(stream.drm)
+        assertEquals(1, ClearKey.pairs(requireNotNull(stream.drm)).size)
     }
 
     @Test

@@ -1670,25 +1670,33 @@ class MoviePlayerActivity : Activity() {
                 if (h >= 240) heights += h
             }
         }
-        val qualityOptions = mutableListOf<Pair<String, Int>>("Auto (Best)" to Int.MAX_VALUE)
-        val sortedHeights = if (heights.isNotEmpty()) heights.sortedDescending() else listOf(1080, 720, 480, 360)
-        val uhdStreamCandidate = (ogCache + sources)
-            .filter { isTrue4kSource(it) && !downSourceIdentities.contains(it.identity) }
-            .sortedWith(
-                compareByDescending<FrostSource> {
-                    if (preferHi) it.language.contains("hindi", true) || it.language.contains("multi", true)
-                    else it.language.contains("original", true) || it.language.contains("english", true) || it.language.contains("multi", true)
+        val activeScraper = currentSource?.scraperName?.trim().orEmpty()
+        val serverVariants = if (activeScraper.isBlank()) {
+            emptyList()
+        } else {
+            (ogCache + sources)
+                .filter {
+                    !downSourceIdentities.contains(it.identity) &&
+                        !FourKHubClient.isExpiredSignedUrl(it.url) &&
+                        it.scraperName.equals(activeScraper, true)
                 }
-                    .thenBy { if (it.format == VodFormat.MP4 && !it.url.contains(".mkv", true)) 0 else 1 }
-                    .thenBy { if (it.scraperName.contains("Mahalala", true)) 0 else 1 }
-                    .thenByDescending { if (it.quality.contains("2160")) 1 else 0 }
-            )
-            .firstOrNull()
-        val hasMahalalaCached = (ogCache + sources).any { it.scraperName.contains("Mahalala", true) }
-        val resolveMahalalaFor4k = 2160 !in heights && uhdStreamCandidate == null && directSources.isEmpty() && !hasMahalalaCached
-        val activeAlreadyUhd = isTrue4kSource(currentSource)
-        if (2160 !in heights && (uhdStreamCandidate != null || resolveMahalalaFor4k)) {
-            qualityOptions += (if (resolveMahalalaFor4k) "4K (2160p · Mahalala)" else "4K (2160p)") to 2160
+                .distinctBy { "${it.language}|${it.quality}|${it.url}" }
+        }
+        val qualityOptions = mutableListOf<Pair<String, Int>>("Auto (Best)" to Int.MAX_VALUE)
+        val sortedHeights = if (heights.isNotEmpty()) {
+            heights.sortedDescending()
+        } else {
+            val variantHeights = serverVariants.mapNotNull { v ->
+                when {
+                    v.quality.contains("2160") || v.quality.contains("4k", true) -> 2160
+                    v.quality.contains("1080") -> 1080
+                    v.quality.contains("720") -> 720
+                    v.quality.contains("480") -> 480
+                    v.quality.contains("360") -> 360
+                    else -> null
+                }
+            }.distinct().sortedDescending()
+            if (variantHeights.size >= 2) variantHeights else listOf(1080, 720, 480, 360)
         }
         for (h in sortedHeights) {
             val label = when {
@@ -1704,18 +1712,6 @@ class MoviePlayerActivity : Activity() {
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
         val interactiveRows = ArrayList<View>()
-        val activeScraper = currentSource?.scraperName?.trim().orEmpty()
-        val serverVariants = if (activeScraper.isBlank()) {
-            emptyList()
-        } else {
-            (ogCache + sources)
-                .filter {
-                    !downSourceIdentities.contains(it.identity) &&
-                        !FourKHubClient.isExpiredSignedUrl(it.url) &&
-                        it.scraperName.equals(activeScraper, true)
-                }
-                .distinctBy { "${it.language}|${it.quality}|${it.url}" }
-        }
         if (serverVariants.size > 1) {
             listBox.addView(TextView(this).apply {
                 text = "SOURCE ($activeScraper)"
@@ -1819,12 +1815,7 @@ class MoviePlayerActivity : Activity() {
             interactiveRows += hubRow
         }
         for ((label, maxH) in qualityOptions) {
-            val isSwitchTo2160 = maxH == 2160 && 2160 !in heights && uhdStreamCandidate != null && currentSource?.identity != uhdStreamCandidate.identity
-            val active = when {
-                maxH == 2160 && 2160 !in heights -> activeAlreadyUhd
-                maxH == Int.MAX_VALUE -> currentMaxH == Int.MAX_VALUE
-                else -> currentMaxH == maxH
-            }
+            val active = if (maxH == Int.MAX_VALUE) currentMaxH == Int.MAX_VALUE else currentMaxH == maxH
             val row = LinearLayout(this).apply {
                 id = View.generateViewId()
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -1839,45 +1830,24 @@ class MoviePlayerActivity : Activity() {
                 )
                 setOnClickListener {
                     dialog?.dismiss()
-                    if (resolveMahalalaFor4k) {
-                        val nx = nxshaServers.firstOrNull { it.scraper == "mahalala" } ?: AutoEmbedClient.DEFAULT_NXSHA_SERVERS[0]
-                        desiredPlay = true
-                        pinnedOg = true
-                        startupAt = SystemClock.elapsedRealtime()
-                        message("Connecting ${nx.name} · 4K 2160p…", true)
-                        val reqTitle = title
-                        io.submit {
-                            val res = AutoEmbedClient.resolveNxshaServer(reqTitle, nx, preferHi, interactive = true)
-                            ui.post {
-                                if (!this@MoviePlayerActivity.foreground || isDestroyed || title != reqTitle) return@post
-                                if (res.sources.isNotEmpty()) {
-                                    ogCache = (res.sources + ogCache).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
-                                    val pick4k = res.sources.firstOrNull { isTrue4kSource(it) } ?: res.sources.first()
-                                    downSourceIdentities.remove(pick4k.identity)
-                                    softwareRetried.remove(pick4k.provider)
-                                    asyncCodecRetried.remove(pick4k.identity)
-                                    val siblings = listOf(pick4k) + res.sources.filter { it.identity != pick4k.identity }
-                                    begin(FrostProvider.OG, pick4k, overrideSources = siblings)
-                                } else {
-                                    spinner.visibility = View.GONE
-                                    Toast.makeText(this@MoviePlayerActivity, "Mahalala 4K did not return a playable stream.", Toast.LENGTH_SHORT).show()
-                                }
-                            }
+                    if (heights.size < 2 && maxH != Int.MAX_VALUE && serverVariants.size > 1) {
+                        val currentLang = currentSource?.language.orEmpty()
+                        val needle = if (maxH >= 2160) "2160" else "${maxH}"
+                        val matchingVariant = serverVariants
+                            .filter { it.quality.contains(needle, true) || (maxH >= 2160 && it.quality.contains("4k", true)) }
+                            .sortedByDescending { if (currentLang.isNotBlank() && it.language.equals(currentLang, true)) 1 else 0 }
+                            .firstOrNull()
+                        if (matchingVariant != null && matchingVariant.identity != currentSource?.identity) {
+                            downSourceIdentities.remove(matchingVariant.identity)
+                            softwareRetried.remove(matchingVariant.provider)
+                            asyncCodecRetried.remove(matchingVariant.identity)
+                            desiredPlay = true
+                            pinnedOg = matchingVariant.provider == FrostProvider.OG
+                            startupAt = SystemClock.elapsedRealtime()
+                            val siblingList = listOf(matchingVariant) + serverVariants.filter { it.identity != matchingVariant.identity }
+                            begin(matchingVariant.provider, matchingVariant, overrideSources = siblingList)
+                            return@setOnClickListener
                         }
-                        return@setOnClickListener
-                    }
-                    if (isSwitchTo2160 && uhdStreamCandidate != null) {
-                        downSourceIdentities.remove(uhdStreamCandidate.identity)
-                        softwareRetried.remove(uhdStreamCandidate.provider)
-                        asyncCodecRetried.remove(uhdStreamCandidate.identity)
-                        desiredPlay = true
-                        pinnedOg = uhdStreamCandidate.provider == FrostProvider.OG
-                        startupAt = SystemClock.elapsedRealtime()
-                        val siblingList = listOf(uhdStreamCandidate) + (ogCache + sources)
-                            .filter { it.identity != uhdStreamCandidate.identity }
-                            .sortedByDescending { if (it.language.equals(uhdStreamCandidate.language, true)) 1 else 0 }
-                        begin(uhdStreamCandidate.provider, uhdStreamCandidate, overrideSources = siblingList)
-                        return@setOnClickListener
                     }
                     if (owner != null && player === owner) {
                         val b = owner.trackSelectionParameters.buildUpon()
@@ -2222,7 +2192,7 @@ class MoviePlayerActivity : Activity() {
                     }
                 }
                 altRow.addView(TextView(this@MoviePlayerActivity).apply {
-                    text = "Switch Server  ·  Mahalala · Icemango · IMAX HD"
+                    text = "Switch Server  ·  VidGolf  ·  Mahalala  ·  VidLink"
                     textSize = 13f; setTextColor(0xFF38BDF8.toInt())
                     typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
                 })
@@ -2324,6 +2294,34 @@ class MoviePlayerActivity : Activity() {
                 ogCache = (ogCache + warmedDir).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
             }
             val resolved = (ogCache + sources).distinctBy { it.identity }
+            if (directSources.isEmpty() && resolved.none { it.scraperName.equals("VidGolf", true) }) {
+                addServerCard(
+                    "VidGolf",
+                    "Original  ·  4K / 1080p  ·  HLS Native",
+                    currentSource?.scraperName?.equals("VidGolf", true) == true,
+                    false
+                ) {
+                    dialog?.dismiss()
+                    desiredPlay = true
+                    pinnedOg = true
+                    startupAt = SystemClock.elapsedRealtime()
+                    message("Connecting VidGolf…", true)
+                    val reqTitle = title
+                    io.submit {
+                        val fetched = VidGolfClient.resolve(reqTitle)
+                        ui.post {
+                            if (!this@MoviePlayerActivity.foreground || isDestroyed || title != reqTitle) return@post
+                            if (fetched.isNotEmpty()) {
+                                ogCache = (fetched + ogCache).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
+                                begin(FrostProvider.OG, fetched.first(), overrideSources = fetched)
+                            } else {
+                                spinner.visibility = View.GONE
+                                Toast.makeText(this@MoviePlayerActivity, "VidGolf has no stream for this title.", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                }
+            }
             if (directSources.isEmpty()) {
                 addServerCard(
                     "4k-Hub · Browse All 4K / 1080p Files",

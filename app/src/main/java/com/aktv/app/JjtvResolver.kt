@@ -12,7 +12,7 @@ internal class JjtvResolver(
     private val now: () -> Long = System::currentTimeMillis,
     private val elapsed: () -> Long = { System.nanoTime() / 1_000_000 }
 ) {
-    companion object { const val SITE = "https://giotv-6op.pages.dev" }
+    companion object { const val SITE = "https://jiko-tv.pages.dev" }
     private data class Cached<T>(val until: Long, val value: T)
     private var configuration: Cached<JjtvProtocol.Config>? = null
     private var catalog: Cached<Map<String, JSONObject>>? = null
@@ -44,7 +44,8 @@ internal class JjtvResolver(
         val urls = JjtvProtocol.urls(channel)
         val hasStar = urls.any(JjtvProtocol::isStarUrl)
         val hasRegular = urls.any { !JjtvProtocol.isStarUrl(it) }
-        val star = if (hasStar) cookie(config.starCookies, page, fresh) { JjtvProtocol.starCookie(it, id, tokenClock.now()) } else ""
+        val useStarForAll = config.primaryCookie == null && config.fallbackCookie == null && config.starCookies != null
+        val star = if (hasStar || useStarForAll) cookie(config.starCookies, page, fresh) { JjtvProtocol.starCookie(it, id, tokenClock.now()) } else ""
         val regular = if (hasRegular) cookie(config.primaryCookie, page, fresh) { JjtvProtocol.regularCookie(it, now = tokenClock.now()) } else ""
         val fallback = if (hasRegular) cookie(config.fallbackCookie, page, fresh) { JjtvProtocol.regularCookie(it, fallback = true, now = tokenClock.now()) } else ""
         val result = JjtvProtocol.streams(channel, config, regular, fallback, star, page, site)
@@ -52,7 +53,7 @@ internal class JjtvResolver(
         checkInterrupted()
         if (result.isEmpty()) throw lastCookieFailure ?: IOException("JJTV did not supply a current native source for this channel")
         val expiry = result.mapNotNull { StreamRequestPolicy.expiry(it.url, it.cookie) }.minOrNull()
-        val usedCookieUrls = listOfNotNull(if (hasStar) config.starCookies else null,
+        val usedCookieUrls = listOfNotNull(if (hasStar || useStarForAll) config.starCookies else null,
             if (hasRegular) config.primaryCookie else null, if (hasRegular) config.fallbackCookie else null)
         val cookieUntil = usedCookieUrls.mapNotNull { cookies[it]?.until }.minOrNull() ?: Long.MAX_VALUE
         val until = minOf(elapsed() + 30_000, expiry?.let { elapsed() + (it - tokenClock.now() - 10_000) } ?: Long.MAX_VALUE,

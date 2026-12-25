@@ -581,6 +581,7 @@ internal object AutoEmbedClient {
             put("_req_ts", System.currentTimeMillis())
             put("_req_salt", saltStr)
         }
+        NxshaCipher.encrypt(full.toString())?.let { return it }
         val salt = ByteArray(8).also(rnd::nextBytes)
         val (key, iv) = evpBytesToKey(NXSHA_AES_SECRET.toByteArray(Charsets.UTF_8), salt)
         val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
@@ -592,6 +593,13 @@ internal object AutoEmbedClient {
     }
 
     private fun decryptNxshaHash(hash: String): JSONObject? = runCatching {
+        if (hash.startsWith("v8.")) {
+            val plain = NxshaCipher.decrypt(hash) ?: return@runCatching null
+            return@runCatching JSONObject(plain).apply {
+                remove("_req_ts")
+                remove("_req_salt")
+            }
+        }
         val b64 = buildString {
             append(hash.replace('-', '+').replace('_', '/'))
             while (length % 4 != 0) append('=')

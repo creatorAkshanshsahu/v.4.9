@@ -26,7 +26,7 @@ import java.net.URI
 internal object JioM3uProtocol {
 
     const val SITE = "https://allinonereborn2.online"
-    const val PLAYLIST = "$SITE/jiotv-m3u/jtv3992.m3u8"
+    const val PLAYLIST = "$SITE/jiotv-m3u/jtv3889.m3u8"
     const val BACKUP_PLAYLIST = "https://allinone-giotv.pages.dev/jtv.m3u"
     /** The site's other list (its "tata" playlist), served by the same resolver and shown as its own section. */
     const val TATA_PLAYLIST = "$SITE/playlist/ttv6t.m3u"

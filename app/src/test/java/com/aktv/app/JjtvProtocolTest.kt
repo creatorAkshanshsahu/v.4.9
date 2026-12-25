@@ -164,4 +164,11 @@ class JjtvProtocolTest {
         assertEquals(2, JSONObject(String(requireNotNull(ClearKey.license(requireNotNull(source.drm))))).getJSONArray("keys").length())
         assertEquals("__hdnea__=regular", source.cookie)
     }
+
+    @Test fun `unified star-only config applies star cookie to non-jiotvpllive URLs`() {
+        val starOnlyCfg = JjtvProtocol.Config("$site/jstr4web.json", null, null, "https://tokens.example/cookie2.json", emptyMap())
+        val ch = JSONObject("""{"url":"https://jiotvmblive.cdn.jio.com/bpk-tv/SonyYAYHin_MOB/WDVLive/index.mpd",$keyData}""")
+        val source = JjtvProtocol.streams(ch, starOnlyCfg, "", "", "__hdnea__=unified", page, site).single()
+        assertEquals("__hdnea__=unified", source.cookie)
+    }
 }

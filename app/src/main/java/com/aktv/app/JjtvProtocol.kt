@@ -118,9 +118,15 @@ internal object JjtvProtocol {
         val headers = JSONObject(mapOf("Origin" to website, "Referer" to "$website/") + config.mediaHeaders)
         val primary = regular.ifBlank { fallback }
         val secondary = if (regular.isBlank()) "" else fallback
+        val unifiedStarOnly = config.primaryCookie == null && config.fallbackCookie == null && config.starCookies != null
         for (url in urls(channel)) {
-            val cookies = if (isStarUrl(url)) listOf(star).filter { it.isNotBlank() }
-            else listOf(primary, secondary).filter { it.isNotBlank() }.distinct().ifEmpty { listOf("") }
+            val cookies = if (isStarUrl(url)) {
+                listOf(star).filter { it.isNotBlank() }
+            } else if (unifiedStarOnly && star.isNotBlank()) {
+                listOf(star)
+            } else {
+                listOf(primary, secondary).filter { it.isNotBlank() }.distinct().ifEmpty { listOf("") }
+            }
             for (cookie in cookies) {
                 candidates.put(JSONObject(drmFields.toString()).put("url", url).put("cookie", cookie)
                     .put("headers", headers).put("label", "JJTV · Server ${candidates.length() + 1}"))

@@ -20,11 +20,15 @@ internal object AllinoneMediaClient {
     const val SONY_SITE = "https://allinonereborn2.online/sony/"
     const val SONY_CATALOG_URL = "https://allinonereborn2.online/sony/sliv3.json"
     const val SONY_ORIGIN = "https://suniliv.pages.dev"
+    const val SONY_FALLBACK_ORIGIN = "https://allinonereborn2.online"
     const val SONY_PROXY_PREFIX = "https://sliv-proxy.pages.dev/stream_proxy.php?url="
 
     const val SPORTS_SITE = "https://allinone-sports3.pages.dev/"
     const val SPORTS_DATA_URL =
         "https://raw.githubusercontent.com/sm-monirulislam/Upcoming-and-Live-Sports-Data/main/Sports_data.json"
+
+    const val ZEE5_SITE = "https://allinonereborn2.online/z5/"
+    private const val ZEE5_XOR_KEY = "A7x!kQ9#mZ2@pL5\$vR8&nW3^tY6*bC1"
 
     private val SONY_HEADERS = linkedMapOf(
         "Origin" to SONY_ORIGIN,
@@ -34,6 +38,13 @@ internal object AllinoneMediaClient {
         "Sec-Fetch-Dest" to "empty",
         "Sec-Fetch-Mode" to "cors",
         "Sec-Fetch-Site" to "cross-site"
+    )
+
+    private val SONY_FALLBACK_HEADERS = linkedMapOf(
+        "Origin" to SONY_FALLBACK_ORIGIN,
+        "Referer" to SONY_SITE,
+        "Accept" to "*/*",
+        "Accept-Language" to "en-US,en;q=0.9"
     )
 
     private val CATALOG_FETCH_HEADERS = mapOf(
@@ -83,18 +94,129 @@ internal object AllinoneMediaClient {
         return parseSportsJson(resp.body.toString(Charsets.UTF_8))
     }
 
+    fun fetchZee5Channels(transport: TgTransport = defaultHttp): List<Entry> {
+        val resp = transport.get(
+            ZEE5_SITE,
+            mapOf(
+                "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                "Accept-Language" to "en-US,en;q=0.9",
+                "Referer" to "https://allinonereborn2.online/"
+            )
+        )
+        if (resp.code !in 200..299 || resp.body.isEmpty()) return emptyList()
+        return parseZee5Html(resp.body.toString(Charsets.UTF_8))
+    }
+
+    internal fun decodeZee5Config(b64u: String): JSONObject? = runCatching {
+        val clean = b64u.trim()
+        if (clean.isEmpty()) return null
+        val padded = buildString(clean.length + 4) {
+            append(clean.replace('-', '+').replace('_', '/'))
+            while (length % 4 != 0) append('=')
+        }
+        val decoded = java.util.Base64.getDecoder().decode(padded)
+        if (decoded.isEmpty()) return null
+        decoded.reverse()
+        val keyBytes = ZEE5_XOR_KEY.toByteArray(Charsets.UTF_8)
+        for (i in decoded.indices) {
+            decoded[i] = (decoded[i].toInt() xor keyBytes[i % keyBytes.size].toInt()).toByte()
+        }
+        JSONObject(String(decoded, Charsets.UTF_8))
+    }.getOrNull()
+
+    internal fun parseZee5Html(rawHtml: String): List<Entry> {
+        if (rawHtml.isBlank()) return emptyList()
+        val cardRx = Regex(
+            """<a\b[^>]*href=["'][^"']*#c=([A-Za-z0-9_-]+)[^"']*["'][^>]*>([\s\S]*?)</a>""",
+            RegexOption.IGNORE_CASE
+        )
+        val badgeRx = Regex(
+            """class=["'][^"']*(?:cat|genre|tag|meta|sub|lang)[^"']*["'][^>]*>([^<]+)<""",
+            RegexOption.IGNORE_CASE
+        )
+        val out = ArrayList<Entry>()
+        val seenIds = HashSet<String>()
+        for ((idx, m) in cardRx.findAll(rawHtml).withIndex()) {
+            val cfg = decodeZee5Config(m.groupValues[1]) ?: continue
+            val rawName = firstNonBlank(cfg.optString("name"), cfg.optString("title"))
+            val streamUrl = firstNonBlank(
+                cfg.optString("mpd"),
+                cfg.optString("url"),
+                cfg.optString("m3u8"),
+                cfg.optString("stream_url")
+            ).trim()
+            if (rawName.isBlank() || !isHttpUrl(streamUrl)) continue
+
+            val cleanName = ChannelBranding.cleanChannelName(rawName, "ZEE5")
+            val cardHtml = m.groupValues[2]
+            val rawCat = firstNonBlank(
+                cfg.optString("category"),
+                cfg.optString("genre"),
+                cfg.optString("language"),
+                badgeRx.find(cardHtml)?.groupValues?.getOrNull(1).orEmpty()
+            )
+            val subCat = ChannelBranding.cleanCategory(rawCat, cleanName)
+            val category = if (subCat.equals("General", true) || subCat.equals("ZEE5", true)) {
+                "ZEE5"
+            } else {
+                "ZEE5 · $subCat"
+            }
+            val rawLogo = firstNonBlank(cfg.optString("logo"), cfg.optString("image"), cfg.optString("icon"))
+            val logo = ChannelBranding.resolveLogo(cleanName, rawLogo, subCat)
+            val drm = extractClearKeyDrm(cfg)
+            val type = inferStreamType(streamUrl, cfg.optString("type"), hasDrm = drm != null)
+            val baseId = "zee5_${slugOf(firstNonBlank(cfg.optString("id"), cleanName))}"
+            val uniqueId = if (seenIds.add(baseId)) baseId else "${baseId}_$idx".also { seenIds.add(it) }
+
+            val streams = listOf(
+                TgStream(
+                    label = "ZEE5 · Direct ($cleanName)",
+                    url = streamUrl,
+                    type = type,
+                    drm = drm,
+                    headers = emptyMap(),
+                    requestOrigin = "https://www.zee5.com",
+                    omitReferrer = true,
+                    omitOrigin = true
+                )
+            )
+            out += Entry(
+                id = uniqueId,
+                name = cleanName,
+                category = category,
+                logo = logo,
+                subtitle = "ZEE5 Live  ·  ${ChannelBranding.qualityDesignation(rawName, rawCat)}",
+                isLiveEvent = false,
+                streams = streams
+            )
+        }
+        return out
+    }
+
     internal fun parseSonyJson(rawJson: String): List<Entry> {
         val trimmed = rawJson.trim().removePrefix("\uFEFF")
         if (trimmed.isEmpty()) return emptyList()
         val root = runCatching { JSONTokener(trimmed).nextValue() }.getOrNull() ?: return emptyList()
-        val arr = when (root) {
+        val arr: JSONArray = when (root) {
             is JSONArray -> root
             is JSONObject -> root.optJSONArray("channels")
                 ?: root.optJSONArray("data")
                 ?: root.optJSONArray("items")
-                ?: return emptyList()
+                ?: JSONArray().apply {
+                    val keys = root.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val child = root.optJSONObject(k) ?: continue
+                        if (child.optString("id").isBlank()) {
+                            put(JSONObject(child.toString()).put("id", k))
+                        } else {
+                            put(child)
+                        }
+                    }
+                }
             else -> return emptyList()
         }
+        if (arr.length() == 0) return emptyList()
 
         val out = ArrayList<Entry>(arr.length())
         val seenIds = HashSet<String>()
@@ -177,15 +299,14 @@ internal object AllinoneMediaClient {
             omitReferrer = false,
             omitOrigin = false
         )
-        if (!cleanUrl.startsWith(SONY_PROXY_PREFIX, ignoreCase = true) && type == "hls") {
-            val encoded = URLEncoder.encode(cleanUrl, "UTF-8")
+        if (type == "hls") {
             list += TgStream(
-                label = "SonyLIV · Proxy Relay ($channelName)",
-                url = "$SONY_PROXY_PREFIX$encoded",
+                label = "SonyLIV · Alt Origin ($channelName)",
+                url = cleanUrl,
                 type = "hls",
                 drm = drm,
-                headers = SONY_HEADERS,
-                requestOrigin = SONY_ORIGIN,
+                headers = SONY_FALLBACK_HEADERS,
+                requestOrigin = SONY_FALLBACK_ORIGIN,
                 omitReferrer = false,
                 omitOrigin = false
             )
@@ -410,7 +531,7 @@ internal object AllinoneMediaClient {
 
         for (colonField in listOf("clearkey", "clear_key", "license_key", "drm_key")) {
             val raw = obj.optString(colonField).trim()
-            if (raw.contains(':')) {
+            if (raw.contains(':') && !raw.startsWith("{")) {
                 raw.split(',', ';').forEach { segment ->
                     val parts = segment.split(':')
                     if (parts.size == 2) addHexPair(parts[0], parts[1])
@@ -418,6 +539,11 @@ internal object AllinoneMediaClient {
             }
             val mapObj = obj.optJSONObject(colonField)
             if (mapObj != null) {
+                val subKid = firstNonBlank(mapObj.optString("keyId"), mapObj.optString("kid"), mapObj.optString("key_id"))
+                val subKey = firstNonBlank(mapObj.optString("key"), mapObj.optString("k"), mapObj.optString("keyValue"))
+                if (subKid.isNotBlank() && subKey.isNotBlank()) {
+                    addHexPair(subKid, subKey)
+                }
                 mapObj.keys().forEach { k -> addHexPair(k, mapObj.optString(k)) }
             }
         }
@@ -462,6 +588,7 @@ internal object AllinoneMediaClient {
         val exp = explicitType.trim().lowercase(Locale.ROOT)
         if (exp == "dash" || exp == "mpd") return "dash"
         if (exp == "hls" || exp == "m3u8") return "hls"
+        if (exp == "flv" || exp == "http-flv") return "flv"
         if (exp == "mp4") return "mp4"
         if (exp == "ts" || exp == "mpegts") return "ts"
 
@@ -469,6 +596,7 @@ internal object AllinoneMediaClient {
         return when {
             path.endsWith(".mpd") || path.contains(".mpd/") -> "dash"
             path.endsWith(".m3u8") || path.contains(".m3u8/") || url.contains("stream_proxy.php", true) -> "hls"
+            path.endsWith(".flv") || path.contains(".flv/") -> "flv"
             path.endsWith(".mp4") -> "mp4"
             path.endsWith(".ts") -> "ts"
             hasDrm -> "dash"
