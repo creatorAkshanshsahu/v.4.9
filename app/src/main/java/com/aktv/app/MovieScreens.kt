@@ -50,6 +50,8 @@ class DetailActivity : Activity() {
     private lateinit var facts: TextView; private lateinit var desc: TextView; private lateinit var playBtn: TextView
     private lateinit var metadataChips: LinearLayout
     private lateinit var seasonRow: LinearLayout; private lateinit var epList: RecyclerView; private lateinit var body: LinearLayout
+    private lateinit var recHeader: TextView; private lateinit var recList: RecyclerView
+    private var recommendedTitles = listOf<Movies.Title>()
     private lateinit var loading: ProgressBar
     private var selectedEpisode: Pair<Int, Int>? = null
     private var preferredProvider: String? = null
@@ -80,6 +82,9 @@ class DetailActivity : Activity() {
             if (resolvedSeries && eps.isEmpty() && title.tmdb > 0) {
                 eps = try { ElfuraClient.episodes(title.tmdb) } catch (_: Exception) { emptyList() }
             }
+            val recs = if (title.tmdb > 0) try {
+                Movies.recommendations(title.type, title.tmdb).filter { it.imdb != title.imdb }.take(20)
+            } catch (_: Exception) { emptyList() } else emptyList()
             ui.post {
                 if (isFinishing || isDestroyed) return@post
                 loading.visibility = View.GONE
@@ -92,6 +97,12 @@ class DetailActivity : Activity() {
                 season = if (last in seasons) last else seasons.firstOrNull() ?: 1
                 selectedEpisode = lastEpisode()
                 bind(); if (title.isSeries) bindSeasons()
+                if (recs.isNotEmpty()) {
+                    recommendedTitles = recs
+                    recHeader.visibility = View.VISIBLE
+                    recList.visibility = View.VISIBLE
+                    recAdapter.notifyDataSetChanged()
+                }
             }
         }
     }
@@ -164,6 +175,19 @@ class DetailActivity : Activity() {
             setItemViewCacheSize(12)
         }
         body.addView(epList, LinearLayout.LayoutParams(-1, -2))
+        recHeader = tv(16f, Accent.TEXT, fBold).apply {
+            text = "More Like This"
+            visibility = View.GONE
+        }
+        body.addView(recHeader, LinearLayout.LayoutParams(-2, -2).apply { topMargin = (20 * dp).toInt(); bottomMargin = (10 * dp).toInt() })
+        recList = RecyclerView(this).apply {
+            layoutManager = LinearLayoutManager(this@DetailActivity, RecyclerView.HORIZONTAL, false)
+            adapter = recAdapter; itemAnimator = null; clipChildren = false; clipToPadding = false
+            overScrollMode = View.OVER_SCROLL_NEVER; setPadding(0, (4 * dp).toInt(), (160 * dp).toInt(), (24 * dp).toInt())
+            visibility = View.GONE
+            setItemViewCacheSize(10)
+        }
+        body.addView(recList, LinearLayout.LayoutParams(-1, -2))
         val contentScroll = ScrollView(this).apply { isFillViewport = true; isVerticalScrollBarEnabled = false; addView(body) }
         root.addView(contentScroll, FrameLayout.LayoutParams(-1, -1))
         val toolbar = LinearLayout(this).apply {
@@ -191,15 +215,15 @@ class DetailActivity : Activity() {
         setPadding((28 * dp).toInt(), (13 * dp).toInt(), (28 * dp).toInt(), (13 * dp).toInt())
         val fill = android.graphics.drawable.GradientDrawable().apply {
             cornerRadius = 14f * dp
-            setColor(if (primary) Accent.BRAND else 0xCC12131B.toInt())
-            setStroke((1 * dp).toInt().coerceAtLeast(1), if (primary) 0x55FFFFFF else 0x2EFFFFFF)
+            setColor(if (primary) Accent.BRAND else 0xCC0D1322.toInt())
+            setStroke((1 * dp).toInt().coerceAtLeast(1), if (primary) 0x6638BDF8 else 0x3838BDF8)
         }
         background = fill
         setTextColor(Accent.TEXT)
         setOnFocusChangeListener { _, f ->
-            fill.setColor(if (f) 0xFFFFFFFF.toInt() else if (primary) Accent.BRAND else 0xCC12131B.toInt())
-            fill.setStroke((if (f) 1.5f * dp else 1f * dp).toInt().coerceAtLeast(1), if (f) 0xFFFFFFFF.toInt() else if (primary) 0x55FFFFFF else 0x2EFFFFFF)
-            setTextColor(if (f) 0xFF08080C.toInt() else Accent.TEXT)
+            fill.setColor(if (f) 0xFFF8FAFC.toInt() else if (primary) Accent.BRAND else 0xCC0D1322.toInt())
+            fill.setStroke((if (f) 1.5f * dp else 1f * dp).toInt().coerceAtLeast(1), if (f) Accent.BRAND_LIGHT else if (primary) 0x6638BDF8 else 0x3838BDF8)
+            setTextColor(if (f) Accent.ABYSS else Accent.TEXT)
             Motion.focus(this, f, scale = 1.05f, liftDp = 0f, glow = Accent.BRAND_LIGHT)
         }
         setOnClickListener { onClick() }
@@ -322,6 +346,38 @@ class DetailActivity : Activity() {
         }
     }
 
+    private val recAdapter = object : RecyclerView.Adapter<VH>() {
+        override fun getItemCount() = recommendedTitles.size
+        override fun onCreateViewHolder(p: ViewGroup, t: Int): VH {
+            val card = LinearLayout(p.context).apply { orientation = LinearLayout.VERTICAL; isFocusable = true; isClickable = true }
+            val img = ImageView(p.context).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP; id = 1; clipToOutline = true
+                background = GradientDrawable().apply { cornerRadius = 14 * dp; setColor(Color.argb(30, 56, 189, 248)) }
+                foreground = getDrawable(R.drawable.flix_ring_poster); isDuplicateParentStateEnabled = true
+            }
+            card.addView(img, LinearLayout.LayoutParams((128 * dp).toInt(), (192 * dp).toInt()))
+            val name = tv(12f, Accent.TEXT, fSemi).apply { id = 2; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+            card.addView(name, LinearLayout.LayoutParams((128 * dp).toInt(), -2).apply { topMargin = (8 * dp).toInt() })
+            card.layoutParams = RecyclerView.LayoutParams(-2, -2).apply { marginEnd = (16 * dp).toInt() }
+            return VH(card)
+        }
+        override fun onBindViewHolder(h: VH, i: Int) {
+            val item = recommendedTitles[i]
+            val v = h.itemView
+            val img = v.findViewById<ImageView>(1)
+            img.setImageDrawable(null)
+            if (item.poster.isNotEmpty()) img.load(item.poster) { crossfade(true) }
+            val label = v.findViewById<TextView>(2)
+            label.text = item.name
+            label.setTextColor(Accent.DIM)
+            v.setOnFocusChangeListener { x, f ->
+                Motion.focus(x, f, scale = 1.07f, glow = Accent.BRAND_LIGHT)
+                label.setTextColor(if (f) Accent.TEXT else Accent.DIM)
+            }
+            v.setOnClickListener { open(this@DetailActivity, item, preferredProvider) }
+        }
+    }
+
     /** Dark bottom sheet over the details page: the server list in the app's own glass, not a system box. */
     private fun showServerPicker() {
         val options = listOf(
@@ -336,7 +392,7 @@ class DetailActivity : Activity() {
             val bg = GradientDrawable().apply {
                 setColor(Accent.SURFACE)
                 cornerRadii = floatArrayOf(20 * dp, 20 * dp, 20 * dp, 20 * dp, 0f, 0f, 0f, 0f)
-                setStroke((1 * dp).toInt().coerceAtLeast(1), 0x4000ECF7)
+                setStroke((1 * dp).toInt().coerceAtLeast(1), 0x4838BDF8)
             }
             background = bg
             setPadding((24 * dp).toInt(), (18 * dp).toInt(), (24 * dp).toInt(), (24 * dp).toInt())
@@ -357,8 +413,8 @@ class DetailActivity : Activity() {
             row.addView(tv(11f, Accent.DIM, fBody).apply { text = sub },
                 LinearLayout.LayoutParams(-2, -2).apply { topMargin = (2 * dp).toInt() })
             val style = { f: Boolean ->
-                rowBg.setColor(if (f) 0xCC1B1630.toInt() else 0xB3100A23.toInt())
-                rowBg.setStroke(if (f) focusRing else hairline, if (f) Accent.SIGNAL else 0x4000ECF7)
+                rowBg.setColor(if (f) 0xCC162547.toInt() else 0xCC0D1322.toInt())
+                rowBg.setStroke(if (f) focusRing else hairline, if (f) Accent.BRAND_LIGHT else 0x3838BDF8)
             }
             style(false)
             row.setOnFocusChangeListener { _, f -> style(f) }

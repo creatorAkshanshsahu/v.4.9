@@ -19,6 +19,8 @@ internal object FrostPreflight {
     internal enum class Verdict { ALIVE, DEAD, UNKNOWN }
 
     private val client = okhttp3.OkHttpClient.Builder()
+        .dns(CatalogDns(fallbackDns = GoogleDohDns()))
+        .connectionPool(okhttp3.ConnectionPool(10, 2, TimeUnit.MINUTES))
         .connectTimeout(5, TimeUnit.SECONDS).readTimeout(6, TimeUnit.SECONDS).callTimeout(8, TimeUnit.SECONDS)
         .followRedirects(true).followSslRedirects(true).build()
 

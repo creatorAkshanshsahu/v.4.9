@@ -22,12 +22,20 @@ internal object VidGolfClient {
     private val http: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .dns(CatalogDns(fallbackDns = GoogleDohDns()))
+            .connectionPool(okhttp3.ConnectionPool(8, 2, TimeUnit.MINUTES))
             .connectTimeout(6, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .callTimeout(12, TimeUnit.SECONDS)
             .followRedirects(true)
+            .followSslRedirects(true)
             .build()
     }
+
+    data class ResolveResult(
+        val sources: List<FrostSource>,
+        val httpStatus: Int = 0,
+        val turnstileGated: Boolean = false
+    )
 
     fun endpointFor(title: FrostTitle): String = if (title.isSeries) {
         "$CDN_BASE/tv/${title.id}/${title.season.coerceAtLeast(1)}/${title.episode.coerceAtLeast(1)}.json"
@@ -35,20 +43,33 @@ internal object VidGolfClient {
         "$CDN_BASE/movie/${title.id}.json"
     }
 
-    fun resolve(title: FrostTitle): List<FrostSource> = runCatching {
-        val req = Request.Builder()
-            .url(endpointFor(title))
-            .header("User-Agent", UA)
-            .header("Accept", "application/json, text/plain, */*")
-            .header("Origin", ORIGIN)
-            .header("Referer", "$ORIGIN/")
-            .build()
-        val body = http.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return@use null
-            resp.body?.string()
-        } ?: return emptyList()
-        parseJson(body, title)
-    }.getOrDefault(emptyList())
+    fun resolveDetailed(title: FrostTitle): ResolveResult {
+        if (title.id <= 0) return ResolveResult(emptyList())
+        return runCatching {
+            val req = Request.Builder()
+                .url(endpointFor(title))
+                .header("User-Agent", UA)
+                .header("Accept", "application/json, text/plain, */*")
+                .header("Accept-Language", "en-US,en;q=0.9")
+                .header("Origin", ORIGIN)
+                .header("Referer", "$ORIGIN/")
+                .build()
+            http.newCall(req).execute().use { resp ->
+                val code = resp.code
+                val body = if (resp.isSuccessful) resp.body?.string() else null
+                if (body == null) {
+                    // punkflix.net serves cached global titles cleanly (200 JSON) and returns 403/404 for
+                    // titles that require browser Cloudflare Turnstile verification against g.vidgold.vip.
+                    val gated = code == 403 || code == 404
+                    return@use ResolveResult(emptyList(), httpStatus = code, turnstileGated = gated)
+                }
+                val parsed = parseJson(body, title)
+                ResolveResult(parsed, httpStatus = code, turnstileGated = parsed.isEmpty())
+            }
+        }.getOrElse { ResolveResult(emptyList()) }
+    }
+
+    fun resolve(title: FrostTitle): List<FrostSource> = resolveDetailed(title).sources
 
     internal fun parseJson(rawJson: String, title: FrostTitle): List<FrostSource> {
         val trimmed = rawJson.trim().removePrefix("\uFEFF")
@@ -57,6 +78,7 @@ internal object VidGolfClient {
         val stream = root.optJSONObject("stream") ?: root
         val url = stream.optString("hls").trim()
             .ifBlank { stream.optString("original").trim() }
+            .ifBlank { stream.optString("remux").trim() }
         if (!url.startsWith("http", ignoreCase = true)) return emptyList()
 
         val qObj = root.optJSONObject("quality")
@@ -141,6 +163,7 @@ internal object VidGolfClient {
 
         val headers = mapOf(
             "User-Agent" to UA,
+            "Accept-Language" to "en-US,en;q=0.9",
             "Origin" to ORIGIN,
             "Referer" to "$ORIGIN/"
         )

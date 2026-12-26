@@ -126,6 +126,11 @@ class MainActivity : AppCompatActivity() {
     private var ogRows = listOf<Row>()
     private var ogLoading = false
     private var ogError: String? = null
+    @Volatile private var homeRecRows = listOf<Row>()
+    @Volatile private var movieRecRows = listOf<Row>()
+    @Volatile private var seriesRecRows = listOf<Row>()
+    @Volatile private var recSignature = ""
+    @Volatile private var recLoading = false
     private val RECENT = "Recently watched"; private val CONTINUE = "Continue watching"
     private lateinit var heroBackdrop: ImageView; private lateinit var heroPreview: View; private lateinit var previewPv: PlayerView
     private var previewPlayer: ExoPlayer? = null; private var previewToken = 0
@@ -1211,11 +1216,40 @@ class MainActivity : AppCompatActivity() {
     private val channelsTab get() = tab <= 2 || tab == 5 || tab == 6 || tab == 7 || tab == 10 || tab == 11 || (tab == 9 && xtreamMode == 0)
     private val vodTab get() = tab == 3 || tab == 4 || tab == 8 || (tab == 9 && xtreamMode != 0)
     private fun vodRowsFor(t: Int) = when (t) {
-        3 -> vodRows[0] + ogRows
-        4 -> vodRows[1]
+        3 -> movieRecRows + vodRows[0] + ogRows
+        4 -> seriesRecRows + vodRows[1]
         8 -> ogRows
         9 -> if (xtreamMode == 1) xtreamVodRows else if (xtreamMode == 2) xtreamSeriesRows else emptyList()
         else -> emptyList<Row>()
+    }
+
+    private fun loadRecommendationsIfNeeded(force: Boolean = false) {
+        val recent = Movies.recent(prefs).filter { it.tmdb > 0 }
+        if (recent.isEmpty()) {
+            if (homeRecRows.isNotEmpty() || movieRecRows.isNotEmpty() || seriesRecRows.isNotEmpty()) {
+                homeRecRows = emptyList(); movieRecRows = emptyList(); seriesRecRows = emptyList(); recSignature = ""
+            }
+            return
+        }
+        val sig = recent.take(5).joinToString(",") { "${it.type}:${it.tmdb}" }
+        if (!force && (sig == recSignature || recLoading)) return
+        recLoading = true
+        submit(io) {
+            val homePairs = runCatching { Movies.buildPersonalRows(recent, null) }.getOrDefault(emptyList())
+            val mvPairs = runCatching { Movies.buildPersonalRows(recent, "movie") }.getOrDefault(emptyList())
+            val tvPairs = runCatching { Movies.buildPersonalRows(recent, "series") }.getOrDefault(emptyList())
+            runOnUiThread {
+                recLoading = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                recSignature = sig
+                homeRecRows = homePairs.map { (name, items) -> Row(name, items.map { Tile.Mv(it) }) }
+                movieRecRows = mvPairs.map { (name, items) -> Row(name, items.map { Tile.Mv(it) }) }
+                seriesRecRows = tvPairs.map { (name, items) -> Row(name, items.map { Tile.Mv(it) }) }
+                if (tab == 0 || tab == 3 || tab == 4) {
+                    scheduleRefreshRowsKeepFocus(requestFocus = false)
+                }
+            }
+        }
     }
 
     private fun sectionAccent() = if (tab == 1) Accent.BRAND_LIGHT else Accent.BRAND
@@ -1380,8 +1414,8 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.sectionHeader)?.visibility = View.GONE
         val sideNavBg = android.graphics.drawable.GradientDrawable().apply {
             cornerRadius = 26f * dp
-            setColor(0xDE0A0C12.toInt())
-            setStroke((1 * dp).toInt().coerceAtLeast(1), 0x26FFFFFF)
+            setColor(0xE20A101E.toInt())
+            setStroke((1 * dp).toInt().coerceAtLeast(1), 0x3838BDF8)
         }
         sideNav.visibility = View.VISIBLE
         sideNav.background = sideNavBg
@@ -1620,23 +1654,23 @@ class MainActivity : AppCompatActivity() {
             val bg = (entry.row.background as? android.graphics.drawable.GradientDrawable)
                 ?: android.graphics.drawable.GradientDrawable().apply { cornerRadius = 100f * dp }.also { entry.row.background = it }
             bg.setColor(when {
-                focused -> FlixColors.PAPER
-                active -> if (anyFocused) 0x38E50914 else 0xFFE50914.toInt()
+                focused -> 0xFFEEF6FF.toInt()
+                active -> if (anyFocused) 0x382563EB else 0xFF2563EB.toInt()
                 else -> Color.TRANSPARENT
             })
-            bg.setStroke(if (focused) (1.5f * dp).toInt().coerceAtLeast(1) else 0, if (focused) Accent.BRAND else Color.TRANSPARENT)
+            bg.setStroke(if (focused) (1.5f * dp).toInt().coerceAtLeast(1) else 0, if (focused) Accent.BRAND_LIGHT else Color.TRANSPARENT)
             val darkInk = focused
             entry.label.setTextColor(when {
                 darkInk -> FlixColors.INK
-                active && anyFocused -> Accent.LIVE
+                active && anyFocused -> Accent.BRAND_LIGHT
                 else -> FlixColors.PAPER
             })
             val iconView = (0 until entry.row.childCount).firstNotNullOfOrNull { idx -> entry.row.getChildAt(idx) as? ImageView }
             iconView?.setColorFilter(when {
                 darkInk -> FlixColors.INK
-                active && anyFocused -> Accent.LIVE
+                active && anyFocused -> Accent.BRAND_LIGHT
                 active -> Color.WHITE
-                else -> 0xFFC5CDDC.toInt()
+                else -> 0xFFB8C7DC.toInt()
             })
         }
     }
@@ -3851,6 +3885,7 @@ class MainActivity : AppCompatActivity() {
                 add(Row("SonyLIV & Live Sports", allSonySports.take(24).map { Tile.Ch(it) }))
             }
             if (!alwaysOn) add(Row("Trending Now", trend, landscape = trendingTitles.isNotEmpty()))
+            if (!alwaysOn && homeRecRows.isNotEmpty()) addAll(homeRecRows)
             add(Row(FAV, favTiles()))
             addAll(recentRow())
             addAll(channels.groupBy { it.category }.toSortedMap().map { (name, items) -> Row(name, items.take(120).map { Tile.Ch(it) }) })
@@ -4601,10 +4636,10 @@ class MainActivity : AppCompatActivity() {
     }
     /** Tints the dark hero treatment with the selected section's cyber accent. */
     private fun glowHero(c: Int, partner: Int) {
-        orbBg.colors = intArrayOf(Ui.mix(0xFF0A061A.toInt(), partner, 0.16f), Ui.mix(0xFF0E0822.toInt(), c, 0.18f), 0xFF060410.toInt())
+        orbBg.colors = intArrayOf(Ui.mix(0xFF091229.toInt(), partner, 0.18f), Ui.mix(0xFF0D1836.toInt(), c, 0.22f), 0xFF05070D.toInt())
         // The living aurora behind the glass leans toward the focused item, so the screen reacts to selection.
         findViewById<AuroraView>(R.id.aurora)?.tintTo(Ui.mix(c, partner, 0.25f))
-        heroProgress.progressTintList = ColorStateList.valueOf(Accent.LIVE)
+        heroProgress.progressTintList = ColorStateList.valueOf(Accent.BRAND_LIGHT)
     }
     /** Keep the hero card ground clean (no pre-artwork) until real artwork loads. */
     private fun showCinematicFallback(forTile: Tile?) {
@@ -7232,6 +7267,7 @@ class MainActivity : AppCompatActivity() {
         checkForUpdates(interactive = false, force = true)
         refreshProgrammeFeed()
         ui.removeCallbacks(autoRefresh); ui.postDelayed(autoRefresh, 5 * 60_000L)
+        loadRecommendationsIfNeeded()
         if (vodTab && ::rowsView.isInitialized && rows.isNotEmpty()) refreshRowsKeepFocus()
         if (System.currentTimeMillis() - lastRefresh > 3 * 60_000L) loadChannels()
     }

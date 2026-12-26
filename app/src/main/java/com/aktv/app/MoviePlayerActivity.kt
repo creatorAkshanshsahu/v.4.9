@@ -405,8 +405,8 @@ class MoviePlayerActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
                 cornerRadius = 18f * dp
-                setColor(0xD90A0C12.toInt())
-                setStroke(px(1).coerceAtLeast(1), 0x26FFFFFF)
+                setColor(0xDE090F1E.toInt())
+                setStroke(px(1).coerceAtLeast(1), 0x4438BDF8)
             }
             setPadding(px(14), px(10), px(14), px(10))
             addView(scroll)
@@ -2330,7 +2330,7 @@ class MoviePlayerActivity : Activity() {
             val resolved = (ogCache + sources).distinctBy { it.identity }
             if (directSources.isEmpty() && resolved.none { it.scraperName.equals("VidGolf", true) }) {
                 addServerCard(
-                    "VidGolf",
+                    "VidGold",
                     "Hindi / Multi  ·  4K (2160p) / 1080p  ·  HLS Native",
                     currentSource?.scraperName?.equals("VidGolf", true) == true,
                     false
@@ -2339,18 +2339,33 @@ class MoviePlayerActivity : Activity() {
                     desiredPlay = true
                     pinnedOg = true
                     startupAt = SystemClock.elapsedRealtime()
-                    message("Connecting VidGolf…", true)
+                    message("Connecting VidGold…", true)
                     val reqTitle = title
                     io.submit {
-                        val fetched = VidGolfClient.resolve(reqTitle)
+                        val result = VidGolfClient.resolveDetailed(reqTitle)
+                        val fetched = result.sources
                         ui.post {
                             if (!this@MoviePlayerActivity.foreground || isDestroyed || title != reqTitle) return@post
                             if (fetched.isNotEmpty()) {
                                 ogCache = (fetched + ogCache).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
                                 begin(FrostProvider.OG, fetched.first(), overrideSources = fetched)
                             } else {
-                                spinner.visibility = View.GONE
-                                Toast.makeText(this@MoviePlayerActivity, "VidGolf has no stream for this title.", Toast.LENGTH_SHORT).show()
+                                downSourceIdentities += "vidgolf"
+                                val note = if (result.turnstileGated) {
+                                    "VidGold requires browser Turnstile verification for this title — trying next native server…"
+                                } else {
+                                    "VidGold has no cached stream for this title — trying next native server…"
+                                }
+                                Toast.makeText(this@MoviePlayerActivity, note, Toast.LENGTH_LONG).show()
+                                val fallback = (ogCache + sources).firstOrNull {
+                                    !it.scraperName.equals("VidGolf", true) && !downSourceIdentities.contains(it.identity)
+                                }
+                                pinnedOg = false
+                                if (fallback != null) {
+                                    begin(fallback.provider, fallback)
+                                } else {
+                                    begin(FrostProvider.OG, fresh = true)
+                                }
                             }
                         }
                     }

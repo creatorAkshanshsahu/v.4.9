@@ -4,127 +4,88 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Brand-new Obsidian Carbon Hexagonal Aperture Crest (No Old Squircle Box) -->
-    <path android:pathData="M54,9 L91,27 L91,63 L54,81 L17,63 L17,27 Z">
+    <!-- Brand-new Cobalt Pulse Orbital Prism Crest (No Old Hex / No Crimson) -->
+    <!-- Radial Atmospheric Optical Halo -->
+    <path android:pathData="M54,10 A33,33 0 1,1 53.99,10 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="radial"
-                android:centerX="54" android:centerY="42" android:gradientRadius="42"
-                android:startColor="#FF1A0B12"
-                android:centerColor="#FF0D0910"
-                android:endColor="#FF050508" />
-        </aapt:attr>
-    </path>
-
-    <!-- Soft Crimson Ember Studio Spotlight -->
-    <path android:pathData="M54,14 A30,30 0 1,1 53.99,14 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="radial"
-                android:centerX="54" android:centerY="43" android:gradientRadius="32"
-                android:startColor="#6AE50914"
-                android:centerColor="#2BFF5E2B"
+                android:centerX="54" android:centerY="43" android:gradientRadius="36"
+                android:startColor="#702563EB"
+                android:centerColor="#3038BDF8"
                 android:endColor="#00000000" />
         </aapt:attr>
     </path>
 
-    <!-- Precision Crimson-Gold Aperture Bezel Ring -->
+    <!-- Deep Midnight Sapphire Core Disc -->
+    <path android:pathData="M54,13 A29,29 0 1,1 53.99,13 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="46" android:centerY="33" android:gradientRadius="38"
+                android:startColor="#FF172B54"
+                android:centerColor="#FF0B1328"
+                android:endColor="#FF05070D" />
+        </aapt:attr>
+    </path>
+
+    <!-- Precision Electric Cobalt to Ice Cyan Orbital Ring -->
     <path
-        android:pathData="M54,9 L91,27 L91,63 L54,81 L17,63 L17,27 Z"
-        android:strokeWidth="1.5"
+        android:pathData="M54,13 A29,29 0 1,1 53.95,13 Z"
+        android:strokeWidth="1.9"
         android:fillColor="#00000000">
         <aapt:attr name="android:strokeColor">
             <gradient
                 android:type="linear"
-                android:startX="17" android:startY="18"
-                android:endX="91" android:endY="72"
-                android:startColor="#FFFF4D58"
-                android:centerColor="#CCE50914"
-                android:endColor="#FFFFB84D" />
+                android:startX="25" android:startY="18"
+                android:endX="83" android:endY="68"
+                android:startColor="#FF38BDF8"
+                android:centerColor="#FF2563EB"
+                android:endColor="#FFFDE68A" />
         </aapt:attr>
     </path>
 
-    <!-- Subtle Inner Lens Aperture Ring -->
+    <!-- Tilted Elliptical Orbital Signal Sweep -->
     <path
-        android:pathData="M54,16 A27,27 0 1,1 53.95,16 Z"
-        android:strokeWidth="0.9"
+        android:pathData="M26,48 C34,26 68,20 82,36 C74,58 40,64 26,48 Z"
+        android:strokeWidth="1.1"
         android:fillColor="#00000000"
-        android:strokeColor="#38FFB84D" />
+        android:strokeColor="#6638BDF8" />
 
-    <!-- Kinetic Folded Crimson-Amber Ribbon "S" Cinema Emblem -->
-    <path
-        android:pathData="M43,23.5 L69,23.5 L69,30.5 L46.5,30.5 L46.5,39.5 L63.5,39.5 L71,47 L71,55.5 L64,62.5 L39,62.5 L39,55.5 L62,55.5 L62,47 L45,47 L37.5,39.5 L37.5,30.5 Z"
-        android:fillColor="#55000000" />
-    <!-- Upper-Left Fold Leg -->
-    <path android:pathData="M43.5,22 L36.5,29 L36.5,38 L44,45.5 L44,29.5 Z">
+    <!-- Dual Converging Optical Prism Facets -->
+    <path android:pathData="M36,29 L53,24 L46,42 L34,42 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
-                android:startX="36.5" android:startY="22"
-                android:endX="44" android:endY="45.5"
-                android:startColor="#FFA80713"
-                android:endColor="#FF520208" />
+                android:startX="34" android:startY="24"
+                android:endX="53" android:endY="42"
+                android:startColor="#CC38BDF8"
+                android:endColor="#552563EB" />
         </aapt:attr>
     </path>
-    <!-- Lower-Right Fold Leg -->
-    <path android:pathData="M63,38 L70.5,45.5 L70.5,54.5 L63.5,61 L63,53.5 Z">
+    <path android:pathData="M72,55 L55,60 L62,42 L74,42 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
-                android:startX="63" android:startY="38"
-                android:endX="70.5" android:endY="61"
-                android:startColor="#FFB00814"
-                android:endColor="#FF520208" />
-        </aapt:attr>
-    </path>
-    <!-- Top Crimson-Ember Ribbon -->
-    <path android:pathData="M43.5,22 L69.5,22 L69.5,29.5 L44,29.5 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="linear"
-                android:startX="43.5" android:startY="22"
-                android:endX="69.5" android:endY="29.5"
-                android:startColor="#FFFF6670"
-                android:centerColor="#FFE50914"
-                android:endColor="#FFFF8A2B" />
-        </aapt:attr>
-    </path>
-    <!-- Bottom Crimson-Ember Ribbon -->
-    <path android:pathData="M38,53.5 L63.5,53.5 L63.5,61 L38,61 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="linear"
-                android:startX="38" android:startY="53.5"
-                android:endX="63.5" android:endY="61"
-                android:startColor="#FFC40812"
-                android:centerColor="#FFE50914"
-                android:endColor="#FFFF6670" />
-        </aapt:attr>
-    </path>
-    <!-- Center Diagonal Waist Ribbon Shadow + Highlight -->
-    <path android:pathData="M36.5,39.5 L63,39.5 L70.5,47 L44,47 Z" android:fillColor="#55000000" />
-    <path android:pathData="M36.5,38 L63,38 L70.5,45.5 L44,45.5 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="linear"
-                android:startX="36.5" android:startY="38"
-                android:endX="70.5" android:endY="45.5"
-                android:startColor="#FFFF7A82"
-                android:centerColor="#FFE50914"
-                android:endColor="#FFFFB84D" />
+                android:startX="74" android:startY="55"
+                android:endX="55" android:endY="42"
+                android:startColor="#CC2563EB"
+                android:endColor="#5538BDF8" />
         </aapt:attr>
     </path>
 
-    <!-- Sharp White-Gold Play Prism Shard Centered Inside Waist -->
-    <path android:pathData="M49.5,36.2 C49.5,35.1 50.7,34.4 51.7,35.0 L59.9,39.7 C60.9,40.3 60.9,41.7 59.9,42.3 L51.7,47.0 C50.7,47.6 49.5,46.9 49.5,45.8 Z">
+    <!-- Luminous Centered Faceted Play Crystal Shard -->
+    <path android:pathData="M48.5,33.2 C48.5,31.7 50.1,30.8 51.4,31.5 L64.2,39.0 C65.5,39.7 65.5,41.6 64.2,42.3 L51.4,49.8 C50.1,50.5 48.5,49.6 48.5,48.1 Z"
+        android:fillColor="#44000000" />
+    <path android:pathData="M48.5,32.5 C48.5,31.0 50.1,30.1 51.4,30.8 L64.2,38.3 C65.5,39.0 65.5,40.9 64.2,41.6 L51.4,49.1 C50.1,49.8 48.5,48.9 48.5,47.4 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
-                android:startX="49.5" android:startY="34.5"
-                android:endX="60.5" android:endY="47.5"
+                android:startX="48.5" android:startY="30.5"
+                android:endX="65.2" android:endY="49.5"
                 android:startColor="#FFFFFFFF"
-                android:centerColor="#FFFFE9C2"
-                android:endColor="#FFFFB84D" />
+                android:centerColor="#FFBAE6FD"
+                android:endColor="#FF38BDF8" />
         </aapt:attr>
     </path>
 
@@ -135,10 +96,10 @@
         android:fillColor="#FFFFFFFF" />
 
     <!-- Accent Rule -->
-    <path android:pathData="M34,80.2 L74,80.2" android:strokeWidth="0.8">
+    <path android:pathData="M34,80.2 L74,80.2" android:strokeWidth="0.9">
         <aapt:attr name="android:strokeColor">
             <gradient android:type="linear" android:startX="34" android:startY="80.2" android:endX="74" android:endY="80.2"
-                android:startColor="#00E50914" android:centerColor="#FFFFB84D" android:endColor="#00E50914" />
+                android:startColor="#002563EB" android:centerColor="#FF38BDF8" android:endColor="#002563EB" />
         </aapt:attr>
     </path>
 
@@ -146,5 +107,5 @@
     <path
         android:fillType="evenOdd"
         android:pathData="M28.32,85.24 L28.32,82.32 L30.56,82.32 C30.67,82.32 30.77,82.35 30.86,82.4 C30.95,82.46 31.02,82.53 31.08,82.62 C31.13,82.72 31.16,82.82 31.16,82.93 L31.16,83.48 C31.16,83.52 31.16,83.55 31.15,83.59 C31.15,83.62 31.14,83.65 31.13,83.67 C31.17,83.72 31.21,83.78 31.24,83.85 C31.26,83.92 31.28,83.99 31.28,84.06 L31.28,84.67 C31.28,84.78 31.25,84.88 31.19,84.98 C31.14,85.07 31.06,85.14 30.97,85.2 C30.88,85.25 30.78,85.28 30.67,85.28 L28.4,85.28 Z M28.95,84.65 L30.64,84.65 L30.64,84.09 L28.95,84.09 Z M28.95,83.46 L30.53,83.46 L30.53,82.95 L28.95,82.95 Z M32.93,85.28 L32.93,84.18 L31.6,82.32 L32.32,82.32 L33.25,83.52 L34.18,82.32 L34.9,82.32 L33.57,84.18 L33.57,85.28 Z M36.81,85.24 L36.81,82.93 C36.81,82.82 36.84,82.71 36.89,82.62 C36.95,82.53 37.02,82.46 37.11,82.4 C37.21,82.35 37.31,82.32 37.42,82.32 L39.17,82.32 C39.27,82.32 39.38,82.35 39.47,82.4 C39.56,82.46 39.64,82.53 39.69,82.62 C39.75,82.72 39.77,82.82 39.77,82.93 L39.77,85.28 L39.13,85.28 L39.13,84.32 L37.45,84.32 L37.45,85.28 L36.89,85.28 Z M37.43,83.71 L39.13,83.69 L39.13,82.95 L37.44,82.95 L37.45,83.73 Z M40.33,85.28 L40.33,82.32 L40.97,82.32 L40.97,83.48 L41.55,83.48 L42.53,82.32 L43.18,82.32 L43.18,82.54 L42.11,83.8 L43.18,85.06 L43.18,85.28 L42.53,85.28 L41.55,84.12 L40.97,84.12 L40.97,85.28 Z M44.33,85.28 C44.22,85.28 44.12,85.25 44.03,85.2 C43.93,85.14 43.86,85.07 43.81,84.98 C43.75,84.88 43.73,84.78 43.73,84.67 L43.73,84.4 L44.36,84.4 L44.36,84.65 L46.05,84.65 L46.05,84.11 L44.33,84.12 C44.22,84.12 44.12,84.09 44.03,84.03 C43.93,83.98 43.86,83.91 43.81,83.81 C43.75,83.72 43.73,83.62 43.73,83.51 L43.73,82.93 C43.73,82.82 43.75,82.71 43.81,82.62 C43.86,82.53 43.93,82.46 44.03,82.4 C44.12,82.35 44.22,82.32 44.33,82.32 L46.08,82.32 C46.19,82.32 46.29,82.35 46.38,82.4 C46.47,82.46 46.55,82.53 46.6,82.62 C46.66,82.72 46.69,82.82 46.69,82.93 L46.69,83.2 L46.05,83.2 L46.05,82.95 L44.35,82.95 L44.36,83.49 L46.08,83.48 C46.19,83.48 46.29,83.51 46.38,83.57 C46.47,83.62 46.55,83.69 46.6,83.79 C46.66,83.88 46.69,83.98 46.69,84.09 L46.69,84.67 C46.69,84.78 46.66,84.88 46.6,84.98 C46.55,85.07 46.47,85.14 46.38,85.2 C46.29,85.25 46.19,85.28 46.08,85.28 Z M47.26,85.28 L47.26,82.32 L47.89,82.32 L47.89,83.48 L49.65,83.48 L49.65,82.32 L50.29,82.32 L50.29,85.28 L49.65,85.28 L49.65,84.12 L47.89,84.12 L47.89,85.28 Z M50.85,85.24 L50.85,82.93 C50.85,82.82 50.88,82.71 50.93,82.62 C50.98,82.53 51.06,82.46 51.15,82.4 C51.24,82.35 51.35,82.32 51.46,82.32 L53.2,82.32 C53.31,82.32 53.41,82.35 53.5,82.4 C53.6,82.46 53.67,82.53 53.73,82.62 C53.78,82.72 53.81,82.82 53.81,82.93 L53.81,85.28 L53.17,85.28 L53.17,84.32 L51.48,84.32 L51.48,85.28 L50.93,85.28 Z M51.46,83.71 L53.17,83.69 L53.17,82.95 L51.48,82.95 L51.48,83.73 Z M54.36,85.28 L54.36,82.32 L55.02,82.32 L56.68,84.37 L56.68,82.32 L57.32,82.32 L57.32,85.28 L56.67,85.28 L54.99,83.21 L54.99,85.28 Z M58.48,85.28 C58.37,85.28 58.26,85.25 58.17,85.2 C58.08,85.14 58.01,85.07 57.95,84.98 C57.9,84.88 57.87,84.78 57.87,84.67 L57.87,84.4 L58.5,84.4 L58.5,84.65 L60.2,84.65 L60.19,84.11 L58.48,84.12 C58.37,84.12 58.26,84.09 58.17,84.03 C58.08,83.98 58,83.91 57.95,83.81 C57.9,83.72 57.87,83.62 57.87,83.51 L57.87,82.93 C57.87,82.82 57.9,82.71 57.95,82.62 C58,82.53 58.08,82.46 58.17,82.4 C58.26,82.35 58.37,82.32 58.48,82.32 L60.23,82.32 C60.34,82.32 60.44,82.35 60.53,82.4 C60.62,82.46 60.69,82.53 60.75,82.62 C60.8,82.72 60.83,82.82 60.83,82.93 L60.83,83.2 L60.19,83.2 L60.19,82.95 L58.5,82.95 L58.5,83.49 L60.23,83.48 C60.33,83.48 60.44,83.51 60.53,83.57 C60.62,83.62 60.69,83.69 60.75,83.79 C60.8,83.88 60.83,83.98 60.83,84.09 L60.83,84.67 C60.83,84.78 60.8,84.88 60.75,84.98 C60.69,85.07 60.62,85.14 60.53,85.2 C60.43,85.25 60.34,85.28 60.23,85.28 Z M61.41,85.28 L61.41,82.32 L62.04,82.32 L62.04,83.48 L63.79,83.48 L63.79,82.32 L64.43,82.32 L64.43,85.28 L63.79,85.28 L63.79,84.12 L62.04,84.12 L62.04,85.28 Z M66.7,85.28 C66.59,85.28 66.49,85.25 66.4,85.2 C66.3,85.14 66.23,85.07 66.18,84.98 C66.12,84.88 66.09,84.78 66.09,84.67 L66.09,84.4 L66.73,84.4 L66.73,84.65 L68.42,84.65 L68.42,84.11 L66.7,84.12 C66.59,84.12 66.49,84.09 66.4,84.03 C66.3,83.98 66.23,83.91 66.17,83.81 C66.12,83.72 66.09,83.62 66.09,83.51 L66.09,82.93 C66.09,82.82 66.12,82.71 66.17,82.62 C66.23,82.53 66.3,82.46 66.39,82.4 C66.49,82.35 66.59,82.32 66.7,82.32 L68.45,82.32 C68.56,82.32 68.66,82.35 68.75,82.4 C68.84,82.46 68.92,82.53 68.97,82.62 C69.03,82.72 69.05,82.82 69.05,82.93 L69.05,83.2 L68.42,83.2 L68.42,82.95 L66.72,82.95 L66.73,83.49 L68.45,83.48 C68.56,83.48 68.66,83.51 68.75,83.57 C68.84,83.62 68.92,83.69 68.97,83.79 C69.03,83.88 69.05,83.98 69.05,84.09 L69.05,84.67 C69.05,84.78 69.03,84.88 68.97,84.98 C68.91,85.07 68.84,85.14 68.75,85.2 C68.66,85.25 68.56,85.28 68.45,85.28 Z M69.63,85.24 L69.63,82.93 C69.63,82.82 69.66,82.71 69.71,82.62 C69.77,82.53 69.84,82.46 69.93,82.4 C70.03,82.35 70.13,82.32 70.24,82.32 L71.99,82.32 C72.09,82.32 72.2,82.35 72.29,82.4 C72.38,82.46 72.46,82.53 72.51,82.62 C72.57,82.72 72.59,82.82 72.59,82.93 L72.59,85.28 L71.95,85.28 L71.95,84.32 L70.27,84.32 L70.27,85.28 L69.71,85.28 Z M70.25,83.71 L71.95,83.69 L71.95,82.95 L70.26,82.95 L70.27,83.73 Z M73.15,85.28 L73.15,82.32 L73.78,82.32 L73.78,83.48 L75.54,83.48 L75.54,82.32 L76.17,82.32 L76.17,85.28 L75.54,85.28 L75.54,84.12 L73.78,84.12 L73.78,85.28 Z M77.35,85.26 C77.22,85.27 77.12,85.25 77.02,85.2 C76.93,85.14 76.86,85.07 76.8,84.98 C76.75,84.88 76.72,84.78 76.72,84.67 L76.72,82.32 L77.35,82.32 L77.35,84.65 L79.05,84.65 L79.04,82.32 L79.68,82.32 L79.68,84.67 C79.68,84.78 79.65,84.88 79.6,84.98 C79.54,85.07 79.47,85.14 79.38,85.2 C79.29,85.25 79.19,85.28 79.07,85.28 L77.37,85.28 Z"
-        android:fillColor="#FFFFC663" />
+        android:fillColor="#FFFDE68A" />
 </vector>

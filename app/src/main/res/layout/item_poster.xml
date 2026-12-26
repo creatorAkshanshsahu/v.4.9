@@ -19,7 +19,7 @@
             android:layout_gravity="bottom" android:orientation="horizontal" android:weightSum="1"
             android:background="#33FFFFFF" android:visibility="gone">
             <View android:id="@+id/posterProgressFill" android:layout_width="0dp" android:layout_height="match_parent"
-                android:layout_weight="0" android:background="#FFE50914"/>
+                android:layout_weight="0" android:background="#FF38BDF8"/>
         </LinearLayout>
     </com.aktv.app.RoundedCardFrame>
     <TextView android:id="@+id/posterTitle" android:layout_width="match_parent" android:layout_height="wrap_content"

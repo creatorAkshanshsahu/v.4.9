@@ -57,4 +57,37 @@ class VidGolfClientTest {
         assertEquals("Hindi / Multi", src.language)
         assertTrue(src.hevc == false)
     }
+
+    @Test
+    fun `remux fallback parses cleanly and image playlist check preserves EXT-X-MAP jpg streams`() {
+        val remuxJson = """
+            {
+              "stream": { "remux": "https://media.punkflix.net/s/xyz/index.m3u8", "width": 1920 }
+            }
+        """.trimIndent()
+        val remuxSources = VidGolfClient.parseJson(remuxJson, FrostTitle(101352, "tv", 1, 1))
+        assertEquals(1, remuxSources.size)
+        assertEquals("1080p", remuxSources.single().quality)
+        assertTrue(remuxSources.single().headers.containsKey("Accept-Language"))
+
+        val fmp4DisguisedAsJpg = """
+            #EXTM3U
+            #EXT-X-VERSION:7
+            #EXT-X-MAP:URI="init.jpg"
+            #EXTINF:6.0,
+            seg_0001.jpg
+            #EXTINF:6.0,
+            seg_0002.jpg
+        """.trimIndent()
+        org.junit.Assert.assertFalse(VodPreflight.isImagePlaylist(fmp4DisguisedAsJpg))
+
+        val spriteSheet = """
+            #EXTM3U
+            #EXTINF:10.0,
+            thumb_001.jpg
+            #EXTINF:10.0,
+            thumb_002.jpg
+        """.trimIndent()
+        assertTrue(VodPreflight.isImagePlaylist(spriteSheet))
+    }
 }

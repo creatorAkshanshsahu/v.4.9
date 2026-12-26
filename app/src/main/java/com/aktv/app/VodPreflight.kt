@@ -241,6 +241,8 @@ internal object VodPreflight {
      */
     fun isImagePlaylist(body: String): Boolean {
         if (!body.contains("#EXTM3U", true)) return false
+        // fMP4 streams disguised under .jpg chunk extensions always carry an #EXT-X-MAP init segment.
+        if (body.contains("#EXT-X-MAP", true)) return false
         val media = body.lineSequence().map { it.trim() }
             .filter { it.isNotEmpty() && !it.startsWith("#") }.take(16).toList()
         if (media.size < 2) return false

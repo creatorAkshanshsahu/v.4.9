@@ -61,62 +61,62 @@ internal object ImmersiveUi {
 }
 
 /**
- * STREAMR Cinema Velvet Crimson palette: deep velvet obsidian ground, cinema crimson primary,
- * champagne gold LIVE highlights, and midnight indigo-violet glass.
+ * STREAMR Cobalt Pulse palette: deep midnight obsidian ground, Electric Cobalt primary,
+ * Ice Cyan glass glints, Platinum Gold LIVE highlights, and Sky Sapphire accents.
  */
 object Accent {
-    val ABYSS = 0xFF07060B.toInt()
-    val NIGHT = 0xFF030306.toInt()
-    val SURFACE = 0xFF13111A.toInt()
-    val SURFACE_HI = 0xFF1E1A27.toInt()
-    /** Primary Cinema Crimson: active pills, progress bars, primary focus glow. */
-    val BRAND = 0xFFE50914.toInt()
-    /** Specular white: crisp inner edge of focus rings and glints. */
-    val BRAND_LIGHT = 0xFFFFFFFF.toInt()
-    /** Deep velvet crimson: shaded wing of cinema highlights. */
-    val BRAND_DEEP = 0xFF9E0610.toInt()
+    val ABYSS = 0xFF05070D.toInt()
+    val NIGHT = 0xFF020307.toInt()
+    val SURFACE = 0xFF0D1322.toInt()
+    val SURFACE_HI = 0xFF162038.toInt()
+    /** Primary Electric Cobalt: active pills, progress bars, primary actions. */
+    val BRAND = 0xFF2563EB.toInt()
+    /** Ice Cyan highlight: focus rims, glints, secondary badges. */
+    val BRAND_LIGHT = 0xFF38BDF8.toInt()
+    /** Deep Cobalt: shaded wing of optical highlights. */
+    val BRAND_DEEP = 0xFF1E3A8A.toInt()
     val CRIMSON = BRAND
-    val CRIMSON_BRIGHT = 0xFFFF3B4E.toInt()
+    val CRIMSON_BRIGHT = 0xFF60A5FA.toInt()
     val CRIMSON_DEEP = BRAND_DEEP
-    val WINE = 0xFF220B13.toInt()
+    val WINE = 0xFF0E1B36.toInt()
     /** Specular highlight in gloss gradients. */
     val GLOSS_HI = 0xFFFFFFFF.toInt()
-    val SIGNAL = BRAND
-    val ION = BRAND_LIGHT
-    val INDIGO = 0xFF8C94A6.toInt()
-    val DEEP = 0xFF0D0B12.toInt()
-    /** LIVE wears champagne gold so it reads clearly against dark velvet and crimson. */
-    val LIVE = 0xFFFFB84D.toInt()
-    /** Electric coral-red dot for pulsing LIVE channel beacons. */
-    val LIVE_DOT = 0xFFFF2E43.toInt()
-    val GOLD = 0xFFFFB84D.toInt()
+    val SIGNAL = BRAND_LIGHT
+    val ION = 0xFFE0F2FE.toInt()
+    val INDIGO = 0xFF60A5FA.toInt()
+    val DEEP = 0xFF090D18.toInt()
+    /** LIVE wears Platinum Gold so it reads sharply over Midnight Sapphire. */
+    val LIVE = 0xFFFDE68A.toInt()
+    /** Electric ruby dot for pulsing LIVE channel beacons. */
+    val LIVE_DOT = 0xFFFF3B5C.toInt()
+    val GOLD = 0xFFFDE68A.toInt()
     val TEXT = 0xFFF8FAFC.toInt()
-    val DIM = 0xFF9BA3B4.toInt()
-    val FAINT = 0xFF6B7385.toInt()
+    val DIM = 0xFF94A3B8.toInt()
+    val FAINT = 0xFF64748B.toInt()
 
-    /** Champagne amber highlight for focus glints & creator credit. */
-    val ACID = 0xFFFFD166.toInt()
-    /** Midnight electric violet for secondary glass gradients. */
-    val VIOLET = 0xFF7B61FF.toInt()
-    /** Deep velvet crimson-indigo bloom. */
-    val INDIGO_GLOW = 0xFF21132E.toInt()
-    /** Status colours for the channel scan badge, tuned for glass. */
+    /** Platinum Gold highlight for creator credit & top focus rims. */
+    val ACID = 0xFFFDE68A.toInt()
+    /** Sky Sapphire for secondary glass gradients. */
+    val VIOLET = 0xFF60A5FA.toInt()
+    /** Deep Cobalt-Indigo atmospheric glow. */
+    val INDIGO_GLOW = 0xFF0E1A36.toInt()
+    /** Status colours for the channel scan badge, tuned for sapphire glass. */
     val OK = 0xFF22C55E.toInt()
-    val WARN = 0xFFFFB84D.toInt()
-    val BAD = 0xFFFF3B57.toInt()
+    val WARN = 0xFFFDE68A.toInt()
+    val BAD = 0xFFFF4D6D.toInt()
 
-    /** Cinema Crimson gradient: crimson -> scarlet -> champagne gold. */
-    fun aurora(): IntArray = intArrayOf(BRAND, CRIMSON_BRIGHT, GOLD)
+    /** Cobalt Pulse gradient: Electric Cobalt -> Sky Sapphire -> Ice Cyan. */
+    fun aurora(): IntArray = intArrayOf(BRAND, CRIMSON_BRIGHT, BRAND_LIGHT)
 
-    /** Gloss stops: specular white -> crimson -> deep burgundy edge. */
+    /** Gloss stops: Ice Cyan -> Electric Cobalt -> Deep Sapphire edge. */
     fun glossStops(): IntArray = intArrayOf(BRAND_LIGHT, BRAND, BRAND_DEEP)
 
-    /** Wordmark stops, left to right: white -> champagne gold. */
-    val WORDMARK_STOPS = intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFB84D.toInt())
+    /** Wordmark stops, left to right: white -> Ice Cyan. */
+    val WORDMARK_STOPS = intArrayOf(0xFFFFFFFF.toInt(), 0xFF38BDF8.toInt())
 
-    /** Moody Sapphire-Indigo channel card arc: 232..284 degrees. */
-    const val ARC_START = 232f
-    const val ARC_SPAN = 52f
+    /** Cool Cobalt-Cyan channel card arc: 195..238 degrees. */
+    const val ARC_START = 195f
+    const val ARC_SPAN = 43f
 
     /**
      * Makes any logo colour usable as a cyber card tint. Sampled hues are folded onto the

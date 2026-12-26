@@ -502,6 +502,22 @@ internal object FrostHttp {
                     .body(newBody)
                     .build()
             }
+            if (n >= 12 && ct.startsWith("image/") &&
+                ((probe[4] == 'f'.code.toByte() && probe[5] == 't'.code.toByte() && probe[6] == 'y'.code.toByte() && probe[7] == 'p'.code.toByte()) ||
+                    (probe[4] == 's'.code.toByte() && probe[5] == 't'.code.toByte() && probe[6] == 'y'.code.toByte() && probe[7] == 'p'.code.toByte()) ||
+                    (probe[4] == 'm'.code.toByte() && probe[5] == 'o'.code.toByte() && probe[6] == 'o'.code.toByte() && probe[7] == 'f'.code.toByte()) ||
+                    (probe[4] == 's'.code.toByte() && probe[5] == 'i'.code.toByte() && probe[6] == 'd'.code.toByte() && probe[7] == 'x'.code.toByte()))
+            ) {
+                val newBody = object : okhttp3.ResponseBody() {
+                    override fun contentType() = "video/mp4".toMediaTypeOrNull()
+                    override fun contentLength() = body.contentLength()
+                    override fun source() = source
+                }
+                return response.newBuilder()
+                    .header("Content-Type", "video/mp4")
+                    .body(newBody)
+                    .build()
+            }
             if (n < 200) return response
             if (probe[0] != 0x89.toByte() || probe[1] != 0x50.toByte() || probe[2] != 0x4E.toByte() || probe[3] != 0x47.toByte()) {
                 return response

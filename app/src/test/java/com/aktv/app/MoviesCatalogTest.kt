@@ -138,4 +138,25 @@ class MoviesCatalogTest {
             assertEquals(1, server.requestCount)
         }
     }
+
+    @Test fun `personal recommendations exclude watched titles and honor genre and seed affinity`() {
+        fun title(id: Int, name: String, type: String = "movie", genres: List<String> = listOf("Sci-Fi"), rating: String = "8.0") =
+            Movies.Title((if (type == "series") "tv" else "mv") + id, id, type, name, "https://img/$id.jpg", "", "", "2025", rating, genres, "")
+
+        val seed = title(101, "Dune", genres = listOf("Sci-Fi", "Action"))
+        val watchedOther = title(102, "Already Seen")
+        val overlap = title(201, "Blade Runner 2049", genres = listOf("Sci-Fi"), rating = "8.5")
+        val pureRec = title(202, "Interstellar", genres = listOf("Sci-Fi"), rating = "8.8")
+        val wrongType = title(301, "Dark", type = "series", genres = listOf("Sci-Fi"), rating = "8.9")
+
+        val rows = Movies.buildPersonalRows(listOf(seed, watchedOther), targetType = "movie") { type, tmdb ->
+            if (tmdb == 101 && type == "movie") listOf(watchedOther, overlap, pureRec, wrongType) else emptyList()
+        }
+        org.junit.Assert.assertTrue(rows.isNotEmpty())
+        val firstRow = rows.first()
+        assertEquals("Recommended Movies For You", firstRow.first)
+        org.junit.Assert.assertTrue(firstRow.second.none { it.imdb == seed.imdb || it.imdb == watchedOther.imdb || it.type != "movie" })
+        org.junit.Assert.assertTrue(firstRow.second.any { it.tmdb == 201 })
+        org.junit.Assert.assertTrue(firstRow.second.any { it.tmdb == 202 })
+    }
 }

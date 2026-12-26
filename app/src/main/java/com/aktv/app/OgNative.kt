@@ -104,7 +104,7 @@ internal object OgNative {
         val resolvers: List<Pair<String, () -> List<FrostSource>>> = listOf(
             "vidgolf" to {
                 val raw = runCatching { VidGolfClient.resolve(title) }.getOrDefault(emptyList())
-                FrostPreflight.keep(raw, maxWaitSeconds = 2L)
+                FrostPreflight.keep(raw, maxWaitSeconds = 5L)
             },
             "vidembed" to {
                 val raw = runCatching { VidEmbedClient.resolve(title) }.getOrDefault(emptyList())

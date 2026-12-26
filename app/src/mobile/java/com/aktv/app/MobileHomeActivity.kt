@@ -456,7 +456,15 @@ class MobileHomeActivity : AppCompatActivity() {
     private fun startHomeLoads() {
         // Continue watching first: local, instant.
         val recent = Movies.recent(prefs)
-        if (recent.isNotEmpty()) addHomeRail("Continue watching", recent)
+        if (recent.isNotEmpty()) {
+            addHomeRail("Continue watching", recent)
+            io.submit {
+                val personal = runCatching { Movies.buildPersonalRows(recent) }.getOrDefault(emptyList())
+                if (personal.isNotEmpty()) runOnUiThread {
+                    personal.forEach { (railTitle, items) -> addHomeRail(railTitle, items) }
+                }
+            }
+        }
         // Trending movies feed the hero, the Top 10 and the first rail.
         io.submit {
             val shelf = Movies.MOVIE_SHELVES.firstOrNull()

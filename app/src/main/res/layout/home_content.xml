@@ -195,7 +195,7 @@
                             android:layout_marginTop="12dp" android:orientation="horizontal" android:gravity="center_vertical">
                             <TextView android:id="@+id/heroPlayLabel" android:layout_width="wrap_content" android:layout_height="40dp"
                                 android:gravity="center" android:paddingStart="22dp" android:paddingEnd="22dp"
-                                android:background="@drawable/monolith_hero_play" android:maxLines="1" android:text="▶   Play now" android:textColor="#07060B"
+                                android:background="@drawable/monolith_hero_play" android:maxLines="1" android:text="▶   Play now" android:textColor="#05070D"
                                 android:textSize="13sp" android:fontFamily="@font/sora_bold" android:includeFontPadding="false"/>
                             <TextView android:id="@+id/heroMyListBtn" android:layout_width="wrap_content" android:layout_height="40dp"
                                 android:layout_marginStart="10dp" android:gravity="center" android:paddingStart="20dp" android:paddingEnd="20dp"

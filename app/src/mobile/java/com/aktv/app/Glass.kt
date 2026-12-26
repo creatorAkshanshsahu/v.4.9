@@ -16,12 +16,12 @@ import android.widget.FrameLayout
  * surfaces get a real background blur; below that the translucency alone carries the look.
  */
 internal object Glass {
-    const val BG0 = "#08080C"
-    const val BG1 = "#13131A"
-    const val TEXT = "#F6F8FA"
-    const val SUB = "#9AA3AE"
-    const val ACCENT = "#FFC46B"
-    const val VIOLET = "#B9A6FF"
+    const val BG0 = "#05070D"
+    const val BG1 = "#0E1629"
+    const val TEXT = "#F8FAFC"
+    const val SUB = "#94A3B8"
+    const val ACCENT = "#38BDF8"
+    const val VIOLET = "#2563EB"
 
     var density = 2f
 
@@ -33,34 +33,34 @@ internal object Glass {
     )
 
     /**
-     * Monolith Spatial Glass card: dark smoked obsidian glass with a subtle chrome hairline border
-     * and generous rounded corners.
+     * Cobalt Pulse Frosted Glass card: deep sapphire-obsidian glass with crisp Ice Cyan hairline
+     * border and smooth rounded corners.
      */
-    fun card(radiusDp: Int = 20, fillAlpha: Int = 0x26): GradientDrawable =
+    fun card(radiusDp: Int = 20, fillAlpha: Int = 0x2A): GradientDrawable =
         GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(
-            Color.argb((fillAlpha + 16).coerceAtMost(0xFF), 0x1E, 0x1F, 0x2B),
-            Color.argb(fillAlpha, 0x13, 0x14, 0x1C),
-            Color.argb((fillAlpha + 10).coerceAtMost(0xFF), 0x0B, 0x0C, 0x11)
+            Color.argb((fillAlpha + 18).coerceAtMost(0xFF), 0x16, 0x20, 0x38),
+            Color.argb(fillAlpha, 0x0D, 0x13, 0x22),
+            Color.argb((fillAlpha + 12).coerceAtMost(0xFF), 0x05, 0x07, 0x0D)
         )).apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(radiusDp).toFloat()
-            setStroke(dp(1).coerceAtLeast(1), Color.argb(0x38, 0xE7, 0xED, 0xF4))
+            setStroke(dp(1).coerceAtLeast(1), Color.argb(0x42, 0x38, 0xBD, 0xF8))
         }
 
-    /** Primary action pill: crisp specular white-to-amber liquid chrome fill. */
+    /** Primary action pill: Electric Cobalt to Ice Cyan luminous fill. */
     fun accentPill(): GradientDrawable = GradientDrawable(
         GradientDrawable.Orientation.LEFT_RIGHT,
-        intArrayOf(0xFFF6F8FA.toInt(), 0xFFFFD48C.toInt())
+        intArrayOf(0xFF2563EB.toInt(), 0xFF38BDF8.toInt())
     ).apply {
         shape = GradientDrawable.RECTANGLE
         cornerRadius = dp(100).toFloat()
-        setStroke(dp(1).coerceAtLeast(1), 0xFFFFFFFF.toInt())
+        setStroke(dp(1).coerceAtLeast(1), 0xFFE0F2FE.toInt())
     }
 
     /** Bottom-up obsidian scrim so text sits readable over artwork. */
     fun scrim(): GradientDrawable = GradientDrawable(
         GradientDrawable.Orientation.TOP_BOTTOM,
-        intArrayOf(Color.TRANSPARENT, Color.argb(0xDE, 0x08, 0x08, 0x0C))
+        intArrayOf(Color.TRANSPARENT, Color.argb(0xE2, 0x05, 0x07, 0x0D))
     )
 
     /**

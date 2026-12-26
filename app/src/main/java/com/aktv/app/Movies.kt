@@ -109,6 +109,8 @@ object Movies {
     private data class DetailCache(val savedAt: Long, val title: Title, val episodes: List<Episode>)
     private val cache = HashMap<String, List<Title>>()
     private val detailCache = HashMap<String, DetailCache>()
+    private val recCache = HashMap<String, List<Title>>()
+    private val recRequests = MetadataRequestCoalescer<String, List<Title>>()
     private val trailerCache = HashMap<String, Pair<Long, String?>>()
     private val prefetchStarted = AtomicBoolean(false)
     private val prefetcher = Executors.newSingleThreadExecutor { r -> Thread(r, "aktv-vod-prefetch").apply { isDaemon = true } }
@@ -381,6 +383,117 @@ object Movies {
         require(tmdb > 0)
         synchronized(detailCache) { detailCache["$type:$tmdb"]?.title?.trailerKey?.takeIf(String::isNotEmpty) }?.let { return it }
         return details(type, tmdb).first?.trailerKey?.takeIf(String::isNotEmpty)
+    }
+
+    /**
+     * Personalized similar/recommended titles for a TMDB movie or series, cached in memory and on disk
+     * for 24 hours. Merges `/recommendations` with `/similar` when recommendations are sparse.
+     */
+    fun recommendations(type: String, tmdb: Int): List<Title> {
+        if (tmdb <= 0 || (type != "movie" && type != "series")) return emptyList()
+        val key = "rec:$type:$tmdb"
+        synchronized(recCache) { recCache[key] }?.let { return it }
+        return recRequests.execute(key) {
+            synchronized(recCache) { recCache[key] }?.let { return@execute it }
+            val file = diskDir?.let { java.io.File(it, "tmdb_rec_${type}_$tmdb.json") }
+            val fresh = file != null && file.exists() && System.currentTimeMillis() - file.lastModified() < 24 * 3600_000L
+            if (fresh) {
+                val cached = try { results(file!!.readText(), type).distinctBy { it.imdb } } catch (_: Exception) { emptyList() }
+                if (cached.isNotEmpty()) {
+                    synchronized(recCache) { recCache[key] = cached }
+                    return@execute cached
+                }
+            }
+            val kind = if (type == "series") "tv" else "movie"
+            val recs = try { results(http(tm("/$kind/$tmdb/recommendations", "&page=1")), type) } catch (_: Exception) { emptyList() }
+            val combined = if (recs.size >= 8) {
+                recs.distinctBy { it.imdb }
+            } else {
+                val sim = try { results(http(tm("/$kind/$tmdb/similar", "&page=1")), type) } catch (_: Exception) { emptyList() }
+                (recs + sim).distinctBy { it.imdb }
+            }
+            if (combined.isNotEmpty()) {
+                synchronized(recCache) { recCache[key] = combined }
+                try {
+                    val arr = org.json.JSONArray()
+                    combined.take(24).forEach { t ->
+                        arr.put(JSONObject()
+                            .put("id", t.tmdb)
+                            .put(if (type == "series") "name" else "title", t.name)
+                            .put("poster_path", t.poster.removePrefix("$IMG/w342"))
+                            .put("backdrop_path", t.background.removePrefix("$IMG/w1280"))
+                            .put(if (type == "series") "first_air_date" else "release_date", t.year)
+                            .put("vote_average", t.rating.toDoubleOrNull() ?: 0.0)
+                            .put("overview", t.description)
+                            .put("genres", org.json.JSONArray().apply { t.genres.forEach { g -> put(JSONObject().put("name", g)) } }))
+                    }
+                    file?.writeText(JSONObject().put("results", arr).toString())
+                } catch (_: Exception) { }
+                return@execute combined
+            }
+            val stale = try { file?.takeIf { it.exists() }?.readText()?.let { results(it, type).distinctBy { title -> title.imdb } } }
+                catch (_: Exception) { emptyList() } ?: emptyList()
+            if (stale.isNotEmpty()) synchronized(recCache) { recCache[key] = stale }
+            stale
+        }
+    }
+
+    /**
+     * Builds personalized recommendation shelves ("Recommended For You" + "Because You Watched <Title>")
+     * from watch history [recent], excluding titles already watched and deduplicating across rows.
+     */
+    fun buildPersonalRows(
+        recent: List<Title>,
+        targetType: String? = null,
+        fetchRecs: (String, Int) -> List<Title> = ::recommendations
+    ): List<Pair<String, List<Title>>> {
+        val seeds = recent.filter { it.tmdb > 0 && (targetType == null || it.type == targetType) }
+        if (seeds.isEmpty()) return emptyList()
+        val watchedIds = recent.map { it.imdb }.toSet()
+        val seedGenres = seeds.flatMap { it.genres }.map { it.lowercase(java.util.Locale.ROOT) }.groupingBy { it }.eachCount()
+        val candidateLists = seeds.take(3).map { seed ->
+            seed to runCatching { fetchRecs(seed.type, seed.tmdb) }.getOrDefault(emptyList())
+                .filter { it.imdb !in watchedIds }
+        }
+        val out = ArrayList<Pair<String, List<Title>>>()
+        val shown = HashSet<String>(watchedIds)
+
+        // Score union across recent seeds: multi-seed overlap + genre affinity + rating.
+        val scores = LinkedHashMap<String, Pair<Title, Double>>()
+        for ((seedIndex, pair) in candidateLists.withIndex()) {
+            val weight = (3 - seedIndex).toDouble()
+            for ((pos, item) in pair.second.withIndex()) {
+                val genreBonus = item.genres.sumOf { g -> (seedGenres[g.lowercase(java.util.Locale.ROOT)] ?: 0) * 1.5 }
+                val ratingBonus = (item.rating.toDoubleOrNull() ?: 6.0) * 0.4
+                val score = weight * (25.0 - pos.coerceAtMost(20)) + genreBonus + ratingBonus
+                val prev = scores[item.imdb]
+                scores[item.imdb] = item to ((prev?.second ?: 0.0) + score)
+            }
+        }
+        val forYou = scores.values
+            .sortedByDescending { it.second }
+            .map { it.first }
+            .filter { targetType == null || it.type == targetType }
+            .take(20)
+        if (forYou.isNotEmpty()) {
+            forYou.forEach { shown.add(it.imdb) }
+            val label = when (targetType) {
+                "movie" -> "Recommended Movies For You"
+                "series" -> "Recommended Series For You"
+                else -> "Recommended For You"
+            }
+            out += label to forYou
+        }
+
+        val topSeed = candidateLists.firstOrNull { pair -> pair.second.any { it.imdb !in shown } }
+            ?: candidateLists.firstOrNull { it.second.isNotEmpty() }
+        if (topSeed != null) {
+            val unique = topSeed.second.filter { shown.add(it.imdb) }.ifEmpty { topSeed.second }.take(20)
+            if (unique.isNotEmpty()) {
+                out += "Because You Watched ${topSeed.first.name}" to unique
+            }
+        }
+        return out
     }
 
     // ---------- continue watching (saved positions from the player) ----------
