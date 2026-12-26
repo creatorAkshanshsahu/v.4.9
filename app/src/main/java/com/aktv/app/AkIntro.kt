@@ -101,12 +101,19 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
     private var soundId = 0
     private var soundLoaded = false
 
+    private val aperturePath = android.graphics.Path()
+    private val ribbonTop = android.graphics.Path()
+    private val ribbonMid = android.graphics.Path()
+    private val ribbonBot = android.graphics.Path()
+    private val ribbonLeft = android.graphics.Path()
+    private val ribbonRight = android.graphics.Path()
+
     private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 1650L
-        interpolator = android.view.animation.DecelerateInterpolator(1.4f)
+        duration = 1480L
+        interpolator = android.view.animation.DecelerateInterpolator(1.5f)
         addUpdateListener {
             progress = it.animatedValue as Float
-            if (it.currentPlayTime >= 1250L) reveal()
+            if (it.currentPlayTime >= 1120L) reveal()
             invalidate()
         }
         addListener(object : AnimatorListenerAdapter() {
@@ -264,170 +271,143 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
         val cx = w / 2f; val cy = h / 2f
 
         // Pure Velvet Cinema Black backdrop
-        ink.color = Color.argb(alpha, 5, 6, 11)
+        ink.color = Color.argb(alpha, 4, 4, 7)
         canvas.drawRect(0f, 0f, w, h, ink)
 
-        // Subtle zoom-through-camera push in the final beat like Netflix's Ta-Dum reveal
-        val zoom = 1f + exit * 0.22f
+        // Subtle zoom-through-camera reveal at exit
+        val zoom = 1f + exit * 0.18f
         canvas.save()
         canvas.scale(zoom, zoom, cx, cy)
 
-        // Dual Cinema Crimson + Violet radial stage halo
-        val spotIn = window(0.02f, 0.45f)
-        val spotR = maxOf(w, h) * (0.28f + 0.36f * spotIn)
+        // Single warm crimson-amber cinema horizon spotlight (zero violet HUD clutter)
+        val spotIn = window(0.02f, 0.44f)
+        val spotR = maxOf(w, h) * (0.26f + 0.34f * spotIn)
         glowPaint.shader = RadialGradient(
-            cx, h * 0.44f, maxOf(1f, spotR),
+            cx, h * 0.42f, maxOf(1f, spotR),
             intArrayOf(
-                Color.argb((alpha * 0.52f * spotIn).toInt(), 229, 9, 20),
-                Color.argb((alpha * 0.26f * spotIn).toInt(), 123, 97, 255),
-                Color.argb((alpha * 0.14f * spotIn).toInt(), 255, 184, 77),
+                Color.argb((alpha * 0.56f * spotIn).toInt(), 229, 9, 20),
+                Color.argb((alpha * 0.22f * spotIn).toInt(), 255, 118, 46),
                 Color.TRANSPARENT
             ),
-            floatArrayOf(0f, 0.36f, 0.65f, 1f),
+            floatArrayOf(0f, 0.42f, 1f),
             Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, 0f, w, h, glowPaint)
 
-        // Concentric cinema orbital ring pulse
-        val ringIn = window(0.05f, 0.72f)
+        // Animated Hexagonal Cinema Aperture Frame (pre-allocated Path, 0 GC allocs per frame)
+        val short = h < 420 * dp
+        val ringIn = window(0.04f, 0.56f)
+        val markCy = h * (if (short) 0.33f else 0.35f)
         if (ringIn > 0f) {
-            val baseR = minOf(w, h) * (0.16f + 0.14f * ringIn)
+            val hexR = minOf(w, h) * (0.14f + 0.11f * ringIn)
+            val dx = hexR * 0.866f; val dy = hexR * 0.5f
+            aperturePath.reset()
+            aperturePath.moveTo(cx, markCy - hexR)
+            aperturePath.lineTo(cx + dx, markCy - dy)
+            aperturePath.lineTo(cx + dx, markCy + dy)
+            aperturePath.lineTo(cx, markCy + hexR)
+            aperturePath.lineTo(cx - dx, markCy + dy)
+            aperturePath.lineTo(cx - dx, markCy - dy)
+            aperturePath.close()
             hudPaint.shader = null
             hudPaint.style = Paint.Style.STROKE
-            hudPaint.strokeWidth = 2f * dp
-            hudPaint.color = Ui.alpha(0xFF7B61FF.toInt(), (0.45f * (1f - exit) * ringIn).coerceIn(0f, 1f))
-            canvas.drawCircle(cx, h * 0.33f, baseR, hudPaint)
-            hudPaint.strokeWidth = 1.2f * dp
-            hudPaint.color = Ui.alpha(0xFFFFB84D.toInt(), (0.30f * (1f - exit) * ringIn).coerceIn(0f, 1f))
-            canvas.drawCircle(cx, h * 0.33f, baseR * 1.26f, hudPaint)
+            hudPaint.strokeWidth = 2.2f * dp
+            hudPaint.color = Ui.alpha(0xFFE50914.toInt(), (0.52f * (1f - exit) * ringIn).coerceIn(0f, 1f))
+            canvas.drawPath(aperturePath, hudPaint)
         }
 
-        val short = h < 420 * dp
-        // Three unfolding Netflix-style 3D Crimson "S" ribbons sweeping in behind the STREAMR "S" crest
-        val beamIn = window(0.04f, 0.54f)
-        val spectralSpread = window(0.54f, 0.88f)
+        // Dual sweeping Netflix-grade crimson ribbon blades converging cleanly onto center crest
+        val beamIn = window(0.06f, 0.54f)
+        val flareSweep = window(0.38f, 0.78f)
         if (beamIn > 0f) {
-            val sW = (if (short) 42f else 52f) * dp * (1f + spectralSpread * 0.85f)
-            val topY = h * 0.14f
-            val botY = h * 0.50f
-            val midTopY = (topY + botY) * 0.5f - (7f * dp)
-            val midBotY = (topY + botY) * 0.5f + (7f * dp)
-            val barH = 14f * dp
-            val leftX = cx - sW
-            val rightX = cx + sW
-            val ribbonAlpha = (alpha * minOf(1f, beamIn * 1.8f) * (1f - spectralSpread * 0.72f)).toInt().coerceIn(0, 255)
+            val sW = (if (short) 38f else 48f) * dp * (1f + exit * 0.35f)
+            val topY = h * 0.15f
+            val botY = h * 0.51f
+            val midTopY = (topY + botY) * 0.5f - (6f * dp)
+            val midBotY = (topY + botY) * 0.5f + (6f * dp)
+            val barH = 12f * dp
+            val leftX = cx - sW; val rightX = cx + sW
+            val ribbonAlpha = (alpha * minOf(1f, beamIn * 1.6f) * (1f - flareSweep * 0.65f)).toInt().coerceIn(0, 255)
 
-            // 1) Upper-left & Lower-right deep burgundy beveled legs (3D ribbon fold depth)
             flashPaint.shader = null
-            flashPaint.color = Color.argb(ribbonAlpha, 148, 6, 15)
-            val leftLegT = window(0.08f, 0.44f)
-            if (leftLegT > 0f) {
-                val endLeftY = topY + (midTopY - topY) * leftLegT
-                val endRightY = (topY + barH) + (midBotY - (topY + barH)) * leftLegT
-                val pLeft = android.graphics.Path().apply {
-                    moveTo(leftX, topY)
-                    lineTo(leftX + barH, topY + barH)
-                    lineTo(leftX + barH, endRightY)
-                    lineTo(leftX, endLeftY)
-                    close()
-                }
-                canvas.drawPath(pLeft, flashPaint)
-            }
-            val rightLegT = window(0.14f, 0.50f)
-            if (rightLegT > 0f) {
-                val endTopY = midTopY + ((botY - barH) - midTopY) * rightLegT
-                val endBotY = midBotY + (botY - midBotY) * rightLegT
-                val pRight = android.graphics.Path().apply {
-                    moveTo(rightX - barH, midTopY)
-                    lineTo(rightX, midBotY)
-                    lineTo(rightX, endBotY)
-                    lineTo(rightX - barH, endTopY)
-                    close()
-                }
-                canvas.drawPath(pRight, flashPaint)
+            flashPaint.color = Color.argb(ribbonAlpha, 158, 6, 16)
+            val legT = window(0.08f, 0.44f)
+            if (legT > 0f) {
+                ribbonLeft.reset()
+                ribbonLeft.moveTo(leftX, topY)
+                ribbonLeft.lineTo(leftX + barH, topY + barH)
+                ribbonLeft.lineTo(leftX + barH, (topY + barH) + (midBotY - (topY + barH)) * legT)
+                ribbonLeft.lineTo(leftX, topY + (midTopY - topY) * legT)
+                ribbonLeft.close()
+                canvas.drawPath(ribbonLeft, flashPaint)
+
+                ribbonRight.reset()
+                ribbonRight.moveTo(rightX - barH, midTopY)
+                ribbonRight.lineTo(rightX, midBotY)
+                ribbonRight.lineTo(rightX, midBotY + (botY - midBotY) * legT)
+                ribbonRight.lineTo(rightX - barH, midTopY + ((botY - barH) - midTopY) * legT)
+                ribbonRight.close()
+                canvas.drawPath(ribbonRight, flashPaint)
             }
 
-            // 2) Top sweeping crimson bar (sweeps left <- right, cleanly mitered at leftX)
-            val topSweep = window(0.05f, 0.36f)
+            val topSweep = window(0.06f, 0.38f)
             if (topSweep > 0f) {
                 val tTopLeft = rightX - (rightX - leftX) * topSweep
                 val tBotLeft = rightX - (rightX - (leftX + barH)) * topSweep
-                val pTop = android.graphics.Path().apply {
-                    moveTo(tTopLeft, topY)
-                    lineTo(rightX, topY)
-                    lineTo(rightX - barH * 0.4f, topY + barH)
-                    lineTo(tBotLeft, topY + barH)
-                    close()
-                }
+                ribbonTop.reset()
+                ribbonTop.moveTo(tTopLeft, topY); ribbonTop.lineTo(rightX, topY)
+                ribbonTop.lineTo(rightX - barH * 0.4f, topY + barH); ribbonTop.lineTo(tBotLeft, topY + barH); ribbonTop.close()
                 flashPaint.shader = android.graphics.LinearGradient(
                     tTopLeft, topY, rightX, topY + barH,
-                    Color.argb(ribbonAlpha, 255, 84, 95),
-                    Color.argb(ribbonAlpha, 229, 9, 20),
-                    Shader.TileMode.CLAMP
+                    Color.argb(ribbonAlpha, 255, 88, 96), Color.argb(ribbonAlpha, 255, 138, 43), Shader.TileMode.CLAMP
                 )
-                canvas.drawPath(pTop, flashPaint)
+                canvas.drawPath(ribbonTop, flashPaint)
             }
 
-            // 3) Bottom sweeping crimson bar (sweeps left -> right, cleanly mitered at rightX)
-            val botSweep = window(0.16f, 0.48f)
+            val botSweep = window(0.14f, 0.46f)
             if (botSweep > 0f) {
                 val bTopRight = leftX + ((rightX - barH) - leftX) * botSweep
                 val bBotRight = leftX + (rightX - leftX) * botSweep
-                val pBot = android.graphics.Path().apply {
-                    moveTo(leftX + barH * 0.4f, botY - barH)
-                    lineTo(bTopRight, botY - barH)
-                    lineTo(bBotRight, botY)
-                    lineTo(leftX, botY)
-                    close()
-                }
+                ribbonBot.reset()
+                ribbonBot.moveTo(leftX + barH * 0.4f, botY - barH); ribbonBot.lineTo(bTopRight, botY - barH)
+                ribbonBot.lineTo(bBotRight, botY); ribbonBot.lineTo(leftX, botY); ribbonBot.close()
                 flashPaint.shader = android.graphics.LinearGradient(
                     leftX, botY - barH, bBotRight, botY,
-                    Color.argb(ribbonAlpha, 196, 8, 18),
-                    Color.argb(ribbonAlpha, 255, 78, 88),
-                    Shader.TileMode.CLAMP
+                    Color.argb(ribbonAlpha, 196, 8, 18), Color.argb(ribbonAlpha, 255, 96, 106), Shader.TileMode.CLAMP
                 )
-                canvas.drawPath(pBot, flashPaint)
+                canvas.drawPath(ribbonBot, flashPaint)
             }
 
-            // 4) Central blazing diagonal crimson ribbon fold across the waist of the "S"
-            val diag = window(0.12f, 0.52f)
+            val diag = window(0.12f, 0.50f)
             if (diag > 0f) {
                 val spanX = rightX - leftX
-                val pMid = android.graphics.Path().apply {
-                    moveTo(leftX, midTopY)
-                    lineTo(leftX + (spanX - barH) * diag, midTopY)
-                    lineTo(leftX + spanX * diag, midBotY)
-                    lineTo(leftX + barH * diag, midBotY)
-                    close()
-                }
+                ribbonMid.reset()
+                ribbonMid.moveTo(leftX, midTopY); ribbonMid.lineTo(leftX + (spanX - barH) * diag, midTopY)
+                ribbonMid.lineTo(leftX + spanX * diag, midBotY); ribbonMid.lineTo(leftX + barH * diag, midBotY); ribbonMid.close()
                 flashPaint.shader = android.graphics.LinearGradient(
                     leftX, midTopY, rightX, midBotY,
-                    Color.argb(ribbonAlpha, 255, 98, 108),
-                    Color.argb(ribbonAlpha, 229, 9, 20),
-                    Shader.TileMode.CLAMP
+                    Color.argb(ribbonAlpha, 255, 106, 114), Color.argb(ribbonAlpha, 255, 184, 77), Shader.TileMode.CLAMP
                 )
-                canvas.drawPath(pMid, flashPaint)
-                flashPaint.shader = null
+                canvas.drawPath(ribbonMid, flashPaint)
             }
 
-            // Subtle spectral vertical flares spreading outward as the S crest locks in
-            if (spectralSpread > 0.02f) {
-                val rays = intArrayOf(0xFFE50914.toInt(), 0xFFFF3B4E.toInt(), 0xFFFFB84D.toInt(), 0xFF7B61FF.toInt())
-                for (rIdx in -5..5) {
-                    val col = rays[kotlin.math.abs(rIdx) % rays.size]
-                    val rayAlpha = (alpha * 0.24f * spectralSpread * (1f - kotlin.math.abs(rIdx) / 6.5f)).toInt().coerceIn(0, 255)
-                    flashPaint.color = Ui.alpha(col, rayAlpha / 255f)
-                    val rx = cx + rIdx * (26f + spectralSpread * 54f) * dp
-                    val rw = (3f + (5 - kotlin.math.abs(rIdx)) * 0.8f) * dp
-                    canvas.drawRect(rx - rw / 2f, h * 0.14f, rx + rw / 2f, h * 0.78f, flashPaint)
-                }
+            // Sleek horizontal anamorphic lens flare glint across center
+            if (flareSweep > 0.02f) {
+                val halfFlare = (w * 0.42f) * flareSweep
+                val flareAlpha = (alpha * 0.42f * (1f - flareSweep * 0.7f)).toInt().coerceIn(0, 255)
+                flashPaint.shader = android.graphics.LinearGradient(
+                    cx - halfFlare, markCy, cx + halfFlare, markCy,
+                    intArrayOf(Color.TRANSPARENT, Color.argb(flareAlpha, 255, 224, 178), Color.TRANSPARENT),
+                    null, Shader.TileMode.CLAMP
+                )
+                canvas.drawRect(cx - halfFlare, markCy - 1.2f * dp, cx + halfFlare, markCy + 1.2f * dp, flashPaint)
             }
+            flashPaint.shader = null
         }
 
-        // Centered brand squircle crest springs forward cleanly over the ribbons
+        // Centered brand aperture emblem springs smoothly into place
         val markIn = window(0.24f, 0.56f)
-        val markSide = minOf(w, h) * (if (short) 0.27f else 0.29f) * (0.86f + 0.14f * markIn)
-        val markCy = h * (if (short) 0.32f else 0.33f)
+        val markSide = minOf(w, h) * (if (short) 0.28f else 0.30f) * (0.86f + 0.14f * markIn)
         markRect.set(cx - markSide / 2, markCy - markSide / 2, cx + markSide / 2, markCy + markSide / 2)
         iconMark?.let {
             if (markIn > 0f) {
@@ -438,23 +418,22 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
             }
         }
 
-        // Cinema Wordmark + Crimson Rule + "BY AKSHANSH SAHU"
-        val wordIn = window(0.40f, 0.70f)
+        // Cinema Wordmark + Gradient Rule + "BY AKSHANSH SAHU"
+        val wordIn = window(0.38f, 0.68f)
         if (wordIn > 0f) {
             val wordAlpha = (alpha * minOf(1f, wordIn * 1.6f)).toInt()
-            val wordTop = maxOf(markRect.bottom, h * 0.50f) + 14f * dp
+            val wordTop = maxOf(markRect.bottom, h * 0.50f) + 12f * dp
             labelPaint.apply {
                 typeface = soraBold ?: rajdhani ?: Typeface.DEFAULT_BOLD
                 textSize = (if (short) 28f else 38f) * dp
                 textAlign = Paint.Align.CENTER
-                letterSpacing = 0.26f - 0.10f * wordIn
+                letterSpacing = 0.28f - 0.10f * wordIn
                 color = Color.WHITE
                 this.alpha = wordAlpha
             }
             val titleY = wordTop + labelPaint.textSize
             canvas.drawText("STREAMR", cx, titleY, labelPaint)
 
-            // Sweeping Crimson -> Gold hairline rule
             val lineHalf = (74f * dp) * wordIn
             gridPaint.strokeWidth = maxOf(1.5f, 1.5f * dp)
             gridPaint.shader = android.graphics.LinearGradient(

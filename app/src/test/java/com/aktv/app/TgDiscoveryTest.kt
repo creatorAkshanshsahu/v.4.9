@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TgDiscoveryTest {
-    private val site = "https://livetgtv.lovable.app"
+    private val site = "https://livetvbytg.lovable.app"
 
     @Test fun `page script and preload tags support both quote styles and query strings`() {
         val html = """<script type="module" src="/assets/main-new.js?v=2"></script>
@@ -40,7 +40,7 @@ class TgDiscoveryTest {
     }
 
     @Test fun `external and credentialed script locations are excluded`() {
-        val js = """import "https://livetgtv.lovable.app.evil.test/servers.js"; import "https://user:pass@livetgtv.lovable.app/servers.js";"""
+        val js = """import "https://livetvbytg.lovable.app.evil.test/servers.js"; import "https://user:pass@livetvbytg.lovable.app/servers.js";"""
         assertTrue(TgDiscovery.scripts(js, site, site).isEmpty())
     }
 

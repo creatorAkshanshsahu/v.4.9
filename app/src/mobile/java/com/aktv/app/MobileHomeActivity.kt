@@ -126,10 +126,10 @@ class MobileHomeActivity : AppCompatActivity() {
             includeFontPadding = false
         })
         wordLockup.addView(TextView(this).apply {
-            text = "TELEVISION"
+            text = "BY AKSHANSH SAHU"
             textSize = 8.5f
-            letterSpacing = 0.26f
-            setTextColor(Color.parseColor(Glass.ACCENT))
+            letterSpacing = 0.24f
+            setTextColor(Color.parseColor("#FFFFB84D"))
             typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.sora_semibold) ?: Typeface.DEFAULT
             includeFontPadding = false
         })
@@ -149,12 +149,9 @@ class MobileHomeActivity : AppCompatActivity() {
         this.tabRow = tabRow
         tabShell.addView(Glass.frostPanel(tabRow, 26, 0x2E), FrameLayout.LayoutParams(-1, -2))
         root.addView(tabShell, LinearLayout.LayoutParams(-1, -2))
-        // Living STREAMR aurora behind the whole mobile home; the glass cards sit over it.
-        root.background = null
+        // Clean obsidian cinema canvas without continuous background AuroraView redraws.
         setContentView(FrameLayout(this).apply {
             background = Glass.ground()
-            addView(AuroraView(this@MobileHomeActivity).apply { intensity = 0.45f; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO },
-                FrameLayout.LayoutParams(-1, -1))
             addView(root, FrameLayout.LayoutParams(-1, -1))
         })
         buildTabs()

@@ -32,12 +32,12 @@ class TgPlaylistTest {
 
     @Test
     fun `only a same-host https key document is followed`() {
-        val same = entry(licenseKey = "https://livetgtv.lovable.app/api/key/143")
-        assertEquals("https://livetgtv.lovable.app/api/key/143", TgPlaylist.licenseUrl(same))
+        val same = entry(licenseKey = "https://livetvbytg.lovable.app/api/key/143")
+        assertEquals("https://livetvbytg.lovable.app/api/key/143", TgPlaylist.licenseUrl(same))
         assertNull(TgPlaylist.licenseUrl(entry(licenseKey = "https://keys.evil.example/k")))
-        assertNull(TgPlaylist.licenseUrl(entry(licenseKey = "http://livetgtv.lovable.app/api/key/143")))
+        assertNull(TgPlaylist.licenseUrl(entry(licenseKey = "http://livetvbytg.lovable.app/api/key/143")))
         assertNull(TgPlaylist.licenseUrl(entry(licenseKey = "00112233445566778899aabbccddeeff:ffeeddccbbaa99887766554433221100")))
-        assertNull(TgPlaylist.licenseUrl(entry(licenseKey = "https://livetgtv.lovable.app/api/key/143#frag")))
+        assertNull(TgPlaylist.licenseUrl(entry(licenseKey = "https://livetvbytg.lovable.app/api/key/143#frag")))
         assertNull(TgPlaylist.licenseUrl(entry()))
     }
 
@@ -59,12 +59,12 @@ class TgPlaylistTest {
         val drm = TgPlaylist.buildDrm(
             entry(
                 licenseType = "clearkey",
-                licenseKey = "https://livetgtv.lovable.app/api/key/143"
+                licenseKey = "https://livetvbytg.lovable.app/api/key/143"
             )
         )
         val keyed = requireNotNull(drm)
         assertEquals("clearkey", keyed.optString("type"))
-        assertEquals("https://livetgtv.lovable.app/api/key/143", keyed.optString("licenseUrl"))
+        assertEquals("https://livetvbytg.lovable.app/api/key/143", keyed.optString("licenseUrl"))
         assertTrue(ClearKey.pairs(keyed).isEmpty())
     }
 
@@ -81,14 +81,14 @@ class TgPlaylistTest {
                 userAgent = "TGPlayer",
                 cookie = "__hdnea__=st=1~exp=2~acl=/*~hmac=abc",
                 licenseType = "clearkey",
-                licenseKey = "https://livetgtv.lovable.app/api/key/143"
+                licenseKey = "https://livetvbytg.lovable.app/api/key/143"
             )
         )
         assertEquals("https://cdn.tgtv.example/live/143/index.mpd", stream.url)
         assertEquals("dash", stream.type)
         assertEquals("TGPlayer", stream.headers["User-Agent"])
         assertEquals("__hdnea__=st=1~exp=2~acl=/*~hmac=abc", stream.cookie)
-        assertEquals("https://livetgtv.lovable.app/api/key/143", stream.drm?.optString("licenseUrl"))
+        assertEquals("https://livetvbytg.lovable.app/api/key/143", stream.drm?.optString("licenseUrl"))
         assertEquals(TgResolver.SITE, stream.requestOrigin)
         assertTrue(stream.omitReferrer)
         assertTrue(stream.omitOrigin)

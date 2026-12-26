@@ -16,8 +16,11 @@ internal object StreamHttp {
             previous = origin
         }
     }
+    private val pool = okhttp3.ConnectionPool(8, 2, TimeUnit.MINUTES)
     private val base = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS).readTimeout(12, TimeUnit.SECONDS)
+        .connectionPool(pool)
+        .connectTimeout(5, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .followRedirects(true).followSslRedirects(true)
         .build()
 

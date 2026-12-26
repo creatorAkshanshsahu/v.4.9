@@ -25,7 +25,7 @@ import java.net.URI
 internal object TgPlaylist {
     const val SITE = TgResolver.SITE
     const val PLAYLIST = "$SITE/api/public/playlist.m3u"
-    private const val HOST = "livetgtv.lovable.app"
+    private const val HOST = "livetvbytg.lovable.app"
 
     /** "dash", "hls" or "mp4" from the media URL, never from the page. */
     fun mediaType(url: String): String = when (url.substringAfterLast('.', "").substringBefore('?').lowercase()) {

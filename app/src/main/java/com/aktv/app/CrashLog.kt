@@ -3,6 +3,7 @@ package com.aktv.app
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
+import android.os.Looper
 import android.os.Process
 import java.io.File
 import java.io.PrintWriter
@@ -44,6 +45,10 @@ internal object CrashLog {
         val app = context.applicationContext
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            if (isVendorTelemetryCrash(thread, error)) {
+                android.util.Log.w("STREAMR", "Ignored vendor LooperMonitor telemetry crash on ${thread.name}", error)
+                return@setDefaultUncaughtExceptionHandler
+            }
             try {
                 write(app, "Crash · ${thread.name}\n${describe(app)}\n${stack(error)}")
             } catch (_: Throwable) {
@@ -51,6 +56,13 @@ internal object CrashLog {
             }
             previous?.uncaughtException(thread, error)
         }
+    }
+
+    /** TCL BeyondTV firmware injects a LooperMonitor HandlerThread whose BlockReport throws NPE on null BlockInfo. */
+    private fun isVendorTelemetryCrash(thread: Thread, error: Throwable): Boolean {
+        if (thread === Looper.getMainLooper().thread) return false
+        val trace = runCatching { stack(error) }.getOrNull() ?: return false
+        return trace.contains("tcl.resource.BlockReport") && trace.contains("tcl.resource.LooperMonitor")
     }
 
     /** Call first thing in `onCreate`: notes an unclean end of the previous run, then marks this one. */

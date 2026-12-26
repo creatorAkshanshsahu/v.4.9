@@ -480,17 +480,14 @@ object Motion {
     val enabled: Boolean get() = ValueAnimator.areAnimatorsEnabled()
     private val settle = DecelerateInterpolator(1.8f)
 
-    /** Focus lift for cards and buttons: a soft overshoot up, an easy settle down, aurora-coloured glow. */
-    fun focus(v: View, focused: Boolean, scale: Float = 1.06f, liftDp: Float = 14f, glow: Int = Accent.BRAND_LIGHT) {
-        val dp = v.resources.displayMetrics.density
-        v.outlineSpotShadowColor = glow
-        v.outlineAmbientShadowColor = Ui.alpha(glow, 0.55f)
+    /** Lightweight GPU-only scale focus transform (no elevation shadow recalculation on 2GB TVs). */
+    fun focus(v: View, focused: Boolean, scale: Float = 1.05f, liftDp: Float = 0f, glow: Int = Accent.BRAND_LIGHT) {
         v.animate().cancel()
         val s = if (focused) scale else 1f
-        if (!enabled) { v.scaleX = s; v.scaleY = s; v.translationZ = if (focused) liftDp * dp else 0f; return }
-        v.animate().setStartDelay(0).scaleX(s).scaleY(s).translationZ(if (focused) liftDp * dp else 0f)
-            .setDuration(if (focused) 340 else 220)
-            .setInterpolator(if (focused) OvershootInterpolator(1.3f) else settle).start()
+        if (!enabled) { v.scaleX = s; v.scaleY = s; return }
+        v.animate().setStartDelay(0).scaleX(s).scaleY(s)
+            .setDuration(if (focused) 150 else 110)
+            .setInterpolator(settle).start()
     }
 
     /**

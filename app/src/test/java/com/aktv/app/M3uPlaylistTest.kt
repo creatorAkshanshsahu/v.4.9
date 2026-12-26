@@ -70,7 +70,7 @@ class M3uPlaylistTest {
         val armed = """
             #EXTM3U
             #KODIPROP:inputstream.adaptive.license_type=clearkey
-            #KODIPROP:inputstream.adaptive.license_key=https://livetgtv.lovable.app/api/key/143
+            #KODIPROP:inputstream.adaptive.license_key=https://livetvbytg.lovable.app/api/key/143
             #EXTVLCOPT:http-user-agent=TGPlayer
             #EXTINF:-1 tvg-id="143" tvg-logo="https://cdn/x.png" group-title="Hindi",Colors HD
             #EXTHTTP:{"cookie":"__hdnea__=st=1~exp=2~acl=/*~hmac=abc"}
@@ -81,7 +81,7 @@ class M3uPlaylistTest {
         val ch = list[0]
         assertEquals("143", ch.tvgId)
         assertEquals("clearkey", ch.licenseType)
-        assertEquals("https://livetgtv.lovable.app/api/key/143", ch.licenseKey)
+        assertEquals("https://livetvbytg.lovable.app/api/key/143", ch.licenseKey)
         assertEquals("TGPlayer", ch.userAgent)
         assertEquals("__hdnea__=st=1~exp=2~acl=/*~hmac=abc", ch.cookie)
         assertEquals("https://cdn.tgtv.example/live/143/index.mpd", ch.url)

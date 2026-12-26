@@ -171,7 +171,7 @@ class TgResolverTest {
         }
         TgResolver(http).use { resolver ->
             assertEquals("https://media.example/872.mpd", resolver.resolve("872").single().url)
-            assertTrue(http.requests.all { URI(it.first).host == "livetgtv.lovable.app" })
+            assertTrue(http.requests.all { URI(it.first).host == "livetvbytg.lovable.app" })
         }
     }
 

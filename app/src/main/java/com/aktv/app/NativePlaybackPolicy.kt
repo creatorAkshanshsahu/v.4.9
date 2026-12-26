@@ -44,8 +44,8 @@ internal object NativePlaybackPolicy {
             maxBitrate = if (compatible) 1_500_000 else if (lowMemory) 4_000_000 else Int.MAX_VALUE,
             maxFrameRate = if (conservative) 30 else Int.MAX_VALUE,
             bufferBytes = (if (compatible || lowMemory) 24 else if (tv) 48 else 96) * 1024 * 1024,
-            minBufferMs = if (conservative) 6_000 else 10_000,
-            maxBufferMs = if (conservative) 20_000 else 30_000
+            minBufferMs = if (conservative) 4_500 else 7_500,
+            maxBufferMs = if (conservative) 16_000 else 24_000
         )
     }
 
@@ -148,7 +148,7 @@ internal object NativePlaybackPolicy {
         preferDolbyVision: Boolean = isDolbyVisionEnabled(context) && supportsDolbyVision(),
         preferAtmosAudio: Boolean = false
     ): DefaultTrackSelector =
-        DefaultTrackSelector(context, AdaptiveTrackSelection.Factory(15_000, 20_000, 20_000, 0.75f)).apply {
+        DefaultTrackSelector(context, AdaptiveTrackSelection.Factory(4_000, 12_000, 12_000, 0.78f)).apply {
             val videoMimes = when {
                 preferDolbyVision -> arrayOf(MimeTypes.VIDEO_DOLBY_VISION, MimeTypes.VIDEO_H265, MimeTypes.VIDEO_H264)
                 profile.preferAvc -> arrayOf(MimeTypes.VIDEO_H264)
@@ -185,7 +185,7 @@ internal object NativePlaybackPolicy {
         }
 
     fun buffers(profile: Profile) = DefaultLoadControl.Builder()
-        .setBufferDurationsMs(profile.minBufferMs, profile.maxBufferMs, 750, 2_000)
+        .setBufferDurationsMs(profile.minBufferMs, profile.maxBufferMs, 400, 1_250)
         .setBackBuffer(0, false).setTargetBufferBytes(profile.bufferBytes)
         .setPrioritizeTimeOverSizeThresholds(true).build()
 }

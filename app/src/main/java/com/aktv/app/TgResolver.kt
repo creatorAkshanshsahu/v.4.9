@@ -93,7 +93,7 @@ internal class TgResolver(
     initialFunction: String? = null,
     private val saveFunction: (String) -> Unit = {}
 ) : AutoCloseable {
-    companion object { const val SITE = "https://livetgtv.lovable.app" }
+    companion object { const val SITE = "https://livetvbytg.lovable.app" }
     private data class Cached(val until: Long, val streams: List<TgStream>)
     private val cache = ConcurrentHashMap<String, Cached>()
     private val network = Executors.newFixedThreadPool(4) { r -> Thread(r, "tg-metadata").apply { isDaemon = true } }

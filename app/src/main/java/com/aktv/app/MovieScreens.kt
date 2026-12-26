@@ -103,9 +103,7 @@ class DetailActivity : Activity() {
         val root = FrameLayout(this); root.setBackgroundColor(Accent.ABYSS)
         // Gradients fade to the ground colour itself, so a palette change cannot leave an old navy behind.
         val gr = Color.red(Accent.ABYSS); val gg = Color.green(Accent.ABYSS); val gb = Color.blue(Accent.ABYSS)
-        // Living STREAMR aurora under the page, so it breathes before (or without) a backdrop.
-        root.addView(AuroraView(this).apply { intensity = 0.5f; tintTo(if (title.isSeries) Accent.BRAND_LIGHT else Accent.BRAND) },
-            FrameLayout.LayoutParams(-1, -1))
+        // Obsidian cinema ground: lightweight with zero continuous CPU aurora texture uploads.
         backdrop = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0f }
         root.addView(backdrop, FrameLayout.LayoutParams(-1, -1))
         root.addView(View(this).apply {
@@ -191,11 +189,19 @@ class DetailActivity : Activity() {
     private fun button(label: String, primary: Boolean, onClick: () -> Unit) = TextView(this).apply {
         text = label; textSize = 14f; typeface = fSemi; gravity = Gravity.CENTER; isFocusable = true; isClickable = true
         setPadding((28 * dp).toInt(), (13 * dp).toInt(), (28 * dp).toInt(), (13 * dp).toInt())
-        // Aurora Glass: Play is magenta glass, the rest clear glass; focus melts into the aurora with a light sweep.
-        background = if (primary) GlassDrawable(dp, 14f, glassTint = Accent.BRAND, restAlpha = 0.92f, activeAlpha = 0.92f,
-            focusAlpha = 0.92f, focusFill = Accent.aurora()) else GlassKit.pill(dp, 14f, rest = 0.14f)
+        val fill = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = 14f * dp
+            setColor(if (primary) Accent.BRAND else 0xCC12131B.toInt())
+            setStroke((1 * dp).toInt().coerceAtLeast(1), if (primary) 0x55FFFFFF else 0x2EFFFFFF)
+        }
+        background = fill
         setTextColor(Accent.TEXT)
-        setOnFocusChangeListener { _, f -> Motion.focus(this, f, scale = 1.06f, liftDp = 10f, glow = Accent.BRAND_LIGHT) }
+        setOnFocusChangeListener { _, f ->
+            fill.setColor(if (f) 0xFFFFFFFF.toInt() else if (primary) Accent.BRAND else 0xCC12131B.toInt())
+            fill.setStroke((if (f) 1.5f * dp else 1f * dp).toInt().coerceAtLeast(1), if (f) 0xFFFFFFFF.toInt() else if (primary) 0x55FFFFFF else 0x2EFFFFFF)
+            setTextColor(if (f) 0xFF08080C.toInt() else Accent.TEXT)
+            Motion.focus(this, f, scale = 1.05f, liftDp = 0f, glow = Accent.BRAND_LIGHT)
+        }
         setOnClickListener { onClick() }
     }
 

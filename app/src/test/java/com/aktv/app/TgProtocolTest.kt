@@ -6,7 +6,7 @@ import org.junit.Test
 import java.nio.ByteBuffer
 
 class TgProtocolTest {
-    private val page = "https://livetgtv.lovable.app/watch/872"
+    private val page = "https://livetvbytg.lovable.app/watch/872"
     private fun fixture(name: String) = requireNotNull(javaClass.getResourceAsStream("/tg/$name")).use { it.readBytes() }
     private fun parse(json: String) = TgProtocol.streams(json.toByteArray(), "application/json", page)
 
@@ -35,7 +35,7 @@ class TgProtocolTest {
     @Test fun `public sources inherit their own root DRM and never artwork`() {
         val streams = parse("""{
           "id":"872", "name":"Sony Yay Hindi", "logo":"https://media.example/logo.png",
-          "watch":"https://livetgtv.lovable.app/watch/872", "embed":"https://livetgtv.lovable.app/embed/872",
+          "watch":"https://livetvbytg.lovable.app/watch/872", "embed":"https://livetvbytg.lovable.app/embed/872",
           "sources":["https://media.example/a.mpd", "https://media.example/b.m3u8"],
           "drm":{"type":"clearkey","keyId":"00112233445566778899aabbccddeeff","key":"102132435465768798a9bacbdcedfe0f"}
         }""")
@@ -80,7 +80,7 @@ class TgProtocolTest {
           {"src":"/media/a", "mimeType":"application/dash+xml"},
           {"src":"https://media.example/movie.mp4"}]}""")
         assertEquals(listOf("hls", "dash", "mp4"), streams.map { it.type })
-        assertEquals("https://livetgtv.lovable.app/media/a", streams[1].url)
+        assertEquals("https://livetvbytg.lovable.app/media/a", streams[1].url)
     }
 
     @Test fun `framed TanStack response uses the binary frame length not text lines`() {
@@ -113,7 +113,7 @@ class TgProtocolTest {
     @Test fun `resolved Seroval promise and relative media URLs are accepted`() {
         val serialized = fixture("player-config.cross.json").toString(Charsets.UTF_8)
         assertEquals(3, parse("""{"t":12,"s":1,"f":$serialized}""").size)
-        assertEquals("https://livetgtv.lovable.app/media/live.m3u8", parse("""{"url":"../media/live.m3u8"}""").single().url)
+        assertEquals("https://livetvbytg.lovable.app/media/live.m3u8", parse("""{"url":"../media/live.m3u8"}""").single().url)
     }
 
     @Test fun `embedded pages and unsafe URL schemes are not native sources`() {

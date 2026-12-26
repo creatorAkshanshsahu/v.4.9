@@ -131,13 +131,17 @@ class MainActivity : AppCompatActivity() {
     private var previewPlayer: ExoPlayer? = null; private var previewToken = 0
     private var previewJob: Future<*>? = null
     private var previewStall: Runnable? = null
+    private val previewIo = Executors.newSingleThreadExecutor { r -> Thread(r, "aktv-hero-preview").apply { isDaemon = true } }
+    private val previewUrlCache = object : LinkedHashMap<String, FrostSource?>(24, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FrostSource?>): Boolean = size > 24
+    }
     // ➜ CHANNEL UPDATE LINKS: the app re-reads both lists from here every launch
     private val SITE = TgServers.SITE
     private val BASE = "$SITE/api/public/channels"            // V1 live TV
     private val BASE_V2 = "$SITE/api/public/v2/channels"      // V2 24/7
     private val GUIDE = "$SITE/api/public/guide"              // programme details (V1)
-    // TG TV: a plain M3U playlist. Its own section, its own fetch, its own direct tunes.
-    private val PLAYLIST_URL = "https://livetgtv.lovable.app/api/public/playlist.m3u"
+    // TG TV: updated livetvbytg endpoint.
+    private val PLAYLIST_URL = "https://livetvbytg.lovable.app/api/public/playlist.m3u"
     private val UA = "Mozilla/5.0 (Linux; Android 9; TV) AppleWebKit/537.36 Chrome/110 Safari/537.36"
     private val io = Executors.newFixedThreadPool(6) { r -> Thread(r, "aktv-io").apply { isDaemon = true } }
 
@@ -631,13 +635,15 @@ class MainActivity : AppCompatActivity() {
         layoutHero()
         segs.forEachIndexed { i, tv -> tv.background = segBgs[i] }
         heroOrb.background = orbBg
-        // Clean Liquid Chrome cinema scrim on hero art so posters stay razor-sharp without noisy scanline grid.
+        // Clean obsidian cinema scrims without CPU-tiled scanline bitmaps on low-RAM TVs.
         findViewById<View>(R.id.heroTreatment)?.background = getDrawable(R.drawable.luma_cinema_scrim)
-        // Monolith Spatial Glass panel for live info card.
-        infoCard.background = GlassKit.panel(dp, 22f, density = 0.28f)
+        infoCard.background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = 18f * dp
+            setColor(0xD90A0C12.toInt())
+            setStroke((1 * dp).toInt().coerceAtLeast(1), 0x26FFFFFF)
+        }
         infoCard.elevation = 0f
-        playerScrim.background = android.graphics.drawable.LayerDrawable(arrayOf(
-            getDrawable(R.drawable.scrim_player)!!, Cyber.scanlines(resources, 38)))
+        playerScrim.background = getDrawable(R.drawable.scrim_player)
         findViewById<TextView>(R.id.playerLive)?.apply {
             setCompoundDrawablesRelativeWithIntrinsicBounds(PulseDotDrawable(dp, Accent.ABYSS, 8f), null, null, null)
             compoundDrawablePadding = (4 * dp).toInt()
@@ -916,22 +922,21 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
-                // Preload all Live TV sections (JioTV, maxTV, Fusion, StarShare, Sony & Sports, TG TV, TATA) in staggered background
-                // waves right at startup so switching to any tab renders already-loaded channels with zero wait.
-                if (!isFinishing && !isDestroyed && !jioCatalogLoaded && !jioInFlight) loadJioChannels()
+                // Preload secondary Live TV tabs cleanly in staggered waves after startup/intro settle so UI stays instant.
+                ui.postDelayed({ if (!isFinishing && !isDestroyed && !jioCatalogLoaded && !jioInFlight) loadJioChannels() }, 450)
                 ui.postDelayed({
                     if (isFinishing || isDestroyed) return@postDelayed
                     if (!portalLoaded && !portalInFlight) loadPortalChannels()
                     if (stalkerAccount2() != null && !portal2Loaded && !portal2InFlight) loadPortal2Channels()
                     if (xtreamAccount().isConfigured && !xtreamLiveLoaded && !xtreamInFlight) loadXtreamCurrentMode(force = false)
-                    if (!sonySportsLoaded && !sonySportsInFlight) loadSonySportsChannels()
-                    if (!zee5Loaded && !zee5InFlight) loadZee5Channels()
-                }, 250)
+                }, 1_400)
                 ui.postDelayed({
                     if (isFinishing || isDestroyed) return@postDelayed
+                    if (!sonySportsLoaded && !sonySportsInFlight) loadSonySportsChannels()
+                    if (!zee5Loaded && !zee5InFlight) loadZee5Channels()
                     if (!playlistLoaded && !playlistInFlight) loadPlaylistChannels()
                     if (tataJio.isEmpty() && !tataLoaded) loadTataChannels()
-                }, 900)
+                }, 2_600)
             }
         }.onFailure { playMsg("Something in the home screen did not start. Everything else is still usable.") }
 
@@ -1373,8 +1378,14 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.topBar)?.visibility = View.GONE
         findViewById<View>(R.id.lumaHeroTopOverlay)?.visibility = View.GONE
         findViewById<View>(R.id.sectionHeader)?.visibility = View.GONE
+        val sideNavBg = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = 26f * dp
+            setColor(0xDE0A0C12.toInt())
+            setStroke((1 * dp).toInt().coerceAtLeast(1), 0x26FFFFFF)
+        }
         sideNav.visibility = View.VISIBLE
-        sideNav.background = GlassKit.panel(dp, 32f, density = 0.24f)
+        sideNav.background = sideNavBg
+        sideNav.elevation = 0f
 
         // Full-bleed edge-to-edge hero on TV (fills top/sides seamlessly behind the floating left glass pill)
         findViewById<View>(R.id.heroArea)?.let { ha ->
@@ -1450,7 +1461,19 @@ class MainActivity : AppCompatActivity() {
         brandRow.addView(brandTxt)
         sideNav.addView(brandRow)
 
+        val sideNavBgCollapsed = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = 28f * dp
+            setColor(0xDE0A0C12.toInt())
+            setStroke((1 * dp).toInt().coerceAtLeast(1), 0x26FFFFFF)
+        }
+        val sideNavBgExpanded = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = 24f * dp
+            setColor(0xEB0A0C12.toInt())
+            setStroke((1 * dp).toInt().coerceAtLeast(1), 0x2EFFFFFF)
+        }
         fun setExpanded(expanded: Boolean) {
+            if (lumaExpandedState == expanded) return
+            lumaExpandedState = expanded
             val targetW = ((if (expanded) 214f else 62f) * dp).toInt()
             val lp = sideNav.layoutParams as FrameLayout.LayoutParams
             if (lp.width != targetW) {
@@ -1459,7 +1482,7 @@ class MainActivity : AppCompatActivity() {
                     gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 }
             }
-            sideNav.background = GlassKit.panel(dp, if (expanded) 28f else 32f, density = 0.24f)
+            sideNav.background = if (expanded) sideNavBgExpanded else sideNavBgCollapsed
             brandRow.visibility = if (expanded) View.VISIBLE else View.GONE
             lumaSidebarEntries.forEach { it.label.visibility = if (expanded) View.VISIBLE else View.GONE }
         }
@@ -1588,27 +1611,27 @@ class MainActivity : AppCompatActivity() {
         return target.requestFocus()
     }
 
+    private var lumaExpandedState: Boolean? = null
     private fun styleLumaSidebar() {
         val anyFocused = lumaSidebarEntries.any { it.row.isFocused }
         for (entry in lumaSidebarEntries) {
             val active = entry.tabId != null && entry.tabId == tab
             val focused = entry.row.isFocused
-            entry.row.background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = 100f * dp
-                setColor(when {
-                    focused -> FlixColors.PAPER
-                    active -> if (anyFocused) 0x38E50914 else 0xFFE50914.toInt()
-                    else -> Color.TRANSPARENT
-                })
-                if (focused) setStroke((1.5f * dp).toInt().coerceAtLeast(1), Accent.BRAND)
-            }
+            val bg = (entry.row.background as? android.graphics.drawable.GradientDrawable)
+                ?: android.graphics.drawable.GradientDrawable().apply { cornerRadius = 100f * dp }.also { entry.row.background = it }
+            bg.setColor(when {
+                focused -> FlixColors.PAPER
+                active -> if (anyFocused) 0x38E50914 else 0xFFE50914.toInt()
+                else -> Color.TRANSPARENT
+            })
+            bg.setStroke(if (focused) (1.5f * dp).toInt().coerceAtLeast(1) else 0, if (focused) Accent.BRAND else Color.TRANSPARENT)
             val darkInk = focused
             entry.label.setTextColor(when {
                 darkInk -> FlixColors.INK
                 active && anyFocused -> Accent.LIVE
                 else -> FlixColors.PAPER
             })
-            val iconView = (0 until entry.row.childCount).map { entry.row.getChildAt(it) }.filterIsInstance<ImageView>().firstOrNull()
+            val iconView = (0 until entry.row.childCount).firstNotNullOfOrNull { idx -> entry.row.getChildAt(idx) as? ImageView }
             iconView?.setColorFilter(when {
                 darkInk -> FlixColors.INK
                 active && anyFocused -> Accent.LIVE
@@ -1881,19 +1904,34 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Shows the saved lists instantly, then re-reads both update links so new / changed channels arrive on their own. */
+    /** Loads saved channel caches and network lists strictly off the main UI thread so startup never stalls. */
     private fun loadChannels() {
         lastRefresh = System.currentTimeMillis()
-        val cachedGio = readCache("giotv_jstr4web.json")?.let { try { parseGioJson(it) } catch (_: Exception) { emptyList() } }.orEmpty()
-        val cachedV1 = readCache("v1.json")?.let { try { parseV1(it) } catch (_: Exception) { emptyList() } }.orEmpty()
-        if (cachedGio.isNotEmpty() || cachedV1.isNotEmpty()) {
-            try { applyV1(mergeLiveCatalogs(cachedGio, cachedV1)) } catch (_: Exception) {}
-        }
-        readCache("v2.json")?.let { try { applyV2(parseV2(it)) } catch (_: Exception) {} }
         v1Msg = "Loading channels…"; updateStatus()
         submit(io) {
+            val cachedGio = readCache("giotv_jstr4web.json")?.let { runCatching { parseGioJson(it) }.getOrNull() }.orEmpty()
+            val cachedV1 = readCache("v1.json")?.let { runCatching { parseV1(it) }.getOrNull() }.orEmpty()
+            val cachedM3u = if (cachedV1.isEmpty()) {
+                readCache("playlist_m3u.txt")?.let { body ->
+                    runCatching {
+                        M3uPlaylist.parse(body).map { e ->
+                            Channel(e.tvgId.ifBlank { e.id }, e.name, e.group.ifBlank { "Other" }, e.logo)
+                        }
+                    }.getOrNull()
+                }.orEmpty()
+            } else emptyList()
+            val initialMerged = mergeLiveCatalogs(cachedGio, cachedV1.ifEmpty { cachedM3u })
+            if (initialMerged.isNotEmpty()) {
+                runOnUiThread { if (!isFinishing && !isDestroyed && all.isEmpty()) applyV1(initialMerged) }
+            }
+            readCache("v2.json")?.let { cached ->
+                runCatching { parseV2(cached) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { v2Cached ->
+                    runOnUiThread { if (!isFinishing && !isDestroyed && allV2.isEmpty()) applyV2(v2Cached) }
+                }
+            }
+
             var gioList: List<Channel> = cachedGio
-            var v1List: List<Channel> = cachedV1
+            var v1List: List<Channel> = cachedV1.ifEmpty { cachedM3u }
             var lastErr: Exception? = null
             try {
                 val gioJson = get("${JjtvResolver.SITE}/jstr4web.json")
@@ -1902,37 +1940,50 @@ class MainActivity : AppCompatActivity() {
                     writeCache("giotv_jstr4web.json", gioJson)
                     gioList = parsed
                     val mergedNow = mergeLiveCatalogs(gioList, v1List)
-                    runOnUiThread { applyV1(mergedNow) }
+                    runOnUiThread { if (!isFinishing && !isDestroyed) applyV1(mergedNow) }
                 }
             } catch (e: Exception) { lastErr = e }
             try {
-                val j = get(BASE); val parsed = parseV1(j)
+                val j = get(BASE, tries = 1); val parsed = parseV1(j)
                 if (parsed.isNotEmpty()) {
                     writeCache("v1.json", j)
                     v1List = parsed
                 }
-            } catch (e: Exception) { if (lastErr == null) lastErr = e }
+            } catch (e: Exception) {
+                if (lastErr == null) lastErr = e
+                // livetvbytg may return 502 on /api/public/channels while /api/public/playlist.m3u carries the full channel catalog.
+                runCatching {
+                    val m3uBody = get(PLAYLIST_URL, tries = 2, accept = "*/*")
+                    if (m3uBody.isNotBlank()) {
+                        writeCache("playlist_m3u.txt", m3uBody)
+                        val parsedM3u = M3uPlaylist.parse(m3uBody).map { e ->
+                            Channel(e.tvgId.ifBlank { e.id }, e.name, e.group.ifBlank { "Other" }, e.logo)
+                        }
+                        if (parsedM3u.isNotEmpty()) v1List = parsedM3u
+                    }
+                }
+            }
             val merged = mergeLiveCatalogs(gioList, v1List)
             if (merged.isNotEmpty()) {
-                runOnUiThread { applyV1(merged) }
+                runOnUiThread { if (!isFinishing && !isDestroyed) applyV1(merged) }
             } else {
                 val err = lastErr ?: IOException("empty channel list")
                 runOnUiThread {
-                    if (all.isEmpty()) { v1Msg = "Channels didn't load (${why(err)}). Check the connection and reopen the app."; updateStatus() }
+                    if (!isFinishing && !isDestroyed && all.isEmpty()) {
+                        v1Msg = "Channels didn't load (${why(err)}). Check the connection and reopen the app."
+                        updateStatus()
+                    }
                 }
             }
         }
         submit(io) {
             try {
-                val j = get(BASE_V2); val list = parseV2(j)
+                val j = get(BASE_V2, tries = 1); val list = parseV2(j)
                 if (list.isEmpty()) throw IOException("empty list")
                 writeCache("v2.json", j)
-                runOnUiThread { applyV2(list) }
+                runOnUiThread { if (!isFinishing && !isDestroyed) applyV2(list) }
             } catch (_: Exception) {}
         }
-        // The JioTV playlist is *not* fetched here. It is a second, large catalogue with its own playlist and
-        // key document; pulling it on every start while the live shelf is still loading is what made a TV
-        // stutter on open and die when the JioTV tab was finally opened. It now loads when that tab is opened.
     }
 
     private fun pool() = when (tab) { 1 -> allV2; 2 -> allJio; 5 -> tataJio; 6 -> visiblePortalChannels(); 7 -> allPlaylist; 9 -> visibleXtreamChannels(); 10 -> visiblePortal2Channels(); 11 -> allSonySports; 12 -> allZee5; else -> all }
@@ -4685,6 +4736,7 @@ class MainActivity : AppCompatActivity() {
                 heroDesc.visibility = if (!compact && t.m.description.isNotBlank()) View.VISIBLE else View.GONE
                 ui.removeCallbacks(heroGuideRunnable)
                 glowHero(accent, if (t.m.isSeries) 0xFF5A2338.toInt() else 0xFF8A1A1C.toInt())
+                scheduleMoviePreview(t.m)
             }
             else -> {
                 if (tab == 9) {
@@ -5311,9 +5363,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Keep a comfortable live buffer, but don't wait for the full buffer before showing the first frame.
-    private fun liveCfg() = MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(12000)
-        .setMinOffsetMs(6000).setMaxOffsetMs(40000).setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build()
+    // Tight low-latency live edge lock + fast startup without sacrificing buffer resilience.
+    private fun liveCfg() = MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(6_000)
+        .setMinOffsetMs(2_500).setMaxOffsetMs(20_000).setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build()
 
     /** Shared by full-screen playback and previews so headers, type, redirects and DRM cannot drift apart. */
     private fun nativeMediaSource(source: TgStream, trace: PlaybackDiagnostics.Attempt? = null): MediaSource {
@@ -5513,16 +5565,16 @@ class MainActivity : AppCompatActivity() {
             )
         }
         val bw = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(this)
-            .setInitialBitrateEstimate(if (profile.softwareFirst) 1_000_000L else if (television) 2_000_000L else 4_000_000L).build()
+            .setInitialBitrateEstimate(if (profile.softwareFirst) 1_500_000L else if (television) 3_000_000L else 5_000_000L).build()
         val loadControl = when {
             channel != null && (channel.portal || channel.xtream) -> androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                .setBufferDurationsMs(8_000, 28_000, 900, 2_200).setBackBuffer(0, false)
+                .setBufferDurationsMs(5_000, 22_000, 450, 1_200).setBackBuffer(0, false)
                 .setTargetBufferBytes(profile.bufferBytes).setPrioritizeTimeOverSizeThresholds(true).build()
             stable -> androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                .setBufferDurationsMs(10_000, 30_000, 1500, 4000).setBackBuffer(0, false)
+                .setBufferDurationsMs(6_000, 24_000, 600, 1_500).setBackBuffer(0, false)
                 .setTargetBufferBytes(profile.bufferBytes).setPrioritizeTimeOverSizeThresholds(true).build()
             currentNativeProvider == LiveProvider.TG -> androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                .setBufferDurationsMs(profile.minBufferMs, profile.maxBufferMs, 750, 4000).setBackBuffer(0, false)
+                .setBufferDurationsMs(profile.minBufferMs, profile.maxBufferMs, 350, 1_250).setBackBuffer(0, false)
                 .setTargetBufferBytes(profile.bufferBytes).setPrioritizeTimeOverSizeThresholds(true).build()
             else -> NativePlaybackPolicy.buffers(profile)
         }
@@ -6712,16 +6764,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun persistChannelPlaybackResults() {
-        val items = JSONArray()
-        channelPlaybackResults.values.forEach { record ->
-            items.put(JSONObject().put("key", record.key).put("id", record.id).put("name", record.name)
-                .put("category", record.category).put("alwaysOn", record.alwaysOn)
-                .put("outcome", record.outcome.name).put("checkedAt", record.checkedAt)
-                .put("finding", ChannelPlaybackScan.safeFinding(record.finding))
-                .put("provider", record.provider.take(24)).put("server", record.server.coerceIn(0, 100)))
+        val snapshot = channelPlaybackResults.values.toList()
+        val complete = healthScanComplete
+        submit(io) {
+            runCatching {
+                val items = JSONArray()
+                snapshot.forEach { record ->
+                    items.put(JSONObject().put("key", record.key).put("id", record.id).put("name", record.name)
+                        .put("category", record.category).put("alwaysOn", record.alwaysOn)
+                        .put("outcome", record.outcome.name).put("checkedAt", record.checkedAt)
+                        .put("finding", ChannelPlaybackScan.safeFinding(record.finding))
+                        .put("provider", record.provider.take(24)).put("server", record.server.coerceIn(0, 100)))
+                }
+                prefs.edit().putString("channel_playback_scan", JSONObject()
+                    .put("complete", complete).put("results", items).toString()).apply()
+            }
         }
-        prefs.edit().putString("channel_playback_scan", JSONObject()
-            .put("complete", healthScanComplete).put("results", items).toString()).apply()
     }
 
     private fun recordChannelPlayback(
@@ -6734,7 +6792,8 @@ class MainActivity : AppCompatActivity() {
             outcome, System.currentTimeMillis(), safe, provider.take(24), server.coerceIn(0, 100)
         )
         persistChannelPlaybackResults()
-        refreshHealthBadges()
+        // Never rebuild RecyclerView shelves while live video is playing (triggers main-thread frame drops).
+        if (layer.visibility != View.VISIBLE || healthScanActive) refreshHealthBadges()
     }
 
     private fun refreshHealthBadges() {
@@ -7212,7 +7271,7 @@ class MainActivity : AppCompatActivity() {
         diagnosticsDialog?.dismiss(); diagnosticsDialog = null; diagnosticsText = null
         xtreamDialog?.dismiss(); xtreamDialog = null
         portalDialog?.dismiss(); portalDialog = null
-        playbackIo.shutdownNow(); io.shutdownNow(); portalIo.shutdownNow(); drmProbeIo.shutdownNow()
+        playbackIo.shutdownNow(); io.shutdownNow(); portalIo.shutdownNow(); drmProbeIo.shutdownNow(); previewIo.shutdownNow()
         super.onDestroy()
     }
 
@@ -7874,100 +7933,141 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ---------- live channel preview (hero window, muted) ----------
+    // ---------- home hero video / trailer preview (muted, <=480p micro-buffer, zero lag) ----------
     private val previewRunnable = Runnable { startPreview() }
     private fun schedulePreview(c: Channel?) {
         stopPreview()
     }
+    private fun scheduleMoviePreview(m: Movies.Title) {
+        stopPreview()
+        if (lowEnd || safeMode || heroCollapsed || searchShown || layer.visibility == View.VISIBLE || m.tmdb <= 0) return
+        if (m.imdb.startsWith("dl:") || m.imdb.startsWith("xtream_")) return
+        if (tab !in setOf(0, 3, 4, 8)) return
+        ui.postDelayed(previewRunnable, 1_050L)
+    }
     private fun stopPreview() {
         ui.removeCallbacks(previewRunnable); previewToken++; previewJob?.cancel(true)
         releasePreviewPlayer()
-        // A TextureView must remain laid out for the first frame to fade in.
-        heroPreview.animate().cancel(); if (heroPreview.alpha > 0f) heroPreview.animate().alpha(0f).setDuration(200).start()
+        heroPreview.animate().cancel()
+        if (heroPreview.alpha > 0f || heroPreview.visibility == View.VISIBLE) {
+            heroPreview.animate().alpha(0f).setDuration(180).withEndAction {
+                if (previewPlayer == null) heroPreview.visibility = View.GONE
+            }.start()
+        }
     }
     private fun releasePreviewPlayer() {
         previewStall?.let { ui.removeCallbacks(it) }; previewStall = null
-        previewPv.player = null
+        runCatching { previewPv.player = null }
         val old = previewPlayer; previewPlayer = null
-        old?.let { try { it.release() } catch (_: Exception) {} }
+        old?.let { runCatching { it.stop(); it.release() } }
     }
-    private fun previewIsCurrent(ch: Channel, token: Int) = token == previewToken && layer.visibility != View.VISIBLE &&
-        !searchShown && channelsTab && !heroCollapsed && (heroTile as? Tile.Ch)?.c?.key == ch.key
+    private fun previewMovieIsCurrent(m: Movies.Title, token: Int) =
+        token == previewToken && !isFinishing && !isDestroyed && layer.visibility != View.VISIBLE &&
+            !searchShown && !heroCollapsed && (heroTile as? Tile.Mv)?.m?.tmdb == m.tmdb &&
+            (heroTile as? Tile.Mv)?.m?.type == m.type
+
+    private fun pickLightweightPreview(sources: List<FrostSource>): FrostSource? {
+        val playable = sources.filter { s ->
+            s.url.startsWith("http", true) && !FrostMedia.isMatroskaSource(s) &&
+                !s.quality.contains("2160") && !s.quality.contains("4K", true)
+        }
+        return playable.firstOrNull { it.quality.contains("480") }
+            ?: playable.firstOrNull { it.quality.contains("360") }
+            ?: playable.firstOrNull { it.quality.contains("720") }
+            ?: playable.firstOrNull()
+    }
 
     private fun startPreview() {
-        val ch = (heroTile as? Tile.Ch)?.c ?: return
-        if (layer.visibility == View.VISIBLE || searchShown || ch.xtream || ch.portal || ch.m3u) return
+        val m = (heroTile as? Tile.Mv)?.m ?: return
+        if (lowEnd || safeMode || m.tmdb <= 0 || layer.visibility == View.VISIBLE || searchShown || heroCollapsed) return
         val token = ++previewToken
-        loadPreviewProvider(ch, token, providerOrder(ch), 0)
-    }
-    private fun loadPreviewProvider(ch: Channel, token: Int, providers: List<LiveProvider>, providerIndex: Int) {
-        if (!previewIsCurrent(ch, token)) return
-        releasePreviewPlayer()
-        val provider = providers.getOrNull(providerIndex) ?: run { stopPreview(); return }
-        previewJob = io.submit {
-            val sources = try { LiveMetadataRequests.fetch(provider, ch.id, v2 = ch.v2) } catch (_: Exception) { emptyList() }
+        val cacheKey = "${m.type}:${m.tmdb}"
+        val cachedPair = synchronized(previewUrlCache) {
+            if (previewUrlCache.containsKey(cacheKey)) true to previewUrlCache[cacheKey] else false to null
+        }
+        if (cachedPair.first) {
+            val cached = cachedPair.second ?: return
+            playMoviePreview(cached, m, token)
+            return
+        }
+        previewJob = previewIo.submit {
+            val ft = FrostTitle(m.tmdb, if (m.isSeries) "tv" else "movie", if (m.isSeries) 1 else 0, if (m.isSeries) 1 else 0)
+            val found = runCatching { pickLightweightPreview(VidRiftClient.resolve(ft)) }.getOrNull()
+                ?: runCatching { pickLightweightPreview(VidGolfClient.resolve(ft)) }.getOrNull()
+            synchronized(previewUrlCache) { previewUrlCache[cacheKey] = found }
             runOnUiThread {
-                if (!previewIsCurrent(ch, token)) return@runOnUiThread
-                // Put a previously rendered source first without removing the other native candidates.
-                val saved = prefs.getString("source_${ch.key}", null)
-                val ordered = sources.sortedBy { if (sourceKey(it) == saved) 0 else 1 }
-                playPreview(ordered, 0, ch, token, providers, providerIndex)
+                if (found != null && previewMovieIsCurrent(m, token)) playMoviePreview(found, m, token)
             }
         }
     }
-    private fun playPreview(sources: List<TgStream>, index: Int, ch: Channel, token: Int,
-                            providers: List<LiveProvider>, providerIndex: Int) {
-        if (!previewIsCurrent(ch, token)) return
+
+    private fun playMoviePreview(source: FrostSource, m: Movies.Title, token: Int) {
+        if (!previewMovieIsCurrent(m, token)) return
         releasePreviewPlayer()
-        val source = sources.getOrNull(index) ?: run {
-            loadPreviewProvider(ch, token, providers, providerIndex + 1); return
-        }
-        var advancing = false
-        fun next() {
-            if (advancing || !previewIsCurrent(ch, token)) return
-            advancing = true
-            ui.post { if (previewIsCurrent(ch, token)) playPreview(sources, index + 1, ch, token, providers, providerIndex) }
-        }
-        try {
-            val profile = NativePlaybackPolicy.profile(television, lowEnd, savedCompatibility(ch, LiveProviders.provider(source)), 720)
-            val p = ExoPlayer.Builder(this, NativePlaybackPolicy.renderers(this, profile))
-                .setLoadControl(NativePlaybackPolicy.buffers(profile))
-                .setTrackSelector(NativePlaybackPolicy.tracks(this, profile, ch.name.contains("Hindi", true))).build()
-            p.volume = 0f
-            previewPlayer = p
-            val health = PlaybackHealth(SystemClock.elapsedRealtime(),
-                expectsVideo = !ch.category.equals("Radio", true), firstFrameTimeoutMs = 12_000)
-            val monitor = object : Runnable {
-                override fun run() {
-                    if (previewPlayer !== p || !previewIsCurrent(ch, token)) return
-                    val state = when (p.playbackState) {
-                        Player.STATE_READY -> PlaybackHealth.State.READY
-                        Player.STATE_BUFFERING -> PlaybackHealth.State.BUFFERING
-                        Player.STATE_ENDED -> PlaybackHealth.State.ENDED
-                        else -> PlaybackHealth.State.IDLE
-                    }
-                    if (health.sample(SystemClock.elapsedRealtime(), state, p.isPlaying, p.currentPosition, p.playWhenReady).failure != null) next()
-                    else ui.postDelayed(this, 500)
-                }
+        runCatching {
+            val profile = NativePlaybackPolicy.profile(television, lowMemory = true, compatible = false, requestedHeight = 480)
+            val ts = androidx.media3.exoplayer.trackselection.DefaultTrackSelector(this).apply {
+                setParameters(buildUponParameters()
+                    .setMaxVideoSize(854, 480)
+                    .setMaxVideoBitrate(1_100_000)
+                    .setMaxVideoFrameRate(30)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true))
             }
-            p.setVideoFrameMetadataListener { _, _, _, _ -> health.videoProgress(SystemClock.elapsedRealtime()) }
-            p.setMediaSource(nativeMediaSource(source))
+            val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                .setBufferDurationsMs(1_500, 5_000, 350, 900)
+                .setBackBuffer(0, false)
+                .setTargetBufferBytes(6 * 1024 * 1024)
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .build()
+            val httpFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(5_000)
+                .setReadTimeoutMs(7_000)
+                .setUserAgent(source.headers["User-Agent"] ?: TgHttp.USER_AGENT)
+                .apply {
+                    val clean = source.headers.filterKeys { !it.equals("User-Agent", true) }
+                    if (clean.isNotEmpty()) setDefaultRequestProperties(clean)
+                }
+            val ms: MediaSource = if (source.format == VodFormat.HLS || source.url.contains(".m3u8", true)) {
+                HlsMediaSource.Factory(httpFactory).setAllowChunklessPreparation(true)
+                    .createMediaSource(MediaItem.Builder().setUri(source.url).setMimeType(MimeTypes.APPLICATION_M3U8).build())
+            } else {
+                ProgressiveMediaSource.Factory(httpFactory)
+                    .createMediaSource(MediaItem.fromUri(source.url))
+            }
+            val p = ExoPlayer.Builder(this, NativePlaybackPolicy.renderers(this, profile))
+                .setLoadControl(loadControl)
+                .setTrackSelector(ts)
+                .build()
+            p.volume = 0f
+            p.repeatMode = Player.REPEAT_MODE_ONE
+            previewPlayer = p
+            var seeked = false
             p.addListener(object : Player.Listener {
-                override fun onRenderedFirstFrame() {
-                    if (previewPlayer !== p || !previewIsCurrent(ch, token)) return
-                    health.firstFrame(SystemClock.elapsedRealtime())
-                    rememberNativeSource(ch, source)
-                    heroPreview.animate().cancel(); heroPreview.animate().alpha(1f).setDuration(450).start()
-                }
                 override fun onPlaybackStateChanged(state: Int) {
-                    if (previewPlayer !== p || !previewIsCurrent(ch, token)) return
-                    if (state == Player.STATE_ENDED) next()
+                    if (previewPlayer !== p || !previewMovieIsCurrent(m, token)) return
+                    if (state == Player.STATE_READY && !seeked) {
+                        seeked = true
+                        val dur = p.duration
+                        if (dur > 90_000L) p.seekTo(25_000L)
+                    }
                 }
-                override fun onPlayerError(error: PlaybackException) { if (previewPlayer === p) next() }
+                override fun onRenderedFirstFrame() {
+                    if (previewPlayer !== p || !previewMovieIsCurrent(m, token)) return
+                    heroPreview.animate().cancel()
+                    heroPreview.visibility = View.VISIBLE
+                    heroPreview.animate().alpha(1f).setDuration(360).start()
+                }
+                override fun onPlayerError(error: PlaybackException) {
+                    if (previewPlayer === p) stopPreview()
+                }
             })
-            previewPv.player = p; p.playWhenReady = true; p.prepare()
-            previewStall = monitor; ui.postDelayed(monitor, 500)
-        } catch (_: Exception) { releasePreviewPlayer(); next() }
+            previewPv.player = p
+            p.setMediaSource(ms)
+            p.playWhenReady = true
+            p.prepare()
+        }.onFailure { stopPreview() }
     }
 
     /** Rebuilds the rows (e.g. a new "Recently watched" entry) without losing the scroll position. */
@@ -8022,7 +8122,13 @@ class MainActivity : AppCompatActivity() {
         val mono: TextView = v.findViewById(R.id.mono)
         val monoBg = GradientDrawable().apply { shape = GradientDrawable.OVAL; mono.background = this }
         val fav: View = v.findViewById(R.id.fav)
-        val bg = v.background as GlassDrawable
+        val bg = android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+            intArrayOf(0xFF151621.toInt(), 0xFF0C0D14.toInt())
+        ).apply {
+            cornerRadius = 18f * dp
+            v.background = this
+        }
         var pulse: ObjectAnimator? = null
         fun startPulse() { pulse?.cancel(); pulse = startDotPulse(dot) }
         fun stopPulse() { pulse?.cancel(); pulse = null; dot.alpha = 1f }
@@ -8085,7 +8191,7 @@ class MainActivity : AppCompatActivity() {
             val l = when (t) { 0 -> R.layout.item_tile; 1 -> R.layout.item_poster; 3 -> R.layout.item_trending; 5 -> R.layout.item_skeleton; else -> R.layout.item_hint }
             val v = LayoutInflater.from(p.context).inflate(l, p, false)
             HomeChrome.styleTile(v, poster = t == 1 || t == 5, landscape = t == 3, compact = compact, dp = dp)
-            if (t == 0) { v.background = GlassKit.card(dp, 18f, Accent.BRAND).apply { restAlpha = 0.18f; activeAlpha = 0.24f; focusAlpha = 0.34f }; Ui.clipRounded(v, 18f) }
+            if (t == 0) { Ui.clipRounded(v, 18f) }
             else if (t != 1 && t != 3 && t != 5) { v.background = Ui.pill(dp, FlixColors.CARD, 18f); Ui.clipRounded(v, 18f) }
             return when (t) { 0 -> ChVH(v); 5 -> SkelVH(v); else -> VH(v) }
         }
@@ -8106,9 +8212,9 @@ class MainActivity : AppCompatActivity() {
             when (t) {
                 is Tile.Ch -> {
                     val chh = h as? ChVH ?: return
-                    val bg = chh.bg
                     val chAccent = accentOf(t.c)
-                    v.tag = t.c.key; bg.glassTint = chAccent; bg.accent = Ui.mix(chAccent, Accent.BRAND_LIGHT, 0.5f)
+                    v.tag = t.c.key
+                    chh.bg.colors = intArrayOf(Ui.mix(0xFF10111A.toInt(), chAccent, 0.26f), 0xFF090A10.toInt())
                     chh.name.text = t.c.name
                     val playingNow = layer.visibility == View.VISIBLE && renderedFrame && shown.getOrNull(current)?.key == t.c.key
                     val result = channelPlaybackResults[t.c.key]
