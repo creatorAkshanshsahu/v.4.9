@@ -90,4 +90,21 @@ class VidGolfClientTest {
         """.trimIndent()
         assertTrue(VodPreflight.isImagePlaylist(spriteSheet))
     }
+
+    @Test
+    fun `parseJson recognizes Avatar Fire and Ash 3840x2076 widescreen resolution as 4K`() {
+        val avatarJson = """
+            {
+              "quality": { "resolution": "3840x2076", "video_codec": "h264", "hdr": "SDR" },
+              "audio": [
+                { "codec": "aac", "language": "hin" },
+                { "codec": "aac", "language": "eng" }
+              ],
+              "stream": { "hls": "https://media.punkflix.net/s/avatar/index.m3u8" }
+            }
+        """.trimIndent()
+        val src = VidGolfClient.parseJson(avatarJson, FrostTitle(83533, "movie")).single()
+        assertEquals("4K (2160p)", src.quality)
+        assertEquals("Hindi / Multi", src.language)
+    }
 }

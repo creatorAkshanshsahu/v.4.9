@@ -227,14 +227,18 @@ object Movies {
             try { f?.delete() } catch (_: Exception) {}
         }
         val body = try {
-            // Page one is enough to populate a shelf and avoids making every row wait for a second
-            // network round-trip. In particular, a slow page 2 must never turn a valid page 1 into
-            // an empty tab on slower Android TV/network combinations.
-            val arr = JSONObject(http(tm(path, "$extra&page=1"))).optJSONArray("results")
-                ?: throw java.io.IOException("TMDB response missing results")
-            val firstPage = org.json.JSONArray()
-            for (i in 0 until arr.length()) firstPage.put(arr.get(i))
-            JSONObject().put("results", firstPage).toString()
+            // Fetch pages 1 & 2 (up to 40 titles per shelf) so rows remain full and diverse after cross-shelf deduplication.
+            val merged = org.json.JSONArray()
+            for (page in 1..2) {
+                val arr = runCatching { JSONObject(http(tm(path, "$extra&page=$page"))).optJSONArray("results") }.getOrNull()
+                if (arr != null) {
+                    for (i in 0 until arr.length()) merged.put(arr.get(i))
+                } else if (page == 1) {
+                    throw java.io.IOException("TMDB response missing results")
+                }
+            }
+            if (merged.length() == 0) throw java.io.IOException("TMDB response empty results")
+            JSONObject().put("results", merged).toString()
         } catch (e: Exception) {
             val stale = try { f?.takeIf { it.exists() }?.readText()?.let { results(it, sh.type).distinctBy { title -> title.imdb } } }
                 catch (_: Exception) { null }

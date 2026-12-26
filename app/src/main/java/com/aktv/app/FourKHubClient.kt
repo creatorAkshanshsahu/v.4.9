@@ -154,13 +154,9 @@ internal object FourKHubClient {
 
         for (domain in DOMAINS) {
             val (searchUrl, searchHtml) = fetchHtml("$domain/?s=$encodedQ", "$domain/") ?: continue
-            val origin = searchUrl.substringBefore("/", searchUrl).let {
-                val u = okhttp3.HttpUrl.Builder()
-                runCatching {
-                    val parsed = okhttp3.HttpUrl.Companion.run { searchUrl }
-                    parsed.substring(0, parsed.indexOf('/', 8).takeIf { i -> i > 0 } ?: parsed.length)
-                }.getOrDefault(domain)
-            }
+            val origin = runCatching {
+                searchUrl.substring(0, searchUrl.indexOf('/', 8).takeIf { i -> i > 0 } ?: searchUrl.length)
+            }.getOrDefault(domain)
             val candidates = cardRx.findAll(searchHtml).map { m ->
                 val rawHref = m.groupValues[1]
                 val label = m.groupValues[2].removeSuffix("details").trim()
@@ -330,7 +326,11 @@ internal object FourKHubClient {
         return ebml || ftyp || ts || ct.startsWith("video/") || ct.contains("octet-stream")
     }
 
-    private fun probeMirrors(candidates: List<String>): List<String> {
+    private val quotaExceededKeys = ConcurrentHashMap.newKeySet<String>()
+
+    fun hadQuotaExceeded(title: FrostTitle): Boolean = quotaExceededKeys.contains(keyOf(title))
+
+    private fun probeMirrors(candidates: List<String>, quotaKey: String? = null): List<String> {
         if (candidates.isEmpty()) return candidates
         val pool = Executors.newFixedThreadPool(candidates.size.coerceAtMost(4)) { r ->
             Thread(r, "aktv-4khub-probe").apply { isDaemon = true }
@@ -343,10 +343,16 @@ internal object FourKHubClient {
                             Request.Builder().url(u).header("User-Agent", UA).header("Range", "bytes=0-1023").build()
                         ).execute().use { resp ->
                             val head = resp.body?.byteStream()?.use { s ->
-                                val buf = ByteArray(16); var n = 0
+                                val buf = ByteArray(256); var n = 0
                                 while (n < buf.size) { val r = s.read(buf, n, buf.size - n); if (r <= 0) break; n += r }
                                 buf.copyOf(n)
                             } ?: ByteArray(0)
+                            if (resp.code == 403 || resp.code == 429) {
+                                val errBody = runCatching { String(head, Charsets.UTF_8) }.getOrDefault("")
+                                if (quotaKey != null && (errBody.contains("quota", true) || errBody.contains("limit", true))) {
+                                    quotaExceededKeys += quotaKey
+                                }
+                            }
                             looksLikeMedia(resp.code, resp.header("Content-Type").orEmpty(), head)
                         }
                     }.getOrDefault(false)
@@ -358,7 +364,7 @@ internal object FourKHubClient {
         }
     }
 
-    fun resolveItem(item: HubCatalogItem): List<FrostSource> {
+    fun resolveItem(item: HubCatalogItem, quotaKey: String? = null): List<FrostSource> {
         val now = System.currentTimeMillis()
         itemSourceCache[item.linkUrl]?.takeIf { it.untilMs > now && it.sources.isNotEmpty() }?.let { return it.sources }
 
@@ -377,7 +383,7 @@ internal object FourKHubClient {
         val urls = LinkedHashSet<String>()
         var current = targetUrl
         var curRef = ref
-        for (hop in 0 until 3) {
+        for (hop in 0 until 4) {
             val (finalUrl, html) = fetchHtml(current, curRef) ?: break
             val gamer = Regex("""https?://[^\s"'<>\\]*gamerxyt\.com/hubcloud\.php[^\s"'<>\\]*""", RegexOption.IGNORE_CASE)
                 .find(html)?.value?.replace("&amp;", "&")
@@ -390,7 +396,7 @@ internal object FourKHubClient {
                 """(?:href|src)=["'](https?://[^"']*(?:r2\.cloudflarestorage\.com|pixeldrain\.dev/api/file|fsl|workers\.dev)[^"']*)["']""",
                 RegexOption.IGNORE_CASE
             ).findAll(html).map {
-                it.groupValues[1].trim().replace("&amp;", "&").replace("\\/", "/").replace(" ", "%20")
+                it.groupValues[1].trim().replace("&amp;", "&").replace("\\/", "/").replace(" ", "%20").replace("[", "%5B").replace("]", "%5D")
             }.toList()
 
             val directMatches = if (quotedMatches.isNotEmpty()) {
@@ -423,10 +429,8 @@ internal object FourKHubClient {
             append(item.qualityLabel)
             if (item.sizeLabel.isNotBlank()) append(" · ").append(item.sizeLabel)
         }
-        // Every mirror is probed before it is offered: HubCloud pages routinely list Google-Drive
-        // relays that answer `403 download quota exceeded` and R2 buckets that were suspended, and
-        // handing those to the player is what made every 4k-Hub row show "Failed".
-        val orderedUrls = probeMirrors(urls.toList()).sortedBy { u ->
+        // Probe all mirrors so quota-exceeded (HTTP 403) and dead buckets are skipped cleanly.
+        val orderedUrls = probeMirrors(urls.toList(), quotaKey).sortedBy { u ->
             val l = u.lowercase(Locale.ROOT)
             when {
                 l.contains("r2.cloudflarestorage.com") -> 0
@@ -470,21 +474,24 @@ internal object FourKHubClient {
     fun resolve(title: FrostTitle, preferHindi: Boolean = true): List<FrostSource> {
         val catalog = fetchCatalog(title)
         if (catalog.isEmpty()) return emptyList()
-        // Pick up to 4 practical items across 1080p and 4K (skip bloating startup with 80+ GB remuxes first).
+        val tKey = keyOf(title)
+        quotaExceededKeys.remove(tKey)
+        // Pick up to 8 distinct practical items across 1080p and 4K so if top mirrors hit quota exceeded,
+        // remaining healthy workers/pixel/R2 links still resolve automatically.
         val topPicks = catalog
-            .filter { it.sizeGb <= 48.0 || catalog.none { c -> c.sizeGb <= 48.0 } }
+            .filter { it.sizeGb <= 52.0 || catalog.none { c -> c.sizeGb <= 52.0 } }
             .distinctBy { "${it.resolutionRank}|${it.sizeLabel}" }
-            .take(4)
-            .ifEmpty { catalog.take(3) }
+            .take(8)
+            .ifEmpty { catalog.take(6) }
 
-        val pool = Executors.newFixedThreadPool(topPicks.size.coerceAtMost(4)) { r ->
+        val pool = Executors.newFixedThreadPool(topPicks.size.coerceAtMost(6)) { r ->
             Thread(r, "aktv-4khub").apply { isDaemon = true }
         }
         val out = ArrayList<FrostSource>()
         try {
             val cs = ExecutorCompletionService<List<FrostSource>>(pool)
-            for (item in topPicks) cs.submit(Callable { resolveItem(item) })
-            val deadline = System.currentTimeMillis() + 5_000L
+            for (item in topPicks) cs.submit(Callable { resolveItem(item, tKey) })
+            val deadline = System.currentTimeMillis() + 9_000L
             for (i in topPicks.indices) {
                 val remain = (deadline - System.currentTimeMillis()).coerceAtLeast(50L)
                 val f = cs.poll(remain, TimeUnit.MILLISECONDS) ?: break

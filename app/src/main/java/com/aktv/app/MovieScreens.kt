@@ -215,15 +215,15 @@ class DetailActivity : Activity() {
         setPadding((28 * dp).toInt(), (13 * dp).toInt(), (28 * dp).toInt(), (13 * dp).toInt())
         val fill = android.graphics.drawable.GradientDrawable().apply {
             cornerRadius = 14f * dp
-            setColor(if (primary) Accent.BRAND else 0xCC0D1322.toInt())
-            setStroke((1 * dp).toInt().coerceAtLeast(1), if (primary) 0x6638BDF8 else 0x3838BDF8)
+            setColor(if (primary) 0xFFF8FAFC.toInt() else 0xCC121419.toInt())
+            setStroke((1 * dp).toInt().coerceAtLeast(1), if (primary) 0xFFFFFFFF.toInt() else 0x36FFFFFF)
         }
         background = fill
-        setTextColor(Accent.TEXT)
+        setTextColor(if (primary) Accent.ABYSS else Accent.TEXT)
         setOnFocusChangeListener { _, f ->
-            fill.setColor(if (f) 0xFFF8FAFC.toInt() else if (primary) Accent.BRAND else 0xCC0D1322.toInt())
-            fill.setStroke((if (f) 1.5f * dp else 1f * dp).toInt().coerceAtLeast(1), if (f) Accent.BRAND_LIGHT else if (primary) 0x6638BDF8 else 0x3838BDF8)
-            setTextColor(if (f) Accent.ABYSS else Accent.TEXT)
+            fill.setColor(if (f) 0xFFFACC15.toInt() else if (primary) 0xFFF8FAFC.toInt() else 0xCC121419.toInt())
+            fill.setStroke((if (f) 1.5f * dp else 1f * dp).toInt().coerceAtLeast(1), if (f) 0xFFFFFFFF.toInt() else if (primary) 0xFFFFFFFF.toInt() else 0x36FFFFFF)
+            setTextColor(if (f || primary) Accent.ABYSS else Accent.TEXT)
             Motion.focus(this, f, scale = 1.05f, liftDp = 0f, glow = Accent.BRAND_LIGHT)
         }
         setOnClickListener { onClick() }
@@ -392,7 +392,7 @@ class DetailActivity : Activity() {
             val bg = GradientDrawable().apply {
                 setColor(Accent.SURFACE)
                 cornerRadii = floatArrayOf(20 * dp, 20 * dp, 20 * dp, 20 * dp, 0f, 0f, 0f, 0f)
-                setStroke((1 * dp).toInt().coerceAtLeast(1), 0x4838BDF8)
+                setStroke((1 * dp).toInt().coerceAtLeast(1), 0x38FFFFFF)
             }
             background = bg
             setPadding((24 * dp).toInt(), (18 * dp).toInt(), (24 * dp).toInt(), (24 * dp).toInt())
@@ -413,8 +413,8 @@ class DetailActivity : Activity() {
             row.addView(tv(11f, Accent.DIM, fBody).apply { text = sub },
                 LinearLayout.LayoutParams(-2, -2).apply { topMargin = (2 * dp).toInt() })
             val style = { f: Boolean ->
-                rowBg.setColor(if (f) 0xCC162547.toInt() else 0xCC0D1322.toInt())
-                rowBg.setStroke(if (f) focusRing else hairline, if (f) Accent.BRAND_LIGHT else 0x3838BDF8)
+                rowBg.setColor(if (f) 0xCC1E222B.toInt() else 0xCC121419.toInt())
+                rowBg.setStroke(if (f) focusRing else hairline, if (f) 0xFFFFFFFF.toInt() else 0x30FFFFFF)
             }
             style(false)
             row.setOnFocusChangeListener { _, f -> style(f) }

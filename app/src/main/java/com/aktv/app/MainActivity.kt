@@ -134,6 +134,9 @@ class MainActivity : AppCompatActivity() {
     private val RECENT = "Recently watched"; private val CONTINUE = "Continue watching"
     private lateinit var heroBackdrop: ImageView; private lateinit var heroPreview: View; private lateinit var previewPv: PlayerView
     private var previewPlayer: ExoPlayer? = null; private var previewToken = 0
+    private var trailerWebView: android.webkit.WebView? = null
+    private var trailerMuted = true
+    private var trailerActive = false
     private var previewJob: Future<*>? = null
     private var previewStall: Runnable? = null
     private val previewIo = Executors.newSingleThreadExecutor { r -> Thread(r, "aktv-hero-preview").apply { isDaemon = true } }
@@ -644,8 +647,8 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.heroTreatment)?.background = getDrawable(R.drawable.luma_cinema_scrim)
         infoCard.background = android.graphics.drawable.GradientDrawable().apply {
             cornerRadius = 18f * dp
-            setColor(0xD90A0C12.toInt())
-            setStroke((1 * dp).toInt().coerceAtLeast(1), 0x26FFFFFF)
+            setColor(0xDC0D0F14.toInt())
+            setStroke((1 * dp).toInt().coerceAtLeast(1), 0x2EFFFFFF)
         }
         infoCard.elevation = 0f
         playerScrim.background = getDrawable(R.drawable.scrim_player)
@@ -1414,8 +1417,8 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.sectionHeader)?.visibility = View.GONE
         val sideNavBg = android.graphics.drawable.GradientDrawable().apply {
             cornerRadius = 26f * dp
-            setColor(0xE20A101E.toInt())
-            setStroke((1 * dp).toInt().coerceAtLeast(1), 0x3838BDF8)
+            setColor(0xE60E1015.toInt())
+            setStroke((1 * dp).toInt().coerceAtLeast(1), 0x2AFFFFFF)
         }
         sideNav.visibility = View.VISIBLE
         sideNav.background = sideNavBg
@@ -1654,23 +1657,22 @@ class MainActivity : AppCompatActivity() {
             val bg = (entry.row.background as? android.graphics.drawable.GradientDrawable)
                 ?: android.graphics.drawable.GradientDrawable().apply { cornerRadius = 100f * dp }.also { entry.row.background = it }
             bg.setColor(when {
-                focused -> 0xFFEEF6FF.toInt()
-                active -> if (anyFocused) 0x382563EB else 0xFF2563EB.toInt()
+                focused -> 0xFFFFFFFF.toInt()
+                active -> if (anyFocused) 0x2EEAB308 else 0xFFEAB308.toInt()
                 else -> Color.TRANSPARENT
             })
-            bg.setStroke(if (focused) (1.5f * dp).toInt().coerceAtLeast(1) else 0, if (focused) Accent.BRAND_LIGHT else Color.TRANSPARENT)
-            val darkInk = focused
+            bg.setStroke(if (focused) (1.5f * dp).toInt().coerceAtLeast(1) else 0, if (focused) 0xFFFACC15.toInt() else Color.TRANSPARENT)
+            val darkInk = focused || (active && !anyFocused)
             entry.label.setTextColor(when {
-                darkInk -> FlixColors.INK
-                active && anyFocused -> Accent.BRAND_LIGHT
+                focused -> FlixColors.INK
+                active && anyFocused -> Accent.LIVE
                 else -> FlixColors.PAPER
             })
             val iconView = (0 until entry.row.childCount).firstNotNullOfOrNull { idx -> entry.row.getChildAt(idx) as? ImageView }
             iconView?.setColorFilter(when {
                 darkInk -> FlixColors.INK
-                active && anyFocused -> Accent.BRAND_LIGHT
-                active -> Color.WHITE
-                else -> 0xFFB8C7DC.toInt()
+                active && anyFocused -> Accent.LIVE
+                else -> 0xFFD1D5DB.toInt()
             })
         }
     }
@@ -4103,14 +4105,21 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
-    /** Builds rows for the first [upTo] shelves, deduplicating titles across shelves so genres/platforms stay fresh. */
+    /** Builds balanced shelves (16-24 items) for the first [upTo] shelves: unique unseen titles first, then topped up so rows never shrink to 2-3 items. */
     private fun dedupeShelves(shelves: List<Movies.Shelf>, res: Array<List<Movies.Title>?>, upTo: Int, old: List<Row>): List<Row> {
         val out = ArrayList<Row>()
         val byTitle = old.associateBy { it.title }
         val seen = HashSet<String>()
         for (i in 0 until upTo) {
             val l = res[i] ?: continue
-            val keep = l.filter { seen.add(it.imdb) }.take(40)
+            val unseen = l.filter { seen.add(it.imdb) }.take(24)
+            val keep = if (unseen.size >= 14 || l.size <= unseen.size) {
+                unseen
+            } else {
+                val chosenIds = unseen.map { it.imdb }.toHashSet()
+                val extras = l.filter { it.imdb !in chosenIds }.take(18 - unseen.size)
+                unseen + extras
+            }
             if (keep.isEmpty()) continue
             val tiles = keep.map { Tile.Mv(it) }
             val title = shelves[i].title
@@ -4636,10 +4645,10 @@ class MainActivity : AppCompatActivity() {
     }
     /** Tints the dark hero treatment with the selected section's cyber accent. */
     private fun glowHero(c: Int, partner: Int) {
-        orbBg.colors = intArrayOf(Ui.mix(0xFF091229.toInt(), partner, 0.18f), Ui.mix(0xFF0D1836.toInt(), c, 0.22f), 0xFF05070D.toInt())
+        orbBg.colors = intArrayOf(Ui.mix(0xFF13151B.toInt(), partner, 0.14f), Ui.mix(0xFF181B23.toInt(), c, 0.16f), 0xFF08090B.toInt())
         // The living aurora behind the glass leans toward the focused item, so the screen reacts to selection.
         findViewById<AuroraView>(R.id.aurora)?.tintTo(Ui.mix(c, partner, 0.25f))
-        heroProgress.progressTintList = ColorStateList.valueOf(Accent.BRAND_LIGHT)
+        heroProgress.progressTintList = ColorStateList.valueOf(Accent.LIVE)
     }
     /** Keep the hero card ground clean (no pre-artwork) until real artwork loads. */
     private fun showCinematicFallback(forTile: Tile?) {
@@ -7987,12 +7996,23 @@ class MainActivity : AppCompatActivity() {
         heroPreview.animate().cancel()
         if (heroPreview.alpha > 0f || heroPreview.visibility == View.VISIBLE) {
             heroPreview.animate().alpha(0f).setDuration(180).withEndAction {
-                if (previewPlayer == null) heroPreview.visibility = View.GONE
+                if (previewPlayer == null && trailerWebView == null) heroPreview.visibility = View.GONE
             }.start()
         }
     }
     private fun releasePreviewPlayer() {
         previewStall?.let { ui.removeCallbacks(it) }; previewStall = null
+        trailerActive = false
+        findViewById<TextView>(R.id.heroMuteBtn)?.visibility = View.GONE
+        val wv = trailerWebView; trailerWebView = null
+        if (wv != null) {
+            runCatching {
+                wv.stopLoading()
+                wv.loadUrl("about:blank")
+                (heroPreview as? ViewGroup)?.removeView(wv)
+                wv.destroy()
+            }
+        }
         runCatching { previewPv.player = null }
         val old = previewPlayer; previewPlayer = null
         old?.let { runCatching { it.stop(); it.release() } }
@@ -8013,16 +8033,126 @@ class MainActivity : AppCompatActivity() {
             ?: playable.firstOrNull()
     }
 
-    private fun startPreview() {
-        val m = (heroTile as? Tile.Mv)?.m ?: return
-        if (lowEnd || safeMode || m.tmdb <= 0 || layer.visibility == View.VISIBLE || searchShown || heroCollapsed) return
-        val token = ++previewToken
-        val cacheKey = "${m.type}:${m.tmdb}"
-        val cachedPair = synchronized(previewUrlCache) {
-            if (previewUrlCache.containsKey(cacheKey)) true to previewUrlCache[cacheKey] else false to null
+    private fun updateTrailerMuteButton() {
+        findViewById<TextView>(R.id.heroMuteBtn)?.apply {
+            text = if (trailerMuted) "🔇  Unmute" else "🔊  Mute"
         }
-        if (cachedPair.first) {
-            val cached = cachedPair.second ?: return
+    }
+
+    @android.annotation.SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
+    private fun playYouTubeTrailerPreview(trailerKey: String, m: Movies.Title, token: Int) {
+        if (!previewMovieIsCurrent(m, token)) return
+        releasePreviewPlayer()
+        previewPv.visibility = View.GONE
+        val parent = heroPreview as? FrameLayout ?: return
+        runCatching {
+            val wv = android.webkit.WebView(this).apply {
+                setBackgroundColor(Color.BLACK)
+                isFocusable = false
+                isFocusableInTouchMode = false
+                isClickable = false
+                setOnTouchListener { _, _ -> true }
+                settings.apply {
+                    javaScriptEnabled = true
+                    domStorageEnabled = true
+                    mediaPlaybackRequiresUserGesture = false
+                    mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                    useWideViewPort = true
+                    loadWithOverviewMode = true
+                }
+            }
+            trailerWebView = wv
+            var settled = false
+            wv.addJavascriptInterface(object {
+                @android.webkit.JavascriptInterface
+                fun onPlaying() {
+                    ui.post {
+                        if (trailerWebView !== wv || !previewMovieIsCurrent(m, token)) return@post
+                        settled = true
+                        trailerActive = true
+                        heroPreview.animate().cancel()
+                        heroPreview.visibility = View.VISIBLE
+                        heroPreview.animate().alpha(1f).setDuration(360).start()
+                        findViewById<TextView>(R.id.heroMuteBtn)?.apply {
+                            visibility = View.VISIBLE
+                            updateTrailerMuteButton()
+                            setOnClickListener {
+                                trailerMuted = !trailerMuted
+                                updateTrailerMuteButton()
+                                val js = if (trailerMuted) "try{window._ytp&&window._ytp.mute();}catch(e){}"
+                                else "try{window._ytp&&window._ytp.unMute()&&window._ytp.setVolume(100);}catch(e){}"
+                                runCatching { trailerWebView?.evaluateJavascript(js, null) }
+                            }
+                            setOnFocusChangeListener { v, f -> focusAnim(v, f) }
+                        }
+                    }
+                }
+                @android.webkit.JavascriptInterface
+                fun onFailed() {
+                    ui.post {
+                        if (trailerWebView !== wv || settled) return@post
+                        settled = true
+                        fallbackToStreamPreview(m, token)
+                    }
+                }
+            }, "AktvTrailer")
+            wv.webViewClient = object : android.webkit.WebViewClient() {
+                override fun onReceivedError(view: android.webkit.WebView?, req: android.webkit.WebResourceRequest?, err: android.webkit.WebResourceError?) {
+                    if (req?.isForMainFrame == true && !settled) {
+                        settled = true
+                        ui.post { if (trailerWebView === wv) fallbackToStreamPreview(m, token) }
+                    }
+                }
+            }
+            parent.addView(wv, 0, FrameLayout.LayoutParams(-1, -1))
+            val muteArg = if (trailerMuted) "g.target.mute();" else "g.target.unMute();g.target.setVolume(100);"
+            val html = """
+                <!DOCTYPE html>
+                <html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+                <style>
+                  html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden}
+                  #yt{position:absolute;top:50%;left:50%;width:120vw;height:120vh;transform:translate(-50%,-50%);pointer-events:none}
+                </style></head>
+                <body><div id="yt"></div>
+                <script>
+                  var _done=false;
+                  function killCaptions(p){try{p.unloadModule("captions")}catch(e){}try{p.unloadModule("cc")}catch(e){}try{p.setOption("captions","track",{})}catch(e){}}
+                  window.onYouTubeIframeAPIReady=function(){
+                    try{
+                      window._ytp=new YT.Player('yt',{
+                        width:'100%',height:'100%',videoId:'$trailerKey',
+                        playerVars:{autoplay:1,controls:0,modestbranding:1,rel:0,playsinline:1,disablekb:1,fs:0,iv_load_policy:3,cc_load_policy:0,cc_lang_pref:'en',loop:1,playlist:'$trailerKey',mute:${if (trailerMuted) 1 else 0}},
+                        events:{
+                          onReady:function(g){
+                            try{${muteArg}killCaptions(g.target);g.target.playVideo();}catch(e){}
+                            setTimeout(function(){killCaptions(g.target);},400);
+                            setTimeout(function(){killCaptions(g.target);},1200);
+                          },
+                          onStateChange:function(g){
+                            if(g.data===1){killCaptions(g.target);if(!_done){_done=true;AktvTrailer.onPlaying();}}
+                            else if(g.data===0){try{g.target.seekTo(0);g.target.playVideo();}catch(e){}}
+                          },
+                          onError:function(){if(!_done){_done=true;AktvTrailer.onFailed();}}
+                        }
+                      });
+                    }catch(e){if(!_done){_done=true;AktvTrailer.onFailed();}}
+                  };
+                  setTimeout(function(){if(!_done){_done=true;AktvTrailer.onFailed();}},6500);
+                </script>
+                <script src="https://www.youtube.com/iframe_api" onerror="if(!_done){_done=true;AktvTrailer.onFailed();}"></script>
+                </body></html>
+            """.trimIndent()
+            wv.loadDataWithBaseURL("https://www.youtube-nocookie.com", html, "text/html", "utf-8", null)
+        }.onFailure { fallbackToStreamPreview(m, token) }
+    }
+
+    private fun fallbackToStreamPreview(m: Movies.Title, token: Int) {
+        if (!previewMovieIsCurrent(m, token)) return
+        releasePreviewPlayer()
+        previewPv.visibility = View.VISIBLE
+        val cacheKey = "${m.type}:${m.tmdb}"
+        val cached = synchronized(previewUrlCache) { previewUrlCache[cacheKey] }
+        if (cached != null) {
             playMoviePreview(cached, m, token)
             return
         }
@@ -8033,6 +8163,26 @@ class MainActivity : AppCompatActivity() {
             synchronized(previewUrlCache) { previewUrlCache[cacheKey] = found }
             runOnUiThread {
                 if (found != null && previewMovieIsCurrent(m, token)) playMoviePreview(found, m, token)
+            }
+        }
+    }
+
+    private fun startPreview() {
+        val m = (heroTile as? Tile.Mv)?.m ?: return
+        if (lowEnd || safeMode || m.tmdb <= 0 || layer.visibility == View.VISIBLE || searchShown || heroCollapsed) return
+        val token = ++previewToken
+        val immediateKey = m.trailerKey.takeIf { it.matches(Regex("[A-Za-z0-9_-]{6,64}")) }
+        if (immediateKey != null) {
+            playYouTubeTrailerPreview(immediateKey, m, token)
+            return
+        }
+        previewJob = previewIo.submit {
+            val ytKey = runCatching { Movies.trailerKey(m.type, m.tmdb) }.getOrNull()
+                ?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{6,64}")) }
+            if (ytKey != null) {
+                runOnUiThread { if (previewMovieIsCurrent(m, token)) playYouTubeTrailerPreview(ytKey, m, token) }
+            } else {
+                runOnUiThread { if (previewMovieIsCurrent(m, token)) fallbackToStreamPreview(m, token) }
             }
         }
     }

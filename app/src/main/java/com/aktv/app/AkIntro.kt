@@ -270,80 +270,72 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
         val alpha = (255 * a).toInt()
         val cx = w / 2f; val cy = h / 2f
 
-        // Deep Midnight Obsidian backdrop (#05070D)
-        ink.color = Color.argb(alpha, 5, 7, 13)
+        // Deep Smoked Obsidian backdrop (#08090B)
+        ink.color = Color.argb(alpha, 8, 9, 11)
         canvas.drawRect(0f, 0f, w, h, ink)
 
         // Subtle optical zoom reveal at exit
-        val zoom = 1f + exit * 0.16f
+        val zoom = 1f + exit * 0.14f
         canvas.save()
         canvas.scale(zoom, zoom, cx, cy)
 
         val short = h < 420 * dp
         val markCy = h * (if (short) 0.33f else 0.35f)
 
-        // Atmospheric Electric Cobalt + Ice Cyan radial spotlight
+        // Soft studio Champagne + Smoked-Silver ambient halo
         val spotIn = window(0.02f, 0.48f)
-        val spotR = maxOf(w, h) * (0.28f + 0.34f * spotIn)
+        val spotR = maxOf(w, h) * (0.28f + 0.32f * spotIn)
         glowPaint.shader = RadialGradient(
             cx, markCy, maxOf(1f, spotR),
             intArrayOf(
-                Color.argb((alpha * 0.52f * spotIn).toInt(), 37, 99, 235),
-                Color.argb((alpha * 0.24f * spotIn).toInt(), 56, 189, 248),
+                Color.argb((alpha * 0.24f * spotIn).toInt(), 250, 204, 21),
+                Color.argb((alpha * 0.16f * spotIn).toInt(), 226, 232, 240),
                 Color.TRANSPARENT
             ),
-            floatArrayOf(0f, 0.44f, 1f),
+            floatArrayOf(0f, 0.40f, 1f),
             Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, 0f, w, h, glowPaint)
 
-        // Expanding concentric orbital iris rings + counter-rotating aperture arcs
+        // Precision Brushed-Titanium glass aperture arcs & horizontal warm light plane
         val ringIn = window(0.04f, 0.62f)
         if (ringIn > 0f) {
-            val baseR = minOf(w, h) * (if (short) 0.16f else 0.18f) * (0.72f + 0.28f * ringIn)
+            val baseR = minOf(w, h) * (if (short) 0.16f else 0.18f) * (0.76f + 0.24f * ringIn)
             hudPaint.shader = null
             hudPaint.style = Paint.Style.STROKE
             hudPaint.strokeCap = Paint.Cap.ROUND
 
-            // Outer Cobalt Halo Arcs
             val outerR = baseR * 1.24f
-            val sweep = 135f * minOf(1f, ringIn * 1.3f)
-            val rotA = -60f + progress * 150f
-            hudPaint.strokeWidth = 2.0f * dp
-            hudPaint.color = Ui.alpha(0xFF2563EB.toInt(), (0.68f * a * ringIn).coerceIn(0f, 1f))
+            val sweep = 128f * minOf(1f, ringIn * 1.3f)
+            val rotA = -55f + progress * 140f
+            hudPaint.strokeWidth = 1.6f * dp
+            hudPaint.color = Ui.alpha(0xFFFFFFFF.toInt(), (0.48f * a * ringIn).coerceIn(0f, 1f))
             ribbonLeft.reset()
             ribbonLeft.addArc(cx - outerR, markCy - outerR, cx + outerR, markCy + outerR, rotA, sweep)
             canvas.drawPath(ribbonLeft, hudPaint)
 
-            hudPaint.color = Ui.alpha(0xFF38BDF8.toInt(), (0.78f * a * ringIn).coerceIn(0f, 1f))
+            hudPaint.color = Ui.alpha(0xFFFACC15.toInt(), (0.64f * a * ringIn).coerceIn(0f, 1f))
             ribbonRight.reset()
             ribbonRight.addArc(cx - outerR, markCy - outerR, cx + outerR, markCy + outerR, rotA + 180f, sweep)
             canvas.drawPath(ribbonRight, hudPaint)
 
-            // Subtle Platinum Gold Precision Inner Ring
-            val innerR = baseR * 0.92f
-            hudPaint.strokeWidth = 1.1f * dp
-            hudPaint.color = Ui.alpha(0xFFFDE68A.toInt(), (0.36f * a * ringIn).coerceIn(0f, 1f))
-            canvas.drawCircle(cx, markCy, innerR, hudPaint)
-
-            // Anamorphic Cyan-Platinum Horizontal Light Sweep
             val flareSweep = window(0.28f, 0.78f)
             if (flareSweep > 0.02f) {
-                val halfFlare = (w * 0.44f) * flareSweep
-                val flareAlpha = (alpha * 0.50f * (1f - flareSweep * 0.65f)).toInt().coerceIn(0, 255)
+                val halfFlare = (w * 0.40f) * flareSweep
+                val flareAlpha = (alpha * 0.36f * (1f - flareSweep * 0.65f)).toInt().coerceIn(0, 255)
                 flashPaint.shader = android.graphics.LinearGradient(
                     cx - halfFlare, markCy, cx + halfFlare, markCy,
-                    intArrayOf(Color.TRANSPARENT, Color.argb(flareAlpha, 56, 189, 248), Color.argb(flareAlpha, 224, 242, 254), Color.argb(flareAlpha, 56, 189, 248), Color.TRANSPARENT),
+                    intArrayOf(Color.TRANSPARENT, Color.argb(flareAlpha, 255, 255, 255), Color.argb(flareAlpha, 250, 204, 21), Color.argb(flareAlpha, 255, 255, 255), Color.TRANSPARENT),
                     null, Shader.TileMode.CLAMP
                 )
-                canvas.drawRect(cx - halfFlare, markCy - 1.3f * dp, cx + halfFlare, markCy + 1.3f * dp, flashPaint)
+                canvas.drawRect(cx - halfFlare, markCy - 1.1f * dp, cx + halfFlare, markCy + 1.1f * dp, flashPaint)
                 flashPaint.shader = null
             }
         }
 
-        // Centered Orbital Prism Crest springing cleanly into focus
-        val markIn = window(0.18f, 0.54f)
-        val markSide = minOf(w, h) * (if (short) 0.30f else 0.32f) * (0.82f + 0.18f * markIn)
+        // Centered Monolithic Liquid-Crystal Crest springing cleanly into focus
+        val markIn = window(0.16f, 0.54f)
+        val markSide = minOf(w, h) * (if (short) 0.30f else 0.32f) * (0.84f + 0.16f * markIn)
         markRect.set(cx - markSide / 2, markCy - markSide / 2, cx + markSide / 2, markCy + markSide / 2)
         iconMark?.let {
             if (markIn > 0f) {
@@ -354,8 +346,8 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
             }
         }
 
-        // Luminous Wordmark + Cyan-Cobalt-Gold Rule + "BY AKSHANSH SAHU"
-        val wordIn = window(0.34f, 0.66f)
+        // Wordmark + Pearl-Champagne Hairline + "BY AKSHANSH SAHU"
+        val wordIn = window(0.32f, 0.66f)
         if (wordIn > 0f) {
             val wordAlpha = (alpha * minOf(1f, wordIn * 1.6f)).toInt()
             val wordTop = maxOf(markRect.bottom, h * 0.50f) + 12f * dp
@@ -371,10 +363,10 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
             canvas.drawText("STREAMR", cx, titleY, labelPaint)
 
             val lineHalf = (82f * dp) * wordIn
-            gridPaint.strokeWidth = maxOf(1.5f, 1.6f * dp)
+            gridPaint.strokeWidth = maxOf(1.5f, 1.5f * dp)
             gridPaint.shader = android.graphics.LinearGradient(
                 cx - lineHalf, 0f, cx + lineHalf, 0f,
-                intArrayOf(Color.TRANSPARENT, Accent.BRAND, Accent.BRAND_LIGHT, Accent.GOLD, Color.TRANSPARENT),
+                intArrayOf(Color.TRANSPARENT, Accent.BRAND_LIGHT, Accent.GOLD, Accent.BRAND_LIGHT, Color.TRANSPARENT),
                 null, Shader.TileMode.CLAMP
             )
             gridPaint.alpha = wordAlpha

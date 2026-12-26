@@ -195,13 +195,19 @@
                             android:layout_marginTop="12dp" android:orientation="horizontal" android:gravity="center_vertical">
                             <TextView android:id="@+id/heroPlayLabel" android:layout_width="wrap_content" android:layout_height="40dp"
                                 android:gravity="center" android:paddingStart="22dp" android:paddingEnd="22dp"
-                                android:background="@drawable/monolith_hero_play" android:maxLines="1" android:text="▶   Play now" android:textColor="#05070D"
+                                android:background="@drawable/monolith_hero_play" android:maxLines="1" android:text="▶   Watch now" android:textColor="#08090B"
                                 android:textSize="13sp" android:fontFamily="@font/sora_bold" android:includeFontPadding="false"/>
                             <TextView android:id="@+id/heroMyListBtn" android:layout_width="wrap_content" android:layout_height="40dp"
                                 android:layout_marginStart="10dp" android:gravity="center" android:paddingStart="20dp" android:paddingEnd="20dp"
                                 android:background="@drawable/monolith_glass_pill"
-                                android:maxLines="1" android:text="+   My list" android:textColor="#FFF6F8FA"
+                                android:maxLines="1" android:text="+   My list" android:textColor="#FFF8FAFC"
                                 android:textSize="13sp" android:fontFamily="@font/sora_semibold" android:includeFontPadding="false"
+                                android:focusable="true" android:clickable="true" android:visibility="gone"/>
+                            <TextView android:id="@+id/heroMuteBtn" android:layout_width="wrap_content" android:layout_height="40dp"
+                                android:layout_marginStart="10dp" android:gravity="center" android:paddingStart="16dp" android:paddingEnd="16dp"
+                                android:background="@drawable/monolith_glass_pill"
+                                android:maxLines="1" android:text="🔇  Trailer" android:textColor="#FFF8FAFC"
+                                android:textSize="12sp" android:fontFamily="@font/sora_semibold" android:includeFontPadding="false"
                                 android:focusable="true" android:clickable="true" android:visibility="gone"/>
                         </LinearLayout>
                         <LinearLayout android:id="@+id/heroChips" android:layout_width="wrap_content" android:layout_height="wrap_content"

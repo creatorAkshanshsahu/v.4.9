@@ -7,7 +7,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** STREAMR Cobalt Pulse: midnight obsidian ground, electric cobalt, ice cyan glints, and platinum gold. */
+/** STREAMR Titanium Smoked Glass: smoked obsidian ground, champagne amber, pearl white glints, brushed slate. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class AccentIdentityTest {
@@ -17,27 +17,27 @@ class AccentIdentityTest {
     private fun saturation(color: Int): Float = hsl(color)[1]
     private fun lightness(color: Int): Float = hsl(color)[2]
 
-    /** Cool Cobalt-Cyan band the sampled channel tints fold onto: 195..238 degrees (1 degree slack). */
+    /** Subtle Titanium-Slate band the sampled channel tints fold onto: 205..240 degrees (1 degree slack). */
     private fun isTintFamily(color: Int): Boolean {
         val h = hue(color)
         return h >= Accent.ARC_START - 1f && h <= Accent.ARC_START + Accent.ARC_SPAN + 1f
     }
 
-    @Test fun `the brand primary is electric cobalt with ice cyan highlight and deep sapphire edge`() {
-        assertEquals(0xFF2563EB.toInt(), Accent.BRAND)
-        assertTrue("cobalt must be saturated", saturation(Accent.BRAND) > 0.75f)
-        assertEquals(0xFF38BDF8.toInt(), Accent.BRAND_LIGHT)
-        assertTrue("deep sapphire edge must be darker than primary cobalt", lightness(Accent.BRAND_DEEP) < lightness(Accent.BRAND))
+    @Test fun `the brand primary is champagne amber with pearl white highlight and deep gold edge`() {
+        assertEquals(0xFFEAB308.toInt(), Accent.BRAND)
+        assertTrue("amber must be saturated", saturation(Accent.BRAND) > 0.75f)
+        assertEquals(0xFFFFFFFF.toInt(), Accent.BRAND_LIGHT)
+        assertTrue("deep antique gold edge must be darker than primary amber", lightness(Accent.BRAND_DEEP) < lightness(Accent.BRAND))
     }
 
-    @Test fun `LIVE wears platinum gold so it reads clearly against dark obsidian and cobalt`() {
-        assertEquals(0xFFFDE68A.toInt(), Accent.LIVE)
+    @Test fun `LIVE wears luminous champagne gold over smoked charcoal`() {
+        assertEquals(0xFFFACC15.toInt(), Accent.LIVE)
         assertEquals(Accent.GOLD, Accent.LIVE)
-        assertTrue(hue(Accent.LIVE) in 35f..55f)
+        assertTrue(hue(Accent.LIVE) in 40f..55f)
     }
 
-    @Test fun `the ground stays midnight obsidian so cobalt glass has contrast`() {
-        assertEquals(0xFF05070D.toInt(), Accent.ABYSS)
+    @Test fun `the ground stays smoked obsidian so glass cards have contrast`() {
+        assertEquals(0xFF08090B.toInt(), Accent.ABYSS)
         assertTrue(lightness(Accent.ABYSS) < 0.05f)
         assertTrue(lightness(Accent.SURFACE) < lightness(Accent.SURFACE_HI))
     }
@@ -79,7 +79,7 @@ class AccentIdentityTest {
         }
     }
 
-    @Test fun `the aurora runs electric cobalt through sky sapphire into ice cyan`() {
+    @Test fun `the aurora runs champagne amber through warm gold into pearl white`() {
         val stops = Accent.aurora()
         assertEquals(3, stops.size)
         assertEquals(Accent.BRAND, stops[0])
@@ -87,8 +87,8 @@ class AccentIdentityTest {
         assertEquals(Accent.BRAND_LIGHT, stops[2])
     }
 
-    @Test fun `the wordmark runs white into ice cyan`() {
-        assertArrayEquals(intArrayOf(0xFFFFFFFF.toInt(), 0xFF38BDF8.toInt()), Accent.WORDMARK_STOPS)
+    @Test fun `the wordmark runs pearl white into champagne gold`() {
+        assertArrayEquals(intArrayOf(0xFFFFFFFF.toInt(), 0xFFFACC15.toInt()), Accent.WORDMARK_STOPS)
         assertEquals(Accent.BRAND_LIGHT, Accent.SIGNAL)
     }
 }

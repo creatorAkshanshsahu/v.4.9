@@ -185,6 +185,10 @@ class MoviePlayerActivity : Activity() {
     private val confirmedShortClips = HashSet<String>()
     private val shortClipConfirmation = ShortClipConfirmation()
     private val startedIdentities = HashSet<String>()
+    private var selectedQualityTier: Int? = null
+    private val serverCheckResults = java.util.concurrent.ConcurrentHashMap<String, String>()
+    @Volatile private var serverPrecheckToken = 0
+    @Volatile private var serverPrecheckListener: (() -> Unit)? = null
     private lateinit var status: TextView
     private lateinit var spinner: ProgressBar
     private lateinit var nextButton: TextView
@@ -265,20 +269,20 @@ class MoviePlayerActivity : Activity() {
         }
         root.addView(view, FrameLayout.LayoutParams(-1, -1))
         view.findViewById<DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)?.apply {
-            // VidRift player progress bar: crisp #E50914 red played track, white scrubber, soft track.
-            setPlayedColor(0xFFE50914.toInt()); setScrubberColor(0xFFFFFFFF.toInt())
-            setBufferedColor(0x66FFFFFF); setUnplayedColor(0x33FFFFFF)
+            // Sleek minimal cinema progress bar: warm champagne amber played track, pearl white scrubber.
+            setPlayedColor(0xFFEAB308.toInt()); setScrubberColor(0xFFFFFFFF.toInt())
+            setBufferedColor(0x66FFFFFF); setUnplayedColor(0x2EFFFFFF)
         }
 
         overlay = FrameLayout(this)
         overlay.addView(View(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0xD90C0C0E.toInt(), 0x730C0C0E, Color.TRANSPARENT))
-        }, FrameLayout.LayoutParams(-1, px(170), Gravity.TOP))
+                intArrayOf(0xCC07080B.toInt(), 0x5507080B, Color.TRANSPARENT))
+        }, FrameLayout.LayoutParams(-1, px(156), Gravity.TOP))
         overlay.addView(View(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
-                intArrayOf(0xEB0C0C0E.toInt(), 0x800C0C0E.toInt(), Color.TRANSPARENT))
-        }, FrameLayout.LayoutParams(-1, px(220), Gravity.BOTTOM))
+                intArrayOf(0xE607080B.toInt(), 0x7007080B, Color.TRANSPARENT))
+        }, FrameLayout.LayoutParams(-1, px(210), Gravity.BOTTOM))
 
         val screenHdp = resources.displayMetrics.heightPixels / dp
         val compactH = screenHdp < 460f
@@ -405,8 +409,8 @@ class MoviePlayerActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
                 cornerRadius = 18f * dp
-                setColor(0xDE090F1E.toInt())
-                setStroke(px(1).coerceAtLeast(1), 0x4438BDF8)
+                setColor(0xCC0B0D12.toInt())
+                setStroke(px(1).coerceAtLeast(1), 0x26FFFFFF)
             }
             setPadding(px(14), px(10), px(14), px(10))
             addView(scroll)
@@ -676,7 +680,7 @@ class MoviePlayerActivity : Activity() {
                 else -> null
             }
             listOfNotNull(
-                f?.height?.takeIf { it > 0 }?.let { "${it}P" },
+                f?.let { fmt -> if (fmt.width > 0 || fmt.height > 0) resolutionTier(fmt.width, fmt.height).second.uppercase(Locale.US) else null },
                 if (imaxActive) "IMAX" else null,
                 f?.frameRate?.takeIf { it > 0f }?.let { "${kotlin.math.round(it).toInt()} FPS" },
                 NativePlaybackPolicy.videoCodecLabel(f),
@@ -717,6 +721,7 @@ class MoviePlayerActivity : Activity() {
         if (directSources.isEmpty()) {
             loadMovieRuntime()
             begin(provider)
+            precheckAllServersIfNeeded()
             loadEpisodes()
         } else {
             begin(provider)
@@ -758,6 +763,7 @@ class MoviePlayerActivity : Activity() {
         overrideSources: List<FrostSource>? = null
     ) {
         captureProgress()
+        selectedQualityTier = null
         recovery.reset(); sourceRecovery.reset(); softwareRetried.clear(); asyncCodecRetried.clear(); probed.clear(); diagnostics = PlaybackDiagnostics()
         failed = false; lastFailure = ""; compatible = false; forceAsyncCodec = false; triedExtraFourKHub = false; startupAt = SystemClock.elapsedRealtime()
         containerRetried.clear(); subtitleRetried.clear(); bogusClipSkipped.clear(); confirmedShortClips.clear()
@@ -1666,6 +1672,96 @@ class MoviePlayerActivity : Activity() {
     }
 
     /** VidEmbed-style Servers list (Citadel, MovieBox, Knight, Toulouse, Nantes, Montpellier, Bordeaux, Nice, Rennes, Lyon, Paris, Lille + Test Servers). */
+    internal fun resolutionTier(width: Int, height: Int): Pair<Int, String> = when {
+        width >= 3200 || height >= 1900 -> 2160 to "4K"
+        width >= 1600 || height >= 960 -> 1080 to "1080p"
+        width >= 1100 || height >= 640 -> 720 to "720p"
+        width >= 760 || height >= 420 -> 480 to "480p"
+        else -> 360 to "360p"
+    }
+
+    private fun precheckAllServersIfNeeded(force: Boolean = false) {
+        if (directSources.isNotEmpty() || title.id <= 0) return
+        if (!force && serverCheckResults.isNotEmpty()) return
+        val tok = ++serverPrecheckToken
+        val reqTitle = title
+        val preferHi = prefs.getString("preferred_audio_lang", "hi").orEmpty().let { it.isBlank() || it.equals("hi", true) || it.equals("hin", true) }
+        serverCheckResults["vidgold"] = "CHECKING"
+        serverCheckResults["4khub"] = "CHECKING"
+        io.submit {
+            val pool = Executors.newFixedThreadPool(4) { r -> Thread(r, "aktv-srv-precheck").apply { isDaemon = true } }
+            try {
+                // 1) VidGold check
+                pool.submit {
+                    val res = VidGolfClient.resolveDetailed(reqTitle)
+                    if (tok == serverPrecheckToken && !isDestroyed) {
+                        if (res.sources.isNotEmpty()) {
+                            synchronized(ogCache) { ogCache = (ogCache + res.sources).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" } }
+                            val s = res.sources.first()
+                            serverCheckResults["vidgold"] = "AVAIL|${s.quality} · ${s.language}"
+                        } else {
+                            serverCheckResults["vidgold"] = if (res.turnstileGated) "VERIFY|Turnstile Verification" else "NONE|No Cached Stream"
+                        }
+                        ui.post { serverPrecheckListener?.invoke() }
+                    }
+                }
+                // 2) 4k-Hub check (catalog + working mirror status)
+                pool.submit {
+                    val resolved4k = FourKHubClient.resolve(reqTitle, preferHi)
+                    if (tok == serverPrecheckToken && !isDestroyed) {
+                        if (resolved4k.isNotEmpty()) {
+                            ogCache = (ogCache + resolved4k).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
+                            val s = resolved4k.first()
+                            serverCheckResults["4khub"] = "AVAIL|${s.quality} · ${s.language}"
+                        } else if (FourKHubClient.hadQuotaExceeded(reqTitle)) {
+                            serverCheckResults["4khub"] = "NONE|Mirror Quota Exceeded"
+                        } else {
+                            serverCheckResults["4khub"] = "NONE|No Working Mirror"
+                        }
+                        ui.post { serverPrecheckListener?.invoke() }
+                    }
+                }
+                // 3) Nxsha directory + VidEmbed directory & health + top Nxsha server pre-probes
+                pool.submit {
+                    val nx = AutoEmbedClient.fetchNxshaServers(reqTitle)
+                    val dir = VidEmbedClient.fetchServerDirectory(reqTitle)
+                    val health = VidEmbedClient.fetchHealth(reqTitle)
+                    if (tok == serverPrecheckToken && !isDestroyed) {
+                        ui.post {
+                            nxshaServers = nx
+                            vidEmbedDirectory = dir
+                            vidEmbedHealth = health
+                            serverPrecheckListener?.invoke()
+                        }
+                        // Pre-probe the top Nxsha servers in parallel (non-interactive fast API probe) so availability shows before tapping!
+                        nx.take(6).forEach { entry ->
+                            val key = "nx:${entry.id}"
+                            serverCheckResults[key] = "CHECKING"
+                            pool.submit {
+                                val r = runCatching {
+                                    AutoEmbedClient.resolveNxshaServer(reqTitle, entry, preferHi, allowTmdbFetch = false, interactive = false)
+                                }.getOrNull()
+                                if (tok == serverPrecheckToken && !isDestroyed) {
+                                    if (r != null && r.sources.isNotEmpty()) {
+                                        ogCache = (ogCache + r.sources).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
+                                        val top = r.sources.first()
+                                        serverCheckResults[key] = "AVAIL|${top.quality} · ${top.language}"
+                                    } else {
+                                        serverCheckResults[key] = "NONE|No Direct Stream"
+                                    }
+                                    ui.post { serverPrecheckListener?.invoke() }
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            } finally {
+                pool.shutdown()
+            }
+        }
+    }
+
     private fun showQualityDialog() {
         val owner = player
         val container = LinearLayout(this).apply {
@@ -1696,12 +1792,15 @@ class MoviePlayerActivity : Activity() {
         if (warmedNx.isNotEmpty()) {
             ogCache = (ogCache + warmedNx).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
         }
-        val currentMaxH = owner?.trackSelectionParameters?.maxVideoHeight ?: Int.MAX_VALUE
-        val heights = LinkedHashSet<Int>()
+        val trackMapByTier = LinkedHashMap<Int, LinkedHashMap<androidx.media3.common.TrackGroup, MutableList<Int>>>()
         owner?.currentTracks?.groups?.filter { it.type == C.TRACK_TYPE_VIDEO }?.forEach { g ->
             for (i in 0 until g.length) {
-                val h = g.getTrackFormat(i).height
-                if (h >= 240) heights += h
+                val fmt = g.getTrackFormat(i)
+                if (fmt.width > 0 || fmt.height >= 240) {
+                    val (tier, _) = resolutionTier(fmt.width, fmt.height)
+                    val groupMap = trackMapByTier.getOrPut(tier) { LinkedHashMap() }
+                    groupMap.getOrPut(g.mediaTrackGroup) { ArrayList() }.add(i)
+                }
             }
         }
         val activeScraper = currentSource?.scraperName?.trim().orEmpty()
@@ -1717,28 +1816,30 @@ class MoviePlayerActivity : Activity() {
                 .distinctBy { "${it.language}|${it.quality}|${it.url}" }
         }
         val qualityOptions = mutableListOf<Pair<String, Int>>("Auto (Best)" to Int.MAX_VALUE)
-        val sortedHeights = if (heights.isNotEmpty()) {
-            heights.sortedDescending()
+        val sortedTiers = if (trackMapByTier.isNotEmpty()) {
+            trackMapByTier.keys.sortedDescending()
         } else {
-            val variantHeights = serverVariants.mapNotNull { v ->
+            val variantTiers = serverVariants.mapNotNull { v ->
                 when {
-                    v.quality.contains("2160") || v.quality.contains("4k", true) -> 2160
-                    v.quality.contains("1080") -> 1080
+                    v.quality.contains("2160") || v.quality.contains("2076") || v.quality.contains("4k", true) -> 2160
+                    v.quality.contains("1080") || v.quality.contains("1038") -> 1080
                     v.quality.contains("720") -> 720
                     v.quality.contains("480") -> 480
                     v.quality.contains("360") -> 360
                     else -> null
                 }
             }.distinct().sortedDescending()
-            if (variantHeights.size >= 2) variantHeights else listOf(1080, 720, 480, 360)
+            if (variantTiers.size >= 2) variantTiers else listOf(2160, 1080, 720, 480, 360)
         }
-        for (h in sortedHeights) {
-            val label = when {
-                h >= 2160 -> "4K (${h}p)"
-                h == 360 -> "360p · Data saver"
-                else -> "${h}p"
+        for (tier in sortedTiers) {
+            val label = when (tier) {
+                2160 -> "4K"
+                1080 -> "1080p"
+                720 -> "720p"
+                480 -> "480p"
+                else -> "360p · Data saver"
             }
-            qualityOptions += label to h
+            qualityOptions += label to tier
         }
 
         val listBox = LinearLayout(this).apply {
@@ -1849,7 +1950,7 @@ class MoviePlayerActivity : Activity() {
             interactiveRows += hubRow
         }
         for ((label, maxH) in qualityOptions) {
-            val active = if (maxH == Int.MAX_VALUE) currentMaxH == Int.MAX_VALUE else currentMaxH == maxH
+            val active = if (maxH == Int.MAX_VALUE) selectedQualityTier == null else selectedQualityTier == maxH
             val row = LinearLayout(this).apply {
                 id = View.generateViewId()
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -1858,13 +1959,13 @@ class MoviePlayerActivity : Activity() {
                 wireDialogRowFocus(
                     this,
                     active = active,
-                    baseStroke = if (active) 0xFFFFC46B.toInt() else 0x2CE7EDF4.toInt(),
-                    baseFill = if (active) 0xFF1F1B14.toInt() else 0xFF13141B.toInt(),
+                    baseStroke = if (active) 0xFFEAB308.toInt() else 0x2CE7EDF4.toInt(),
+                    baseFill = if (active) 0xFF1E1B12.toInt() else 0xFF13151C.toInt(),
                     radiusDp = 12f
                 )
                 setOnClickListener {
                     dialog?.dismiss()
-                    if (heights.size < 2 && maxH != Int.MAX_VALUE && serverVariants.size > 1) {
+                    if (trackMapByTier.size < 2 && maxH != Int.MAX_VALUE && serverVariants.size > 1) {
                         val currentLang = currentSource?.language.orEmpty()
                         val needle = if (maxH >= 2160) "2160" else "${maxH}"
                         val matchingVariant = serverVariants
@@ -1872,6 +1973,7 @@ class MoviePlayerActivity : Activity() {
                             .sortedByDescending { if (currentLang.isNotBlank() && it.language.equals(currentLang, true)) 1 else 0 }
                             .firstOrNull()
                         if (matchingVariant != null && matchingVariant.identity != currentSource?.identity) {
+                            selectedQualityTier = maxH
                             downSourceIdentities.remove(matchingVariant.identity)
                             softwareRetried.remove(matchingVariant.provider)
                             asyncCodecRetried.remove(matchingVariant.identity)
@@ -1885,14 +1987,30 @@ class MoviePlayerActivity : Activity() {
                     }
                     if (owner != null && player === owner) {
                         val b = owner.trackSelectionParameters.buildUpon()
+                        b.clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                        b.clearVideoSizeConstraints()
+                        b.setMaxVideoBitrate(Int.MAX_VALUE)
                         if (maxH == Int.MAX_VALUE) {
-                            b.clearVideoSizeConstraints()
+                            selectedQualityTier = null
+                            b.setForceHighestSupportedBitrate(false)
                         } else {
-                            b.setMaxVideoSize(Int.MAX_VALUE, maxH)
+                            selectedQualityTier = maxH
+                            val groupMap = trackMapByTier[maxH]
+                            if (!groupMap.isNullOrEmpty()) {
+                                // Lock the exact TrackSelectionOverride so 4K (3840x2076 @ 10.6M) plays
+                                // instead of ExoPlayer picking 1080p (1920x1038 @ 12.1M).
+                                b.setForceHighestSupportedBitrate(true)
+                                for ((group, indices) in groupMap) {
+                                    b.addOverride(TrackSelectionOverride(group, indices))
+                                }
+                            } else {
+                                b.setMaxVideoSize(Int.MAX_VALUE, if (maxH >= 2160) 2400 else maxH + 40)
+                            }
                         }
                         owner.trackSelectionParameters = b.build()
                     }
                     updateWatchTime()
+                    ui.postDelayed({ if (!isDestroyed) updateWatchTime() }, 550L)
                     Toast.makeText(this@MoviePlayerActivity, "Quality: $label", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -2215,8 +2333,8 @@ class MoviePlayerActivity : Activity() {
                     wireDialogRowFocus(
                         this,
                         active = false,
-                        baseStroke = 0x5538BDF8,
-                        baseFill = 0xFF101926.toInt(),
+                        baseStroke = 0x55EAB308,
+                        baseFill = 0xFF13151C.toInt(),
                         radiusDp = 12f
                     )
                     setOnClickListener {
@@ -2226,8 +2344,8 @@ class MoviePlayerActivity : Activity() {
                     }
                 }
                 altRow.addView(TextView(this@MoviePlayerActivity).apply {
-                    text = "Switch Server  ·  VidGolf  ·  Mahalala  ·  VidLink"
-                    textSize = 13f; setTextColor(0xFF38BDF8.toInt())
+                    text = "Switch Server  ·  VidGold  ·  Mahalala  ·  VidLink"
+                    textSize = 13f; setTextColor(0xFFFACC15.toInt())
                     typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
                 })
                 listBox.addView(altRow)
@@ -2276,6 +2394,8 @@ class MoviePlayerActivity : Activity() {
             subText: String,
             active: Boolean,
             isDown: Boolean,
+            badgeText: String = "Available",
+            badgeTone: Int = 0, // 0=available/emerald, 1=checking/gold, 2=down/red, 3=verify/amber
             onClick: () -> Unit
         ) {
             val card = LinearLayout(this).apply {
@@ -2284,40 +2404,58 @@ class MoviePlayerActivity : Activity() {
                 setPadding(px(14), px(12), px(14), px(12))
                 layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8) }
                 background = settingsPanelCard(
-                    strokeColor = if (active) 0xFFFFC46B.toInt() else if (isDown) 0xFF7F1D1D.toInt() else 0x2CE7EDF4.toInt(),
-                    fillColor = if (active) 0xFF1F1B14.toInt() else 0xFF13141B.toInt(),
+                    strokeColor = if (active) 0xFFEAB308.toInt() else if (isDown) 0xFF7F1D1D.toInt() else 0x2CE7EDF4.toInt(),
+                    fillColor = if (active) 0xFF1E1B12.toInt() else 0xFF13151C.toInt(),
                     radiusDp = 14f
                 )
                 setOnFocusChangeListener { v, focused ->
                     (v.background as? GradientDrawable)?.setStroke(px(1).coerceAtLeast(2),
-                        if (focused) 0xFFFFFFFF.toInt() else if (active) 0xFFFFC46B.toInt() else if (isDown) 0xFF7F1D1D.toInt() else 0x2CE7EDF4.toInt())
+                        if (focused) 0xFFFFFFFF.toInt() else if (active) 0xFFEAB308.toInt() else if (isDown) 0xFF7F1D1D.toInt() else 0x2CE7EDF4.toInt())
                 }
                 setOnClickListener { onClick() }
             }
             val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             left.addView(TextView(this).apply {
                 text = titleText; textSize = 15f
-                setTextColor(if (active) 0xFFFFC46B.toInt() else if (isDown) 0xFF9AA3AE.toInt() else Color.WHITE)
+                setTextColor(if (active) 0xFFFACC15.toInt() else if (isDown) 0xFF9AA3AE.toInt() else Color.WHITE)
                 typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
             })
             left.addView(TextView(this).apply {
                 text = subText; textSize = 12f; typeface = Typeface.MONOSPACE
-                setTextColor(if (isDown) 0xFFF87171.toInt() else 0xFF9AA3AE.toInt())
+                setTextColor(if (isDown) 0xFFF87171.toInt() else 0xFF94A3B8.toInt())
             })
             card.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
             when {
-                active -> card.addView(TextView(this).apply { text = "✓ Active"; textSize = 12f; setTextColor(0xFFFFC46B.toInt()) })
-                isDown -> card.addView(TextView(this).apply {
-                    text = "Down"; textSize = 11f; setTextColor(0xFFFCA5A5.toInt())
+                active -> card.addView(TextView(this).apply { text = "✓ Active"; textSize = 12f; setTextColor(0xFFFACC15.toInt()) })
+                isDown || badgeTone == 2 -> card.addView(TextView(this).apply {
+                    text = badgeText; textSize = 11f; setTextColor(0xFFFCA5A5.toInt())
                     setPadding(px(8), px(3), px(8), px(3))
                     background = GradientDrawable().apply {
                         cornerRadius = 6f * dp; setColor(0xFF450A0A.toInt())
                         setStroke(px(1), 0xFF991B1B.toInt())
                     }
                 })
-                else -> card.addView(TextView(this).apply { text = "Online"; textSize = 11f; setTextColor(0xFF34D399.toInt()) })
+                badgeTone == 1 -> card.addView(TextView(this).apply { text = badgeText; textSize = 11f; setTextColor(0xFFFDE68A.toInt()) })
+                badgeTone == 3 -> card.addView(TextView(this).apply { text = badgeText; textSize = 11f; setTextColor(0xFFFBBF24.toInt()) })
+                else -> card.addView(TextView(this).apply {
+                    text = badgeText; textSize = 11f; setTextColor(0xFF34D399.toInt())
+                    setPadding(px(8), px(3), px(8), px(3))
+                    background = GradientDrawable().apply {
+                        cornerRadius = 6f * dp; setColor(0x1E10B981)
+                        setStroke(px(1), 0x5534D399)
+                    }
+                })
             }
             listBox.addView(card)
+        }
+
+        fun formatCleanQual(q: String): String = when {
+            q.contains("2160") || q.contains("2076") || q.contains("4k", true) -> "4K"
+            q.contains("1080") || q.contains("1038") -> "1080p"
+            q.contains("720") -> "720p"
+            q.contains("480") -> "480p"
+            q.contains("360") -> "360p"
+            else -> q
         }
 
         fun renderDirectory(entries: List<VidEmbedClient.ServerEntry>, health: Map<String, VidEmbedClient.HealthResult>) {
@@ -2329,11 +2467,21 @@ class MoviePlayerActivity : Activity() {
             }
             val resolved = (ogCache + sources).distinctBy { it.identity }
             if (directSources.isEmpty() && resolved.none { it.scraperName.equals("VidGolf", true) }) {
+                val vgState = serverCheckResults["vidgold"].orEmpty()
+                val (vgSub, vgBadge, vgTone) = when {
+                    vgState.startsWith("AVAIL|") -> Triple(vgState.removePrefix("AVAIL|"), "✓ Stream Available", 0)
+                    vgState.startsWith("VERIFY|") -> Triple("Browser Turnstile verification required for this title", "Verification", 3)
+                    vgState.startsWith("NONE|") -> Triple(vgState.removePrefix("NONE|"), "Unavailable", 2)
+                    vgState == "CHECKING" -> Triple("Checking cached 4K / 1080p HLS streams…", "Checking…", 1)
+                    else -> Triple("Hindi / Multi  ·  4K / 1080p  ·  HLS Native", "Checking…", 1)
+                }
                 addServerCard(
                     "VidGold",
-                    "Hindi / Multi  ·  4K (2160p) / 1080p  ·  HLS Native",
+                    vgSub,
                     currentSource?.scraperName?.equals("VidGolf", true) == true,
-                    false
+                    vgTone == 2,
+                    badgeText = vgBadge,
+                    badgeTone = vgTone
                 ) {
                     dialog?.dismiss()
                     desiredPlay = true
@@ -2372,11 +2520,20 @@ class MoviePlayerActivity : Activity() {
                 }
             }
             if (directSources.isEmpty()) {
+                val hubState = serverCheckResults["4khub"].orEmpty()
+                val (hubSub, hubBadge, hubTone) = when {
+                    hubState.startsWith("AVAIL|") -> Triple(hubState.removePrefix("AVAIL|"), "✓ Stream Available", 0)
+                    hubState.startsWith("NONE|") -> Triple(hubState.removePrefix("NONE|"), "Unavailable", 2)
+                    hubState == "CHECKING" -> Triple("Checking 4kHdHub mirrors & quotas…", "Checking…", 1)
+                    else -> Triple("Direct 4kHdHub · Pick any file size & stay inside 4k-Hub", "Checking…", 1)
+                }
                 addServerCard(
                     "4k-Hub · Browse All 4K / 1080p Files",
-                    "Direct 4kHdHub · Pick any file size & stay inside 4k-Hub",
+                    hubSub,
                     currentSource?.scraperName?.contains("4k-Hub", true) == true,
-                    false
+                    hubTone == 2,
+                    badgeText = hubBadge,
+                    badgeTone = hubTone
                 ) {
                     dialog?.dismiss()
                     showFourKHubStreamsDialog()
@@ -2386,13 +2543,14 @@ class MoviePlayerActivity : Activity() {
                 if (FourKHubClient.isExpiredSignedUrl(src.url) && currentSource?.identity != src.identity) continue
                 val active = currentSource?.identity == src.identity
                 val isDown = downSourceIdentities.contains(src.identity)
-                val name = src.scraperName.removePrefix("VidEmbed · ").ifBlank { src.provider.label }
+                val name = src.scraperName.removePrefix("VidEmbed · ").replace("VidGolf", "VidGold", true).ifBlank { src.provider.label }
                 val audio = src.language.ifBlank { "Multi / Original" }
                 val isMkv = FrostMedia.isMatroskaSource(src)
-                val qual = (if (isMkv) src.quality.replace(Regex("""\s*·\s*MKV\b""", RegexOption.IGNORE_CASE), "").trim() else src.quality).ifBlank { "Auto" }
+                val rawQual = (if (isMkv) src.quality.replace(Regex("""\s*·\s*MKV\b""", RegexOption.IGNORE_CASE), "").trim() else src.quality).ifBlank { "Auto" }
+                val qual = formatCleanQual(rawQual)
                 val proto = if (isMkv) "MKV" else src.format.name
                 val detail = "$audio  ·  $qual  ·  $proto" + if (isDown) "  ·  Failed" else ""
-                addServerCard(name, detail, active, isDown) {
+                addServerCard(name, detail, active, isDown, badgeText = if (isDown) "Down" else "✓ Stream Available", badgeTone = if (isDown) 2 else 0) {
                     dialog?.dismiss()
                     downSourceIdentities.remove(src.identity)
                     softwareRetried.remove(src.provider)
@@ -2417,11 +2575,22 @@ class MoviePlayerActivity : Activity() {
                 val isMarkedOffline = statusLower == "offline" || statusLower == "down" ||
                     statusLower == "maintenance" || statusLower == "disabled"
                 val isDown = downSourceIdentities.contains(nx.id) || isMarkedOffline
+                val nxKey = "nx:${nx.id}"
+                val nxState = serverCheckResults[nxKey].orEmpty()
+                val (nxSub, nxBadge, nxTone) = when {
+                    isMarkedOffline -> Triple("${nx.language}  ·  Offline", "Down", 2)
+                    nxState.startsWith("AVAIL|") -> Triple(nxState.removePrefix("AVAIL|"), "✓ Stream Available", 0)
+                    nxState.startsWith("NONE|") -> Triple("${nx.language}  ·  Web Extract on Tap", "Tap to Load", 3)
+                    nxState == "CHECKING" -> Triple("${nx.language}  ·  Checking stream…", "Checking…", 1)
+                    else -> Triple("${nx.language}  ·  ${formatCleanQual(nx.quality)}  ·  Nxsha Native", if (isDown) "Down" else "Checking…", if (isDown) 2 else 1)
+                }
                 addServerCard(
                     nx.name,
-                    "${nx.language}  ·  ${nx.quality}  ·  Nxsha Native",
+                    nxSub,
                     active,
-                    isDown
+                    isDown && nxTone == 2,
+                    badgeText = nxBadge,
+                    badgeTone = nxTone
                 ) {
                     dialog?.dismiss()
                     desiredPlay = true
@@ -2535,8 +2704,19 @@ class MoviePlayerActivity : Activity() {
         serversDialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
         serversDialog.setContentView(container)
         serversDialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        serverPrecheckListener = {
+            if (serversDialog.isShowing && !isDestroyed) {
+                val focusedChild = listBox.findFocus()
+                val focusedIdx = (0 until listBox.childCount).firstOrNull { listBox.getChildAt(it) === focusedChild || listBox.getChildAt(it).hasFocus() } ?: -1
+                renderDirectory(vidEmbedDirectory, vidEmbedHealth)
+                if (focusedIdx >= 0 && focusedIdx < listBox.childCount) {
+                    listBox.getChildAt(focusedIdx).requestFocus()
+                }
+            }
+        }
+        serversDialog.setOnDismissListener { serverPrecheckListener = null }
         showDialog(serversDialog)
-        serversDialog.window?.setLayout(minOf(px(440), (resources.displayMetrics.widthPixels * 0.88f).toInt()), -2)
+        serversDialog.window?.setLayout(minOf(px(460), (resources.displayMetrics.widthPixels * 0.88f).toInt()), -2)
         focusFirstInteractive(listBox)
     }
 
