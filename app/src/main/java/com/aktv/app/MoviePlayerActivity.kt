@@ -142,6 +142,8 @@ class MoviePlayerActivity : Activity() {
     private var vidEmbedDirectory = emptyList<VidEmbedClient.ServerEntry>()
     private var vidEmbedHealth = emptyMap<String, VidEmbedClient.HealthResult>()
     private var nxshaServers = AutoEmbedClient.DEFAULT_NXSHA_SERVERS
+    private var activePrecheckPool: java.util.concurrent.ExecutorService? = null
+    private val constrainedTv by lazy { NativePlaybackPolicy.isConstrainedTv(this) }
     private val recovery = VodRecovery()
     private val spatialAudio by lazy { SpatialAudioEngine(this) }
     private val sourceRecovery = VodStartupPolicy()
@@ -271,10 +273,14 @@ class MoviePlayerActivity : Activity() {
             useArtwork = true
         }
         root.addView(view, FrameLayout.LayoutParams(-1, -1))
-        view.findViewById<DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)?.apply {
-            // Panchayat / KOSMA warm golden-amber timeline with luminous pearl scrubber.
-            setPlayedColor(0xFFF5B942.toInt()); setScrubberColor(0xFFFFFFFF.toInt())
-            setBufferedColor(0x66FFFFFF); setUnplayedColor(0x2AFFFFFF)
+        // Hide PlayerView's built-in bottom bar & duplicate progress bar so only our single golden vodScrubBar
+        // and non-overlapping bottom pill dock render cleanly.
+        view.findViewById<View>(androidx.media3.ui.R.id.exo_bottom_bar)?.visibility = View.GONE
+        view.findViewById<View>(androidx.media3.ui.R.id.exo_progress)?.visibility = View.GONE
+        for (hideId in listOf("exo_time", "exo_basic_controls", "exo_extra_controls")) {
+            val resId = resources.getIdentifier(hideId, "id", packageName)
+                .takeIf { it != 0 } ?: resources.getIdentifier(hideId, "id", "androidx.media3.ui")
+            if (resId != 0) view.findViewById<View>(resId)?.visibility = View.GONE
         }
         // Style center ExoPlayer transport controls with KOSMA tactile 3D glass & metallic bezel rims
         val kosmaPlayRing = GradientDrawable().apply {
@@ -422,7 +428,7 @@ class MoviePlayerActivity : Activity() {
         info.addView(status, LinearLayout.LayoutParams(-2, -2))
         val maxInfoWidth = (resources.displayMetrics.widthPixels - px(180)).coerceAtLeast(px(220)).coerceAtMost(px(680))
         overlay.addView(info, FrameLayout.LayoutParams(maxInfoWidth, -2, Gravity.BOTTOM or Gravity.START).apply {
-            leftMargin = px(if (compactH) 20 else 30); bottomMargin = px(if (compactH) 128 else 154)
+            leftMargin = px(if (compactH) 20 else 30); bottomMargin = px(if (compactH) 98 else 118)
         })
 
         // Always-visible Panchayat-style golden-amber timeline & timestamps directly inside overlay
@@ -491,7 +497,7 @@ class MoviePlayerActivity : Activity() {
         overlay.addView(scrubRow, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
             leftMargin = px(if (compactH) 18 else 28)
             rightMargin = px(if (compactH) 18 else 28)
-            bottomMargin = px(if (compactH) 90 else 112)
+            bottomMargin = px(if (compactH) 60 else 74)
         })
 
         // Panchayat-style bottom-right utility pill strip: Audio · Quality · IMAX · Screen · Next · Retry
@@ -541,7 +547,7 @@ class MoviePlayerActivity : Activity() {
         }
         retryPill.nextFocusRightId = retryPill.id
         overlay.addView(bottomDock, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply {
-            leftMargin = px(if (compactH) 18 else 28); rightMargin = px(if (compactH) 18 else 28); bottomMargin = px(if (compactH) 38 else 52)
+            leftMargin = px(if (compactH) 18 else 28); rightMargin = px(if (compactH) 18 else 28); bottomMargin = px(if (compactH) 14 else 20)
         })
 
         // VidRift white rounded "Skip intro" pill above bottom-right of scrub bar.
@@ -855,7 +861,10 @@ class MoviePlayerActivity : Activity() {
         if (directSources.isEmpty()) {
             loadMovieRuntime()
             begin(provider)
-            precheckAllServersIfNeeded()
+            // Defer background multi-server precheck by 3.5s so initial stream resolution & decoder startup get 100% CPU/network priority.
+            ui.postDelayed({
+                if (foreground && !isDestroyed && !isFinishing) precheckAllServersIfNeeded()
+            }, 3_500L)
             loadEpisodes()
         } else {
             begin(provider)
@@ -1091,7 +1100,7 @@ class MoviePlayerActivity : Activity() {
                     preferAvc = false,
                     maxBitrate = Int.MAX_VALUE,
                     maxFrameRate = Int.MAX_VALUE,
-                    bufferBytes = if (television) 32 * 1024 * 1024 else maxOf(baseProfile.bufferBytes, 64 * 1024 * 1024)
+                    bufferBytes = if (constrainedTv) 18 * 1024 * 1024 else if (television) 24 * 1024 * 1024 else maxOf(baseProfile.bufferBytes, 64 * 1024 * 1024)
                 )
                 source.hevc == true || forceAsync -> baseProfile.copy(
                     synchronous = if (forceAsync) false else baseProfile.synchronous,
@@ -1817,181 +1826,246 @@ class MoviePlayerActivity : Activity() {
         else -> 360 to "360p"
     }
 
+    private fun cancelActivePrecheck() {
+        serverPrecheckToken++
+        val old = activePrecheckPool
+        activePrecheckPool = null
+        runCatching { old?.shutdownNow() }
+    }
+
     private fun precheckAllServersIfNeeded(force: Boolean = false) {
         if (directSources.isNotEmpty() || title.id <= 0) return
         if (!force && serverCheckResults.isNotEmpty()) return
-        val tok = ++serverPrecheckToken
+        cancelActivePrecheck()
+        val tok = serverPrecheckToken
         val reqTitle = title
         val preferHi = prefs.getString("preferred_audio_lang", "hi").orEmpty().let { it.isBlank() || it.equals("hi", true) || it.equals("hin", true) }
-        for (k in listOf("vidgold", "4khub", "vidlink", "vidrift", "hdplay4u", "prov:tgflix", "prov:tgout")) {
+        for (k in listOf("vidgold", "4khub", "vidlink", "hdplay4u", "prov:tgflix", "prov:tgout")) {
             serverCheckResults[k] = "CHECKING"
         }
-        io.submit {
-            val pool = Executors.newFixedThreadPool(6) { r -> Thread(r, "aktv-srv-precheck").apply { isDaemon = true } }
-            fun verifyHostAlive(candidates: List<FrostSource>, waitSec: Long = 3L): List<FrostSource> {
-                if (candidates.isEmpty()) return emptyList()
-                val reps = candidates.distinctBy { s ->
-                    runCatching { java.net.URI(s.url).host?.lowercase(Locale.US) }.getOrNull().orEmpty().ifBlank { s.identity }
-                }
-                val aliveHosts = FrostPreflight.keep(reps, maxWaitSeconds = waitSec)
-                    .map { s -> runCatching { java.net.URI(s.url).host?.lowercase(Locale.US) }.getOrNull().orEmpty().ifBlank { s.identity } }
-                    .toSet()
-                if (aliveHosts.isEmpty()) return emptyList()
-                return candidates.filter { s ->
-                    val h = runCatching { java.net.URI(s.url).host?.lowercase(Locale.US) }.getOrNull().orEmpty().ifBlank { s.identity }
-                    h in aliveHosts
+        for (vr in VidRiftClient.SERVERS) {
+            serverCheckResults["vr:${vr.id}"] = "CHECKING"
+        }
+        val workerThreads = if (constrainedTv) 3 else 5
+        val pool = Executors.newFixedThreadPool(workerThreads) { r ->
+            Thread(r, "aktv-srv-precheck").apply { isDaemon = true }
+        }
+        activePrecheckPool = pool
+
+        fun verifyHostAlive(candidates: List<FrostSource>, waitSec: Long = 3L): List<FrostSource> {
+            if (candidates.isEmpty()) return emptyList()
+            val reps = candidates.distinctBy { s ->
+                runCatching { java.net.URI(s.url.substringBefore('#')).host?.lowercase(Locale.US) }.getOrNull().orEmpty().ifBlank { s.identity }
+            }
+            val aliveHosts = FrostPreflight.keep(reps, maxWaitSeconds = waitSec)
+                .map { s -> runCatching { java.net.URI(s.url.substringBefore('#')).host?.lowercase(Locale.US) }.getOrNull().orEmpty().ifBlank { s.identity } }
+                .toSet()
+            if (aliveHosts.isEmpty()) return emptyList()
+            return candidates.filter { s ->
+                val h = runCatching { java.net.URI(s.url.substringBefore('#')).host?.lowercase(Locale.US) }.getOrNull().orEmpty().ifBlank { s.identity }
+                h in aliveHosts
+            }
+        }
+        fun cacheVerified(found: List<FrostSource>) {
+            if (found.isEmpty()) return
+            synchronized(this@MoviePlayerActivity) {
+                ogCache = (ogCache + found).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
+            }
+        }
+        fun cleanQ(q: String): String = when {
+            q.contains("2160") || q.contains("2076") || q.contains("4k", true) -> "4K"
+            q.contains("1080") || q.contains("1038") -> "1080p"
+            q.contains("720") -> "720p"
+            q.contains("480") -> "480p"
+            q.contains("360") -> "360p"
+            else -> q.ifBlank { "HD" }
+        }
+        fun activeCheck() = tok == serverPrecheckToken && foreground && !isDestroyed && !isFinishing
+
+        // Seed instant results from any sources OgNative.resolve() already verified during initial playback!
+        val alreadyCached = synchronized(this@MoviePlayerActivity) { (ogCache + sources).toList() }
+        if (!force && alreadyCached.isNotEmpty()) {
+            alreadyCached.firstOrNull { it.scraperName.equals("VidGolf", true) }?.let { s ->
+                serverCheckResults["vidgold"] = "AVAIL|${cleanQ(s.quality)} · ${s.language}"
+            }
+            alreadyCached.firstOrNull { it.scraperName.contains("4k-Hub", true) }?.let { s ->
+                serverCheckResults["4khub"] = "AVAIL|${cleanQ(s.quality)} · ${s.language}"
+            }
+            alreadyCached.firstOrNull { it.scraperName.equals("VidLink", true) }?.let { s ->
+                serverCheckResults["vidlink"] = "AVAIL|${cleanQ(s.quality)} · ${s.language}"
+            }
+            alreadyCached.firstOrNull { it.scraperName.contains("IMAX", true) || it.scraperName.contains("HDPlay4u", true) }?.let { s ->
+                serverCheckResults["hdplay4u"] = "AVAIL|${cleanQ(s.quality)} · ${s.language}"
+            }
+            for (vr in VidRiftClient.SERVERS) {
+                val vrCached = alreadyCached.filter { it.scraperName.equals(vr.scraperName, true) }
+                if (vrCached.isNotEmpty()) {
+                    serverCheckResults["vr:${vr.id}"] = "AVAIL|${VidRiftClient.summarizeServerSources(vrCached)}"
                 }
             }
-            fun cacheVerified(found: List<FrostSource>) {
-                if (found.isEmpty()) return
-                synchronized(this@MoviePlayerActivity) {
-                    ogCache = (ogCache + found).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
+        }
+
+        // 1) VidGold verified manifest + disguised .jpg fMP4 segment check
+        if (serverCheckResults["vidgold"] == "CHECKING") {
+            pool.execute {
+                if (!activeCheck()) return@execute
+                val res = VidGolfClient.resolveDetailed(reqTitle)
+                val verified = FrostPreflight.keep(res.sources, maxWaitSeconds = 4L)
+                if (activeCheck()) {
+                    if (verified.isNotEmpty()) {
+                        cacheVerified(verified)
+                        val s = verified.first()
+                        serverCheckResults["vidgold"] = "AVAIL|${cleanQ(s.quality)} · ${s.language}"
+                    } else {
+                        serverCheckResults["vidgold"] = if (res.turnstileGated) "VERIFY|Turnstile Verification" else "NONE|No Playable Stream"
+                    }
+                    ui.post { serverPrecheckListener?.invoke() }
                 }
             }
-            fun cleanQ(q: String): String = when {
-                q.contains("2160") || q.contains("2076") || q.contains("4k", true) -> "4K"
-                q.contains("1080") || q.contains("1038") -> "1080p"
-                q.contains("720") -> "720p"
-                q.contains("480") -> "480p"
-                q.contains("360") -> "360p"
-                else -> q.ifBlank { "HD" }
+        }
+
+        // 2) 4k-Hub verified mirror (Direct + TBOX CloudServer) & quota check
+        if (serverCheckResults["4khub"] == "CHECKING") {
+            pool.execute {
+                if (!activeCheck()) return@execute
+                val resolved4k = verifyHostAlive(FourKHubClient.resolve(reqTitle, preferHi), waitSec = 3L)
+                if (activeCheck()) {
+                    if (resolved4k.isNotEmpty()) {
+                        cacheVerified(resolved4k)
+                        val has4k = resolved4k.any { it.quality.contains("2160") || it.quality.contains("4K", true) }
+                        val s = resolved4k.first()
+                        val topQ = if (has4k) "4K" else cleanQ(s.quality)
+                        serverCheckResults["4khub"] = "AVAIL|$topQ · ${s.language}"
+                    } else if (FourKHubClient.hadQuotaExceeded(reqTitle)) {
+                        serverCheckResults["4khub"] = "NONE|Mirror Quota Exceeded"
+                    } else {
+                        serverCheckResults["4khub"] = "NONE|No Working Mirror"
+                    }
+                    ui.post { serverPrecheckListener?.invoke() }
+                }
             }
-            try {
-                // 1) VidGold verified manifest + disguised .jpg fMP4 segment check
-                pool.submit {
-                    val res = VidGolfClient.resolveDetailed(reqTitle)
-                    val verified = FrostPreflight.keep(res.sources, maxWaitSeconds = 4L)
-                    if (tok == serverPrecheckToken && !isDestroyed) {
-                        if (verified.isNotEmpty()) {
-                            cacheVerified(verified)
-                            val s = verified.first()
-                            serverCheckResults["vidgold"] = "AVAIL|${cleanQ(s.quality)} · ${s.language}"
-                        } else {
-                            serverCheckResults["vidgold"] = if (res.turnstileGated) "VERIFY|Turnstile Verification" else "NONE|No Playable Stream"
-                        }
-                        ui.post { serverPrecheckListener?.invoke() }
+        }
+
+        // 3) All VidRift servers (BigBang 3-source 4K, Rigel 4K & Hindi, Polaris, Orion, Titan, Atlas, Lyra, Hindi, Evion, Vexon, Vela)
+        for (vr in VidRiftClient.SERVERS) {
+            val vrKey = "vr:${vr.id}"
+            if (serverCheckResults[vrKey] != "CHECKING") continue
+            pool.execute {
+                if (!activeCheck()) return@execute
+                val raw = runCatching { VidRiftClient.resolveServer(reqTitle, vr.id, preferHi, forceFresh = force) }.getOrDefault(emptyList())
+                val verified = verifyHostAlive(raw, waitSec = 3L)
+                if (activeCheck()) {
+                    if (verified.isNotEmpty()) {
+                        cacheVerified(verified)
+                        serverCheckResults[vrKey] = "AVAIL|${VidRiftClient.summarizeServerSources(verified)}"
+                    } else if (VidRiftClient.isServerMarkedOffline(reqTitle, vr.id)) {
+                        serverCheckResults[vrKey] = "NONE|Offline"
+                    } else {
+                        serverCheckResults[vrKey] = "NONE|No Stream for This Title"
                     }
+                    ui.post { serverPrecheckListener?.invoke() }
                 }
-                // 2) 4k-Hub verified mirror & quota check
-                pool.submit {
-                    val resolved4k = verifyHostAlive(FourKHubClient.resolve(reqTitle, preferHi), waitSec = 3L)
-                    if (tok == serverPrecheckToken && !isDestroyed) {
-                        if (resolved4k.isNotEmpty()) {
-                            cacheVerified(resolved4k)
-                            val s = resolved4k.first()
-                            serverCheckResults["4khub"] = "AVAIL|${cleanQ(s.quality)} · ${s.language}"
-                        } else if (FourKHubClient.hadQuotaExceeded(reqTitle)) {
-                            serverCheckResults["4khub"] = "NONE|Mirror Quota Exceeded"
-                        } else {
-                            serverCheckResults["4khub"] = "NONE|No Working Mirror"
-                        }
-                        ui.post { serverPrecheckListener?.invoke() }
+            }
+        }
+
+        // 4) VidLink & IMAX HD (HDPlay4u)
+        for ((key, resolver) in listOf<Pair<String, () -> List<FrostSource>>>(
+            "vidlink" to { VidLinkClient.resolveDefault(reqTitle) },
+            "hdplay4u" to { HdPlay4uClient.resolve(reqTitle) }
+        )) {
+            if (serverCheckResults[key] != "CHECKING") continue
+            pool.execute {
+                if (!activeCheck()) return@execute
+                val verified = verifyHostAlive(runCatching { resolver() }.getOrDefault(emptyList()), waitSec = 3L)
+                if (activeCheck()) {
+                    if (verified.isNotEmpty()) {
+                        cacheVerified(verified)
+                        val top = verified.first()
+                        serverCheckResults[key] = "AVAIL|${cleanQ(top.quality)} · ${top.language}"
+                    } else {
+                        serverCheckResults[key] = "NONE|No Stream for This Title"
                     }
+                    ui.post { serverPrecheckListener?.invoke() }
                 }
-                // 3) VidLink (4K / 1080p / 720p / 480p), VidRift, and IMAX HD (HDPlay4u)
-                for ((key, resolver) in listOf<Pair<String, () -> List<FrostSource>>>(
-                    "vidlink" to { VidLinkClient.resolveDefault(reqTitle) },
-                    "vidrift" to { VidRiftClient.resolve(reqTitle) },
-                    "hdplay4u" to { HdPlay4uClient.resolve(reqTitle) }
-                )) {
-                    pool.submit {
-                        val verified = verifyHostAlive(runCatching { resolver() }.getOrDefault(emptyList()), waitSec = 3L)
-                        if (tok == serverPrecheckToken && !isDestroyed) {
-                            if (verified.isNotEmpty()) {
-                                cacheVerified(verified)
-                                val top = verified.first()
-                                serverCheckResults[key] = "AVAIL|${cleanQ(top.quality)} · ${top.language}"
-                            } else {
-                                serverCheckResults[key] = "NONE|No Stream for This Title"
-                            }
-                            ui.post { serverPrecheckListener?.invoke() }
-                        }
+            }
+        }
+
+        // 5) TG FROST & TG OUT native fallbacks
+        for (prov in listOf(FrostProvider.FROST, FrostProvider.OUT)) {
+            val pKey = "prov:${prov.id}"
+            pool.execute {
+                if (!activeCheck()) return@execute
+                val found = verifyHostAlive(runCatching { TgNative.resolve(reqTitle, prov) }.getOrDefault(emptyList()), waitSec = 2L)
+                if (activeCheck()) {
+                    if (found.isNotEmpty()) {
+                        val top = found.first()
+                        serverCheckResults[pKey] = "AVAIL|${cleanQ(top.quality)} · ${top.language.ifBlank { "Original" }}"
+                    } else {
+                        serverCheckResults[pKey] = "NONE|No Stream Available"
                     }
+                    ui.post { serverPrecheckListener?.invoke() }
                 }
-                // 4) TG FROST & TG OUT native fallback verification (never show false "Available" on 404/empty)
-                for (prov in listOf(FrostProvider.FROST, FrostProvider.OUT)) {
-                    val pKey = "prov:${prov.id}"
-                    pool.submit {
-                        val found = verifyHostAlive(runCatching { TgNative.resolve(reqTitle, prov) }.getOrDefault(emptyList()), waitSec = 2L)
-                        if (tok == serverPrecheckToken && !isDestroyed) {
-                            if (found.isNotEmpty()) {
-                                val top = found.first()
-                                serverCheckResults[pKey] = "AVAIL|${cleanQ(top.quality)} · ${top.language.ifBlank { "Original" }}"
-                            } else {
-                                serverCheckResults[pKey] = "NONE|No Stream Available"
-                            }
-                            ui.post { serverPrecheckListener?.invoke() }
-                        }
-                    }
+            }
+        }
+
+        // 6) Nxsha servers + VidEmbed directory (flat sequential batches — zero nested pool deadlocks)
+        pool.execute {
+            if (!activeCheck()) return@execute
+            val nx = AutoEmbedClient.fetchNxshaServers(reqTitle)
+            val dir = VidEmbedClient.fetchServerDirectory(reqTitle)
+            val health = VidEmbedClient.fetchHealth(reqTitle)
+            if (!activeCheck()) return@execute
+            nx.forEach { entry ->
+                val st = entry.status.trim().lowercase(Locale.US)
+                val offline = st == "offline" || st == "down" || st == "maintenance" || st == "disabled"
+                serverCheckResults["nx:${entry.id}"] = if (offline) "NONE|Offline" else "CHECKING"
+            }
+            dir.forEach { entry ->
+                val reachable = health[entry.id]?.reachable != false
+                serverCheckResults["ve:${entry.id}"] = if (!reachable) "NONE|Offline" else "CHECKING"
+            }
+            ui.post {
+                if (!activeCheck()) return@post
+                nxshaServers = nx
+                vidEmbedDirectory = dir
+                vidEmbedHealth = health
+                serverPrecheckListener?.invoke()
+            }
+            for (entry in nx) {
+                val nxKey = "nx:${entry.id}"
+                if (serverCheckResults[nxKey] != "CHECKING" || !activeCheck()) continue
+                val r = runCatching {
+                    AutoEmbedClient.resolveNxshaServer(reqTitle, entry, preferHi, allowTmdbFetch = false, interactive = false)
+                }.getOrNull()
+                val verified = if (r != null) verifyHostAlive(r.sources, waitSec = 2L) else emptyList()
+                if (!activeCheck()) return@execute
+                if (verified.isNotEmpty()) {
+                    cacheVerified(verified)
+                    val top = verified.first()
+                    serverCheckResults[nxKey] = "AVAIL|${cleanQ(top.quality)} · ${top.language}"
+                } else if (r?.embedUrl != null) {
+                    serverCheckResults[nxKey] = "VERIFY|Embed Stream on Tap"
+                } else {
+                    serverCheckResults[nxKey] = "NONE|No Stream for Title"
                 }
-                // 5) ALL Nxsha servers + ALL VidEmbed directory entries actively checked for actual playable streams!
-                pool.submit {
-                    val nx = AutoEmbedClient.fetchNxshaServers(reqTitle)
-                    val dir = VidEmbedClient.fetchServerDirectory(reqTitle)
-                    val health = VidEmbedClient.fetchHealth(reqTitle)
-                    if (tok == serverPrecheckToken && !isDestroyed) {
-                        nx.forEach { entry ->
-                            val st = entry.status.trim().lowercase(Locale.US)
-                            val offline = st == "offline" || st == "down" || st == "maintenance" || st == "disabled"
-                            serverCheckResults["nx:${entry.id}"] = if (offline) "NONE|Offline" else "CHECKING"
-                        }
-                        dir.forEach { entry ->
-                            val reachable = health[entry.id]?.reachable != false
-                            serverCheckResults["ve:${entry.id}"] = if (!reachable) "NONE|Offline" else "CHECKING"
-                        }
-                        ui.post {
-                            nxshaServers = nx
-                            vidEmbedDirectory = dir
-                            vidEmbedHealth = health
-                            serverPrecheckListener?.invoke()
-                        }
-                        for (entry in nx) {
-                            val nxKey = "nx:${entry.id}"
-                            if (serverCheckResults[nxKey] != "CHECKING") continue
-                            pool.submit {
-                                val r = runCatching {
-                                    AutoEmbedClient.resolveNxshaServer(reqTitle, entry, preferHi, allowTmdbFetch = false, interactive = false)
-                                }.getOrNull()
-                                val verified = if (r != null) verifyHostAlive(r.sources, waitSec = 2L) else emptyList()
-                                if (tok == serverPrecheckToken && !isDestroyed) {
-                                    if (verified.isNotEmpty()) {
-                                        cacheVerified(verified)
-                                        val top = verified.first()
-                                        serverCheckResults[nxKey] = "AVAIL|${cleanQ(top.quality)} · ${top.language}"
-                                    } else if (r?.embedUrl != null) {
-                                        serverCheckResults[nxKey] = "VERIFY|Embed Stream on Tap"
-                                    } else {
-                                        serverCheckResults[nxKey] = "NONE|No Stream for Title"
-                                    }
-                                    ui.post { serverPrecheckListener?.invoke() }
-                                }
-                            }
-                        }
-                        for (entry in dir) {
-                            val veKey = "ve:${entry.id}"
-                            if (serverCheckResults[veKey] != "CHECKING") continue
-                            pool.submit {
-                                val fetched = verifyHostAlive(
-                                    runCatching { VidEmbedClient.resolveEmbedServer(entry, reqTitle) }.getOrDefault(emptyList()),
-                                    waitSec = 2L
-                                )
-                                if (tok == serverPrecheckToken && !isDestroyed) {
-                                    if (fetched.isNotEmpty()) {
-                                        cacheVerified(fetched)
-                                        val top = fetched.first()
-                                        serverCheckResults[veKey] = "AVAIL|${cleanQ(top.quality)} · ${top.language.ifBlank { "Original" }}"
-                                    } else {
-                                        serverCheckResults[veKey] = "NONE|No Stream for Title"
-                                    }
-                                    ui.post { serverPrecheckListener?.invoke() }
-                                }
-                            }
-                        }
-                    }
+                ui.post { serverPrecheckListener?.invoke() }
+            }
+            for (entry in dir) {
+                val veKey = "ve:${entry.id}"
+                if (serverCheckResults[veKey] != "CHECKING" || !activeCheck()) continue
+                val fetched = verifyHostAlive(
+                    runCatching { VidEmbedClient.resolveEmbedServer(entry, reqTitle) }.getOrDefault(emptyList()),
+                    waitSec = 2L
+                )
+                if (!activeCheck()) return@execute
+                if (fetched.isNotEmpty()) {
+                    cacheVerified(fetched)
+                    val top = fetched.first()
+                    serverCheckResults[veKey] = "AVAIL|${cleanQ(top.quality)} · ${top.language.ifBlank { "Original" }}"
+                } else {
+                    serverCheckResults[veKey] = "NONE|No Stream for Title"
                 }
-            } catch (_: Throwable) {
-            } finally {
-                pool.shutdown()
+                ui.post { serverPrecheckListener?.invoke() }
             }
         }
     }
@@ -2050,20 +2124,21 @@ class MoviePlayerActivity : Activity() {
                 .distinctBy { "${it.language}|${it.quality}|${it.url}" }
         }
         val qualityOptions = mutableListOf<Pair<String, Int>>("Auto (Best)" to Int.MAX_VALUE)
-        val sortedTiers = if (trackMapByTier.isNotEmpty()) {
-            trackMapByTier.keys.sortedDescending()
-        } else {
-            val variantTiers = serverVariants.mapNotNull { v ->
-                when {
-                    v.quality.contains("2160") || v.quality.contains("2076") || v.quality.contains("4k", true) -> 2160
-                    v.quality.contains("1080") || v.quality.contains("1038") -> 1080
-                    v.quality.contains("720") -> 720
-                    v.quality.contains("480") -> 480
-                    v.quality.contains("360") -> 360
-                    else -> null
-                }
-            }.distinct().sortedDescending()
-            if (variantTiers.size >= 2) variantTiers else listOf(2160, 1080, 720, 480, 360)
+        val variantTiers = serverVariants.mapNotNull { v ->
+            when {
+                v.quality.contains("2160") || v.quality.contains("2076") || v.quality.contains("4k", true) -> 2160
+                v.quality.contains("1080") || v.quality.contains("1038") -> 1080
+                v.quality.contains("720") -> 720
+                v.quality.contains("480") -> 480
+                v.quality.contains("360") -> 360
+                else -> null
+            }
+        }.distinct().sortedDescending()
+        val sortedTiers = when {
+            trackMapByTier.size >= 2 -> (trackMapByTier.keys + variantTiers).distinct().sortedDescending()
+            variantTiers.size >= 2 -> (trackMapByTier.keys + variantTiers).distinct().sortedDescending()
+            trackMapByTier.isNotEmpty() -> trackMapByTier.keys.sortedDescending()
+            else -> listOf(2160, 1080, 720, 480, 360)
         }
         for (tier in sortedTiers) {
             val label = when (tier) {
@@ -2091,7 +2166,7 @@ class MoviePlayerActivity : Activity() {
             for (variant in serverVariants) {
                 val active = currentSource?.identity == variant.identity
                 val isMkv = FrostMedia.isMatroskaSource(variant)
-                val cleanQual = if (isMkv) variant.quality.replace(Regex("""\s*·\s*MKV\b""", RegexOption.IGNORE_CASE), "").trim() else variant.quality
+                val cleanQual = variant.quality.replace(Regex("""\s*·\s*(?:MKV|MP4)\b""", RegexOption.IGNORE_CASE), "").trim()
                 val langPrefix = variant.language.takeIf { it.isNotBlank() && !cleanQual.contains(it, true) }?.let { "$it : " }.orEmpty()
                 val titleText = "$langPrefix${cleanQual.ifBlank { "Auto" }}"
                 val protoLabel = if (isMkv) "MKV" else variant.format.name
@@ -2591,6 +2666,7 @@ class MoviePlayerActivity : Activity() {
     }
 
     private fun showServersPanel() {
+        precheckAllServersIfNeeded()
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = settingsPanelCard()
@@ -2760,8 +2836,8 @@ class MoviePlayerActivity : Activity() {
                 val (hubSub, hubBadge, hubTone) = when {
                     hubState.startsWith("AVAIL|") -> Triple(hubState.removePrefix("AVAIL|"), "✓ Stream Available", 0)
                     hubState.startsWith("NONE|") -> Triple(hubState.removePrefix("NONE|"), "Unavailable", 2)
-                    hubState == "CHECKING" -> Triple("Checking 4kHdHub mirrors & quotas…", "Checking…", 1)
-                    else -> Triple("Direct 4kHdHub · Pick any file size & stay inside 4k-Hub", "Checking…", 1)
+                    hubState == "CHECKING" -> Triple("Checking 4kHdHub Direct & TBOX 4K mirrors…", "Checking…", 1)
+                    else -> Triple("Direct 4kHdHub · Pick any 4K / 1080p file size", "Checking…", 1)
                 }
                 addServerCard(
                     "4k-Hub · Browse All 4K / 1080p Files",
@@ -2774,23 +2850,83 @@ class MoviePlayerActivity : Activity() {
                     dialog?.dismiss()
                     showFourKHubStreamsDialog()
                 }
+
+                // All VidRift servers (BigBang 3-source 4K, Rigel 4K & Hindi, Polaris, Orion, Titan, Atlas, Lyra, Hindi, Evion, Vexon, Vela)
+                for (vr in VidRiftClient.SERVERS) {
+                    val vrKey = "vr:${vr.id}"
+                    val vrCached = resolved.filter { it.scraperName.equals(vr.scraperName, true) && !downSourceIdentities.contains(it.identity) }
+                    val vrState = serverCheckResults[vrKey].orEmpty()
+                    val active = currentSource?.scraperName?.equals(vr.scraperName, true) == true
+                    val (vrSub, vrBadge, vrTone) = when {
+                        vrCached.isNotEmpty() -> Triple("${VidRiftClient.summarizeServerSources(vrCached)}  ·  ${vr.protocol}", "✓ Stream Available", 0)
+                        vrState.startsWith("AVAIL|") -> Triple("${vrState.removePrefix("AVAIL|")}  ·  ${vr.protocol}", "✓ Stream Available", 0)
+                        vrState.startsWith("NONE|") -> Triple("${vrState.removePrefix("NONE|")}  ·  ${vr.protocol}", "Unavailable", 2)
+                        else -> Triple("${vr.defaultHint}  ·  Checking…", "Checking…", 1)
+                    }
+                    addServerCard(
+                        vr.scraperName,
+                        vrSub,
+                        active,
+                        vrTone == 2 && !active,
+                        badgeText = vrBadge,
+                        badgeTone = vrTone
+                    ) {
+                        dialog?.dismiss()
+                        desiredPlay = true
+                        pinnedOg = true
+                        startupAt = SystemClock.elapsedRealtime()
+                        val cachedVariants = (ogCache + sources).filter { it.scraperName.equals(vr.scraperName, true) }
+                        if (cachedVariants.isNotEmpty()) {
+                            downSourceIdentities.removeAll { id -> cachedVariants.any { it.identity == id } }
+                            softwareRetried.remove(FrostProvider.OG)
+                            begin(FrostProvider.OG, cachedVariants.first(), overrideSources = cachedVariants)
+                        } else {
+                            message("Connecting ${vr.scraperName}…", true)
+                            val reqTitle = title
+                            io.submit {
+                                val fetched = runCatching {
+                                    VidRiftClient.resolveServer(reqTitle, vr.id, preferHiDir, forceFresh = false)
+                                }.getOrDefault(emptyList())
+                                ui.post {
+                                    if (!this@MoviePlayerActivity.foreground || isDestroyed || title != reqTitle) return@post
+                                    if (fetched.isNotEmpty()) {
+                                        ogCache = (fetched + ogCache).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
+                                        serverCheckResults[vrKey] = "AVAIL|${VidRiftClient.summarizeServerSources(fetched)}"
+                                        begin(FrostProvider.OG, fetched.first(), overrideSources = fetched)
+                                    } else {
+                                        spinner.visibility = View.GONE
+                                        serverCheckResults[vrKey] = "NONE|No Stream for This Title"
+                                        Toast.makeText(this@MoviePlayerActivity, "${vr.scraperName} has no stream for this title.", Toast.LENGTH_SHORT).show()
+                                        showServersPanel()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
-            for (src in resolved) {
-                if (FourKHubClient.isExpiredSignedUrl(src.url) && currentSource?.identity != src.identity) continue
-                val active = currentSource?.identity == src.identity
-                val isDown = downSourceIdentities.contains(src.identity)
+            val groupedResolved = resolved
+                .filter { src ->
+                    !(FourKHubClient.isExpiredSignedUrl(src.url) && currentSource?.identity != src.identity) &&
+                        (directSources.isNotEmpty() || (!src.scraperName.startsWith("VidRift · ", true) && !src.scraperName.contains("4k-Hub", true)))
+                }
+                .groupBy { it.scraperName.ifBlank { it.provider.label }.lowercase(Locale.US) }
+            for ((_, group) in groupedResolved) {
+                val src = group.firstOrNull { currentSource?.identity == it.identity } ?: group.first()
+                val active = group.any { currentSource?.identity == it.identity }
+                val isDown = group.all { downSourceIdentities.contains(it.identity) }
                 val name = src.scraperName.removePrefix("VidEmbed · ").replace("VidGolf", "VidGold", true).ifBlank { src.provider.label }
                 val audio = src.language.ifBlank { "Multi / Original" }
                 val isMkv = FrostMedia.isMatroskaSource(src)
-                val rawQual = (if (isMkv) src.quality.replace(Regex("""\s*·\s*MKV\b""", RegexOption.IGNORE_CASE), "").trim() else src.quality).ifBlank { "Auto" }
+                val rawQual = src.quality.replace(Regex("""\s*·\s*(?:MKV|MP4)\b""", RegexOption.IGNORE_CASE), "").trim().ifBlank { "Auto" }
                 val qual = formatCleanQual(rawQual)
                 val proto = if (isMkv) "MKV" else src.format.name
-                val detail = "$audio  ·  $qual  ·  $proto" + if (isDown) "  ·  Failed" else ""
+                val variantsNote = if (group.size > 1) "  ·  ${group.size} Tiers" else ""
+                val detail = "$audio  ·  $qual  ·  $proto$variantsNote" + if (isDown) "  ·  Failed" else ""
                 addServerCard(name, detail, active, isDown, badgeText = if (isDown) "Down" else "✓ Stream Available", badgeTone = if (isDown) 2 else 0) {
                     dialog?.dismiss()
-                    downSourceIdentities.remove(src.identity)
+                    group.forEach { downSourceIdentities.remove(it.identity); asyncCodecRetried.remove(it.identity) }
                     softwareRetried.remove(src.provider)
-                    asyncCodecRetried.remove(src.identity)
                     desiredPlay = true
                     pinnedOg = src.provider == FrostProvider.OG
                     startupAt = SystemClock.elapsedRealtime()
@@ -3581,6 +3717,7 @@ class MoviePlayerActivity : Activity() {
         // Detach the SurfaceView before revealing the detail screen, including on older TV firmware.
         if (initialized) {
             captureProgress(); foreground = false; generation++
+            cancelActivePrecheck()
             lookup?.cancel(true); runtimeLookup?.cancel(true); runtimeLookup = null; resolver.cancel(); runCatching { dialog?.dismiss() }; releasePlayer()
             runCatching { snifferWebView?.destroy() }; snifferWebView = null
             ui.removeCallbacksAndMessages(null)
@@ -3590,11 +3727,12 @@ class MoviePlayerActivity : Activity() {
     }
     override fun onStop() {
         foreground = false; generation++
+        cancelActivePrecheck()
         if (initialized) captureProgress()
         lookup?.cancel(true); episodeLookup?.cancel(true); runtimeLookup?.cancel(true); runtimeLookup = null
         episodesLoading = false; resolver.cancel()
         runCatching { dialog?.dismiss() }; releasePlayer(); ui.removeCallbacksAndMessages(null)
         super.onStop()
     }
-    override fun onDestroy() { resolver.cancel(); io.shutdownNow(); ui.removeCallbacksAndMessages(null); super.onDestroy() }
+    override fun onDestroy() { cancelActivePrecheck(); resolver.cancel(); io.shutdownNow(); ui.removeCallbacksAndMessages(null); super.onDestroy() }
 }

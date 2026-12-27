@@ -2,6 +2,8 @@ package com.aktv.app
 
 import android.util.Base64
 import java.net.URLEncoder
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Locale
 import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
@@ -16,14 +18,17 @@ import org.json.JSONObject
  * Direct extractor for **4k-Hub** (`https://4khdhub.fans` / `4khdhub.lol` / `4khdhub.dad`).
  *
  * Extracts movie & series pages directly without relying on third-party aggregator proxies,
- * decodes `greenmotors.(club|cc)` redirect tokens locally in memory, and resolves
- * `hubcloud.mov` / `hubdrive` -> `gamerxyt.com/hubcloud.php` mirrors (FSL R2, PixelServer,
- * Workers) in bounded parallel while filtering dead/expired Cloudflare R2 buckets.
+ * deduplicates sibling `HubCloud` + `HubDrive` buttons on the same release card, decodes
+ * `greenmotors.(club|cc)` redirect tokens locally in memory, and resolves `hubcloud.mov` /
+ * `hubdrive` -> `gamerxyt.com/hubcloud.php` mirrors — including **TBOX CloudServer**
+ * (`/drive/zd/<token>` raw & stored-deflate `.mkv.zip` streams) alongside FSL R2, PixelServer,
+ * and Cloudflare Workers — with true magic-byte container detection (`MKV` vs `MP4`).
  */
 internal object FourKHubClient {
 
     val DOMAINS = listOf("https://4khdhub.fans", "https://4khdhub.lol", "https://4khdhub.dad")
-    private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    private const val UA =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     private const val CACHE_TTL_MS = 12 * 60_000L
 
     // Known suspended/NotEntitled Cloudflare R2 buckets observed on older HubCloud mirrors.
@@ -31,15 +36,16 @@ internal object FourKHubClient {
 
     /** Detects expired CloudFront (`Expires=`) or AWS SigV4 / Cloudflare R2 (`X-Amz-Date` + `X-Amz-Expires`) URLs. */
     internal fun isExpiredSignedUrl(rawUrl: String, nowEpochSec: Long = System.currentTimeMillis() / 1000L): Boolean {
-        val lower = rawUrl.lowercase(Locale.ROOT)
+        val cleanUrl = rawUrl.substringBefore('#')
+        val lower = cleanUrl.lowercase(Locale.ROOT)
         if (DEAD_R2_PREFIXES.any { lower.contains(it) }) return true
         if (Regex("""//pixel\.[^/]*workers\.dev""").containsMatchIn(lower)) return true
 
-        Regex("""[?&]expires=(\d{9,11})\b""", RegexOption.IGNORE_CASE).find(rawUrl)?.groupValues?.getOrNull(1)?.toLongOrNull()?.let { exp ->
+        Regex("""[?&]expires=(\d{9,11})\b""", RegexOption.IGNORE_CASE).find(cleanUrl)?.groupValues?.getOrNull(1)?.toLongOrNull()?.let { exp ->
             if (exp in 1_600_000_000L..4_000_000_000L && exp + 30L < nowEpochSec) return true
         }
-        val amzDate = Regex("""[?&]X-Amz-Date=(\d{8}T\d{6}Z)""", RegexOption.IGNORE_CASE).find(rawUrl)?.groupValues?.getOrNull(1)
-        val amzExp = Regex("""[?&]X-Amz-Expires=(\d+)""", RegexOption.IGNORE_CASE).find(rawUrl)?.groupValues?.getOrNull(1)?.toLongOrNull()
+        val amzDate = Regex("""[?&]X-Amz-Date=(\d{8}T\d{6}Z)""", RegexOption.IGNORE_CASE).find(cleanUrl)?.groupValues?.getOrNull(1)
+        val amzExp = Regex("""[?&]X-Amz-Expires=(\d+)""", RegexOption.IGNORE_CASE).find(cleanUrl)?.groupValues?.getOrNull(1)?.toLongOrNull()
         if (amzDate != null && amzExp != null) {
             val issuedSec = runCatching {
                 val sdf = java.text.SimpleDateFormat("yyyyMMdd'T'HHmmss'Z'", Locale.US).apply {
@@ -61,7 +67,8 @@ internal object FourKHubClient {
         val language: String,
         val hevc: Boolean,
         val linkUrl: String,
-        val referer: String
+        val referer: String,
+        val backupLinkUrl: String = ""
     ) {
         val displayTitle: String
             get() = buildString {
@@ -70,6 +77,12 @@ internal object FourKHubClient {
                 if (language.isNotBlank()) append(" · ").append(language)
             }
     }
+
+    internal data class ProbedMirror(
+        val url: String,
+        val container: String, // "MKV" or "MP4"
+        val isTbox: Boolean
+    )
 
     private data class CacheEntry(val untilMs: Long, val items: List<HubCatalogItem>)
     private data class SourceCacheEntry(val untilMs: Long, val sources: List<FrostSource>)
@@ -135,6 +148,14 @@ internal object FourKHubClient {
             .replace(Regex("""\[[^\]]*]|\([^)]*\)"""), " ")
             .replace(Regex("""[^a-z0-9]+"""), " ")
             .trim()
+
+    internal fun sanitizeMirrorUrl(raw: String): String =
+        raw.trim()
+            .replace("&amp;", "&")
+            .replace("\\/", "/")
+            .replace(" ", "%20")
+            .replace("[", "%5B")
+            .replace("]", "%5D")
 
     fun fetchCatalog(title: FrostTitle): List<HubCatalogItem> {
         val cacheKey = keyOf(title)
@@ -214,7 +235,7 @@ internal object FourKHubClient {
         )
         val badgeRx = Regex("""<span[^>]+class=["'][^"']*badge[^"']*["'][^>]*>([^<]+)</span>""", RegexOption.IGNORE_CASE)
         val sizeRx = Regex("""(\d+(?:\.\d+)?)\s*(GB|MB)""", RegexOption.IGNORE_CASE)
-        val out = ArrayList<HubCatalogItem>()
+        val rawParsed = ArrayList<HubCatalogItem>()
         val seenUrls = HashSet<String>()
         val matches = linkRx.findAll(html).toList()
         val epNeedles = if (title.isSeries) {
@@ -226,11 +247,10 @@ internal object FourKHubClient {
         for ((idx, m) in matches.withIndex()) {
             val url = m.groupValues[1].trim()
             if (!seenUrls.add(url)) continue
-            val blockStart = maxOf(0, m.range.first - 1200)
+            val blockStart = maxOf(0, m.range.first - 1400)
             val contextBefore = html.substring(blockStart, m.range.first)
             if (title.isSeries) {
                 val cleanCtx = contextBefore.lowercase(Locale.ROOT)
-                // If explicit Episode marker appears near the link, keep matching episodes (season packs remain as fallback).
                 val hasAnyEp = Regex("""episode\s*\d+|s\d{1,2}e\d{1,2}""", RegexOption.IGNORE_CASE).containsMatchIn(cleanCtx)
                 if (hasAnyEp && epNeedles.none { it in cleanCtx }) continue
             }
@@ -253,7 +273,7 @@ internal object FourKHubClient {
                 }
             }
             val resRank = when {
-                combined.contains("2160") || combined.contains("4K", true) -> 2160
+                combined.contains("2160") || combined.contains("4K", true) || combined.contains("UHD", true) -> 2160
                 combined.contains("1080") -> 1080
                 combined.contains("720") -> 720
                 else -> 1080
@@ -279,7 +299,7 @@ internal object FourKHubClient {
             val qLabel = (listOf(if (resRank >= 2160) "4K (2160p)" else "${resRank}p") + tagParts)
                 .distinct().joinToString(" · ")
 
-            out += HubCatalogItem(
+            rawParsed += HubCatalogItem(
                 id = "4khub_${idx}_${url.hashCode()}",
                 qualityLabel = qLabel,
                 sizeLabel = sizeLabel,
@@ -291,12 +311,45 @@ internal object FourKHubClient {
                 referer = pageUrl
             )
         }
-        return out
+
+        // Merge adjacent sibling buttons (`[HubCloud]` + `[HubDrive]`) on the same release card (matching sizeLabel)
+        // so 3 4K releases don't spawn 3 extra mislabeled 1080p HubDrive duplicates while keeping HubDrive as backup.
+        val merged = ArrayList<HubCatalogItem>()
+        for (item in rawParsed) {
+            val prev = merged.lastOrNull()
+            if (prev != null && item.sizeLabel.isNotBlank() && prev.sizeLabel == item.sizeLabel && prev.backupLinkUrl.isBlank()) {
+                val bestRank = maxOf(prev.resolutionRank, item.resolutionRank)
+                val bestQual = if (item.qualityLabel.length > prev.qualityLabel.length && item.resolutionRank >= prev.resolutionRank) {
+                    item.qualityLabel
+                } else {
+                    prev.qualityLabel
+                }
+                val bestLang = when {
+                    prev.language.contains("Hindi", true) -> prev.language
+                    item.language.contains("Hindi", true) -> item.language
+                    prev.language != "Multi-Lang" -> prev.language
+                    else -> item.language
+                }
+                val preferSecondPrimary = prev.linkUrl.contains("hubdrive.", true) && !item.linkUrl.contains("hubdrive.", true)
+                merged[merged.lastIndex] = prev.copy(
+                    qualityLabel = bestQual,
+                    resolutionRank = bestRank,
+                    language = bestLang,
+                    hevc = prev.hevc || item.hevc,
+                    linkUrl = if (preferSecondPrimary) item.linkUrl else prev.linkUrl,
+                    backupLinkUrl = if (preferSecondPrimary) prev.linkUrl else item.linkUrl
+                )
+            } else {
+                merged += item
+            }
+        }
+
+        return merged
             .distinctBy { "${it.resolutionRank}|${it.sizeLabel}|${it.linkUrl}" }
             .sortedWith(
                 compareByDescending<HubCatalogItem> { if (it.resolutionRank >= 2160) 1 else 0 }
                     .thenBy {
-                        // Place practical 4K streaming sizes (12-48 GB) before huge 75-90 GB remuxes on auto sort.
+                        // Place practical 4K streaming sizes (12-48 GB) before huge 65-90 GB remuxes on auto sort.
                         when {
                             it.sizeGb in 8.0..48.0 -> 0
                             it.sizeGb > 48.0 -> 1
@@ -310,9 +363,27 @@ internal object FourKHubClient {
     private val probeHttp: OkHttpClient by lazy {
         http.newBuilder()
             .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(6, TimeUnit.SECONDS)
-            .callTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(7, TimeUnit.SECONDS)
+            .callTimeout(10, TimeUnit.SECONDS)
             .build()
+    }
+
+    internal fun detectContainerFromMagic(head: ByteArray, offset: Int = 0): String? {
+        val rem = head.size - offset
+        if (rem < 4) return null
+        val ebml = head[offset] == 0x1A.toByte() &&
+            head[offset + 1] == 0x45.toByte() &&
+            head[offset + 2] == 0xDF.toByte() &&
+            head[offset + 3] == 0xA3.toByte()
+        if (ebml) return "MKV"
+        if (rem >= 8 &&
+            head[offset + 4] == 'f'.code.toByte() &&
+            head[offset + 5] == 't'.code.toByte() &&
+            head[offset + 6] == 'y'.code.toByte() &&
+            head[offset + 7] == 'p'.code.toByte()
+        ) return "MP4"
+        if (head[offset] == 0x47.toByte()) return "TS"
+        return null
     }
 
     /** True when [url] answers a ranged read with real media bytes (Matroska / MP4 / TS), not an error page. */
@@ -320,67 +391,211 @@ internal object FourKHubClient {
         if (code !in 200..299) return false
         val ct = contentType.lowercase(Locale.ROOT)
         if (ct.contains("text/html") || ct.contains("json") || ct.contains("xml")) return false
-        val ebml = head.size >= 4 && head[0] == 0x1A.toByte() && head[1] == 0x45.toByte() && head[2] == 0xDF.toByte() && head[3] == 0xA3.toByte()
-        val ftyp = head.size >= 8 && head[4] == 'f'.code.toByte() && head[5] == 't'.code.toByte() && head[6] == 'y'.code.toByte() && head[7] == 'p'.code.toByte()
-        val ts = head.isNotEmpty() && head[0] == 0x47.toByte()
-        return ebml || ftyp || ts || ct.startsWith("video/") || ct.contains("octet-stream")
+        val detected = detectContainerFromMagic(head, 0)
+        return detected != null || ct.startsWith("video/") || (ct.contains("octet-stream") && head.isNotEmpty() && head[0] != '<'.code.toByte() && head[0] != '{'.code.toByte())
     }
 
     private val quotaExceededKeys = ConcurrentHashMap.newKeySet<String>()
 
     fun hadQuotaExceeded(title: FrostTitle): Boolean = quotaExceededKeys.contains(keyOf(title))
 
-    private fun probeMirrors(candidates: List<String>, quotaKey: String? = null): List<String> {
-        if (candidates.isEmpty()) return candidates
+    private fun u16LE(b: ByteArray, off: Int): Int =
+        (b[off].toInt() and 0xFF) or ((b[off + 1].toInt() and 0xFF) shl 8)
+
+    private fun i64LE(b: ByteArray, off: Int): Long =
+        ByteBuffer.wrap(b, off, 8).order(ByteOrder.LITTLE_ENDIAN).long
+
+    /**
+     * Inspects a TBOX `.zip` stream's first 512 bytes (`PK\x03\x04`) and last 512 bytes (`PK\x07\x08` / `PK\x01\x02`)
+     * to unwrap either method-0 (`STORE`) or method-8 32 KB stored-deflate blocks (`DEFLATE_32K`) into a
+     * seekable [ProbedMirror].
+     */
+    private fun inspectTboxZipIfMedia(url: String, totalZipBytes: Long, head: ByteArray): ProbedMirror? {
+        if (head.size < 36 || totalZipBytes <= 64L) return null
+        if (head[0] != 'P'.code.toByte() || head[1] != 'K'.code.toByte() || head[2] != 3.toByte() || head[3] != 4.toByte()) {
+            return null
+        }
+        val method = u16LE(head, 8)
+        val fnLen = u16LE(head, 26)
+        val exLen = u16LE(head, 28)
+        val dataOffset = 30 + fnLen + exLen
+        if (dataOffset + 16 > head.size) return null
+
+        val mode: TboxZipDataSource.Mode
+        val container: String
+        when (method) {
+            0 -> {
+                container = detectContainerFromMagic(head, dataOffset) ?: return null
+                mode = TboxZipDataSource.Mode.STORE
+            }
+            8 -> {
+                val hdrByte = head[dataOffset].toInt() and 0xFF
+                val bType = (hdrByte ushr 1) and 0x03
+                val blkLen = u16LE(head, dataOffset + 1)
+                val blkNlen = u16LE(head, dataOffset + 3)
+                if (bType != 0 || ((blkLen xor blkNlen) and 0xFFFF) != 0xFFFF || blkLen != 32_768) return null
+                container = detectContainerFromMagic(head, dataOffset + 5) ?: return null
+                mode = TboxZipDataSource.Mode.DEFLATE_32K
+            }
+            else -> return null
+        }
+
+        val usize = probeZipUncompressedSize(url, totalZipBytes, dataOffset.toLong(), mode) ?: return null
+        if (usize <= 0L) return null
+        val taggedUrl = url.substringBefore('#') + TboxZipDataSource.formatFragment(mode, dataOffset.toLong(), usize)
+        return ProbedMirror(url = taggedUrl, container = if (container == "MP4") "MP4" else "MKV", isTbox = true)
+    }
+
+    private fun probeZipUncompressedSize(
+        url: String,
+        totalZipBytes: Long,
+        dataOffset: Long,
+        mode: TboxZipDataSource.Mode
+    ): Long? = runCatching {
+        val tailStart = (totalZipBytes - 512L).coerceAtLeast(0L)
+        val req = Request.Builder()
+            .url(url.substringBefore('#'))
+            .header("User-Agent", UA)
+            .header("Range", "bytes=$tailStart-${totalZipBytes - 1L}")
+            .build()
+        probeHttp.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@use null
+            val tail = resp.body?.bytes() ?: return@use null
+            // 1) Look for ZIP64 Data Descriptor signature `PK\x07\x08` (4 sig + 4 crc + 8 csize + 8 usize).
+            for (i in 0..(tail.size - 24)) {
+                if (tail[i] == 'P'.code.toByte() && tail[i + 1] == 'K'.code.toByte() && tail[i + 2] == 7.toByte() && tail[i + 3] == 8.toByte()) {
+                    val usize = i64LE(tail, i + 16)
+                    if (usize in 1_000_000L..(totalZipBytes + 1024L)) return@use usize
+                }
+            }
+            // 2) Fallback: compute exact uncompressed size from Central Directory `PK\x01\x02` offset.
+            for (i in 0..(tail.size - 46)) {
+                if (tail[i] == 'P'.code.toByte() && tail[i + 1] == 'K'.code.toByte() && tail[i + 2] == 1.toByte() && tail[i + 3] == 2.toByte()) {
+                    val cdAbs = tailStart + i
+                    val payloadBytes = (cdAbs - 24L - dataOffset).coerceAtLeast(0L)
+                    if (payloadBytes <= 0L) break
+                    return@use if (mode == TboxZipDataSource.Mode.STORE) {
+                        payloadBytes
+                    } else {
+                        val fullBlocks = payloadBytes / TboxZipDataSource.BLOCK_STRIDE
+                        val lastPayload = (payloadBytes % TboxZipDataSource.BLOCK_STRIDE) - TboxZipDataSource.BLOCK_HDR
+                        if (lastPayload >= 0L) fullBlocks * TboxZipDataSource.BLOCK_DATA + lastPayload else null
+                    }
+                }
+            }
+            null
+        }
+    }.getOrNull()
+
+    private fun extractTboxDownloadUrl(tboxPageUrl: String, referer: String): String? = runCatching {
+        val (finalUrl, html) = fetchHtml(tboxPageUrl, referer) ?: return@runCatching null
+        val jsonMatch = Regex("""\bS\s*=\s*(\{.*?\});""", setOf(RegexOption.DOT_MATCHES_ALL)).find(html)?.groupValues?.getOrNull(1)
+        var sObj = jsonMatch?.let { runCatching { JSONObject(it) }.getOrNull() }
+        if (sObj != null && !sObj.optString("state").equals("ready", true)) {
+            val tok = Regex("""/drive/zd/([A-Za-z0-9_-]+)""").find(finalUrl)?.groupValues?.getOrNull(1)
+            if (!tok.isNullOrBlank()) {
+                val origin = finalUrl.substring(0, finalUrl.indexOf('/', 8).takeIf { it > 0 } ?: finalUrl.length)
+                val apiPair = fetchHtml("$origin/drive/zd/api.php?t=${URLEncoder.encode(tok, "UTF-8")}&_=${System.currentTimeMillis()}", finalUrl)
+                apiPair?.second?.let { apiBody ->
+                    runCatching { JSONObject(apiBody) }.getOrNull()?.let { sObj = it }
+                }
+            }
+        }
+        val state = sObj?.optString("state").orEmpty()
+        if (!state.equals("ready", true)) return@runCatching null
+        val linksArr = sObj?.optJSONArray("links")
+        if (linksArr != null && linksArr.length() > 1) {
+            // Multi-part split archives cannot be streamed as a single linear media file.
+            return@runCatching null
+        }
+        val rawLink = (if (linksArr != null && linksArr.length() == 1) linksArr.optString(0) else "")
+            .ifBlank { sObj?.optString("link").orEmpty() }
+        sanitizeMirrorUrl(rawLink).takeIf { it.startsWith("http", true) }
+    }.getOrNull()
+
+    private fun probeMirrors(candidates: List<Pair<String, Boolean>>, quotaKey: String? = null): List<ProbedMirror> {
+        if (candidates.isEmpty()) return emptyList()
         val pool = Executors.newFixedThreadPool(candidates.size.coerceAtMost(4)) { r ->
             Thread(r, "aktv-4khub-probe").apply { isDaemon = true }
         }
-        return try {
-            val jobs = candidates.map { u ->
-                u to pool.submit(Callable {
+        var sawQuotaFailure = false
+        val results = try {
+            val jobs = candidates.map { (u, isTboxCandidate) ->
+                pool.submit(Callable<ProbedMirror?> {
                     runCatching {
                         probeHttp.newCall(
-                            Request.Builder().url(u).header("User-Agent", UA).header("Range", "bytes=0-1023").build()
+                            Request.Builder().url(u).header("User-Agent", UA).header("Range", "bytes=0-511").build()
                         ).execute().use { resp ->
                             val head = resp.body?.byteStream()?.use { s ->
-                                val buf = ByteArray(256); var n = 0
-                                while (n < buf.size) { val r = s.read(buf, n, buf.size - n); if (r <= 0) break; n += r }
+                                val buf = ByteArray(512)
+                                var n = 0
+                                while (n < buf.size) {
+                                    val r = s.read(buf, n, buf.size - n)
+                                    if (r <= 0) break
+                                    n += r
+                                }
                                 buf.copyOf(n)
                             } ?: ByteArray(0)
                             if (resp.code == 403 || resp.code == 429) {
                                 val errBody = runCatching { String(head, Charsets.UTF_8) }.getOrDefault("")
-                                if (quotaKey != null && (errBody.contains("quota", true) || errBody.contains("limit", true))) {
-                                    quotaExceededKeys += quotaKey
+                                if (errBody.contains("quota", true) || errBody.contains("limit", true)) {
+                                    sawQuotaFailure = true
                                 }
+                                return@use null
                             }
-                            looksLikeMedia(resp.code, resp.header("Content-Type").orEmpty(), head)
+                            if (resp.code !in 200..299) return@use null
+                            val ct = resp.header("Content-Type").orEmpty()
+                            val directContainer = detectContainerFromMagic(head, 0)
+                            if (directContainer != null) {
+                                return@use ProbedMirror(
+                                    url = u,
+                                    container = if (directContainer == "MP4") "MP4" else "MKV",
+                                    isTbox = isTboxCandidate
+                                )
+                            }
+                            // Check if this is a TBOX `.mkv.zip` / `.mp4.zip` (`PK\x03\x04`).
+                            if (head.size >= 36 && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte()) {
+                                val totalBytes = resp.header("Content-Range")
+                                    ?.let { Regex("""/(\d+)""").find(it)?.groupValues?.getOrNull(1)?.toLongOrNull() }
+                                    ?: resp.header("Content-Length")?.toLongOrNull()
+                                    ?: 0L
+                                inspectTboxZipIfMedia(u, totalBytes, head)?.let { return@use it }
+                            }
+                            if (looksLikeMedia(resp.code, ct, head)) {
+                                val fallbackContainer = if (u.substringBefore('?').endsWith(".mp4", true) || ct.contains("mp4", true)) "MP4" else "MKV"
+                                ProbedMirror(url = u, container = fallbackContainer, isTbox = isTboxCandidate)
+                            } else {
+                                null
+                            }
                         }
-                    }.getOrDefault(false)
+                    }.getOrNull()
                 })
             }
-            jobs.filter { (_, f) -> runCatching { f.get(9, TimeUnit.SECONDS) }.getOrDefault(false) }.map { it.first }
+            jobs.mapNotNull { f -> runCatching { f.get(10, TimeUnit.SECONDS) }.getOrNull() }
         } finally {
             pool.shutdownNow()
         }
+        if (results.isEmpty() && sawQuotaFailure && quotaKey != null) {
+            quotaExceededKeys += quotaKey
+        } else if (results.isNotEmpty() && quotaKey != null) {
+            quotaExceededKeys.remove(quotaKey)
+        }
+        return results
     }
 
-    fun resolveItem(item: HubCatalogItem, quotaKey: String? = null): List<FrostSource> {
-        val now = System.currentTimeMillis()
-        itemSourceCache[item.linkUrl]?.takeIf { it.untilMs > now && it.sources.isNotEmpty() }?.let { return it.sources }
-
-        var targetUrl = item.linkUrl
-        var ref = item.referer
-        // Step 1: decode greenmotors.(club|cc) locally with no wait timer.
+    private fun collectMirrorsFromStartLink(startLink: String, startReferer: String): List<Pair<String, Boolean>> {
+        var targetUrl = startLink
+        var ref = startReferer
         if (targetUrl.contains("greenmotors.", true)) {
             val (_, gmHtml) = fetchHtml(targetUrl, ref) ?: return emptyList()
             val tok = Regex("""s\s*\(\s*['"]o['"]\s*,\s*['"]([^'"]+)['"]""").find(gmHtml)?.groupValues?.getOrNull(1)
                 ?: return emptyList()
             targetUrl = decodeGreenMotorsToken(tok) ?: return emptyList()
-            ref = item.linkUrl
+            ref = startLink
         }
 
-        // Step 2: follow HubCloud / HubDrive -> gamerxyt.com/hubcloud.php -> direct R2 / Pixel / Workers mirrors.
-        val urls = LinkedHashSet<String>()
+        val candidates = ArrayList<Pair<String, Boolean>>()
+        val seen = HashSet<String>()
         var current = targetUrl
         var curRef = ref
         for (hop in 0 until 4) {
@@ -393,68 +608,93 @@ internal object FourKHubClient {
                 continue
             }
             val quotedMatches = Regex(
-                """(?:href|src)=["'](https?://[^"']*(?:r2\.cloudflarestorage\.com|pixeldrain\.dev/api/file|fsl|workers\.dev)[^"']*)["']""",
+                """(?:href|src)=["'](https?://[^"']*(?:r2\.cloudflarestorage\.com|r2\.dev|pixeldrain\.dev/api/file|fsl|workers\.dev|hubcdn\.[a-z]+|gpdl\.[a-z]+)[^"']*)["']""",
                 RegexOption.IGNORE_CASE
-            ).findAll(html).map {
-                it.groupValues[1].trim().replace("&amp;", "&").replace("\\/", "/").replace(" ", "%20").replace("[", "%5B").replace("]", "%5D")
-            }.toList()
+            ).findAll(html).map { sanitizeMirrorUrl(it.groupValues[1]) }.toList()
 
             val directMatches = if (quotedMatches.isNotEmpty()) {
                 quotedMatches
             } else {
                 Regex(
-                    """https?://[^\s"'<>\\]*(?:r2\.cloudflarestorage\.com|pixeldrain\.dev/api/file|fsl|workers\.dev)[^\s"'<>\\]*""",
+                    """https?://[^\s"'<>\\]*(?:r2\.cloudflarestorage\.com|r2\.dev|pixeldrain\.dev/api/file|fsl|workers\.dev|hubcdn\.[a-z]+|gpdl\.[a-z]+)[^\s"'<>\\]*""",
                     RegexOption.IGNORE_CASE
-                ).findAll(html).map { it.value.replace("&amp;", "&").replace("\\/", "/") }.toList()
+                ).findAll(html).map { sanitizeMirrorUrl(it.value) }.toList()
             }
 
             for (cand in directMatches) {
                 val lower = cand.lowercase(Locale.ROOT)
                 if (isExpiredSignedUrl(cand)) continue
-                if (lower.endsWith(".js") || lower.endsWith(".css") || lower.endsWith(".png")) continue
+                if (lower.endsWith(".js") || lower.endsWith(".css") || lower.endsWith(".png") || lower.endsWith(".ico")) continue
                 if (lower.contains("hbplay.pages.dev")) continue
-                urls += cand
+                if (seen.add(cand)) candidates += cand to false
             }
-            if (urls.isNotEmpty()) break
+
+            // Also extract HubCloud TBOX CloudServer (`/drive/zd/<token>`) backup mirrors!
+            val tboxPages = Regex(
+                """href=["'](https?://[^"']*hubcloud\.[a-z]+/drive/zd/[A-Za-z0-9_-]+)["']""",
+                RegexOption.IGNORE_CASE
+            ).findAll(html).map { it.groupValues[1].trim() }.distinct().toList()
+            for (tboxPage in tboxPages) {
+                val resolvedTbox = extractTboxDownloadUrl(tboxPage, finalUrl)
+                if (!resolvedTbox.isNullOrBlank() && !isExpiredSignedUrl(resolvedTbox) && seen.add(resolvedTbox)) {
+                    candidates += resolvedTbox to true
+                }
+            }
+
+            if (candidates.isNotEmpty()) break
             val nextHop = Regex(
                 """https?://[^\s"'<>\\]*(?:hubcloud\.[a-z]+/drive/|hubdrive\.[a-z]+/file/)[^\s"'<>\\]*""",
                 RegexOption.IGNORE_CASE
             ).find(html)?.value?.replace("&amp;", "&") ?: break
-            if (nextHop == current) break
+            if (nextHop == current || nextHop.contains("/drive/admin", true)) break
             curRef = finalUrl
             current = nextHop
+        }
+        return candidates
+    }
+
+    fun resolveItem(item: HubCatalogItem, quotaKey: String? = null): List<FrostSource> {
+        val now = System.currentTimeMillis()
+        itemSourceCache[item.linkUrl]?.takeIf { it.untilMs > now && it.sources.isNotEmpty() }?.let { return it.sources }
+
+        var candidates = collectMirrorsFromStartLink(item.linkUrl, item.referer)
+        if (candidates.isEmpty() && item.backupLinkUrl.isNotBlank()) {
+            candidates = collectMirrorsFromStartLink(item.backupLinkUrl, item.referer)
         }
 
         val baseQualText = buildString {
             append(item.qualityLabel)
             if (item.sizeLabel.isNotBlank()) append(" · ").append(item.sizeLabel)
         }
-        // Probe all mirrors so quota-exceeded (HTTP 403) and dead buckets are skipped cleanly.
-        val orderedUrls = probeMirrors(urls.toList(), quotaKey).sortedBy { u ->
-            val l = u.lowercase(Locale.ROOT)
+        // Probe all mirrors (including TBOX `.mkv.zip`) so quota-exceeded (HTTP 403) direct workers
+        // seamlessly fall through to healthy TBOX CloudServer / R2 / Pixel streams.
+        val orderedMirrors = probeMirrors(candidates, quotaKey).sortedBy { m ->
+            val l = m.url.lowercase(Locale.ROOT)
             when {
-                l.contains("r2.cloudflarestorage.com") -> 0
-                l.contains("workers.dev") -> 1
-                l.contains("pixeldrain.dev") -> 2
-                else -> 3
+                !m.isTbox && l.contains("r2.cloudflarestorage.com") -> 0
+                !m.isTbox && l.contains("workers.dev") -> 1
+                !m.isTbox && l.contains("pixeldrain.dev") -> 2
+                m.isTbox -> 3
+                else -> 4
             }
         }
-        val out = orderedUrls.mapIndexed { idx, u ->
+        val out = orderedMirrors.mapIndexed { idx, m ->
             val mirrorTag = when {
-                u.contains("pixeldrain", true) -> "Pixel"
-                u.contains("r2.cloudflarestorage.com", true) -> "FSL R2"
-                orderedUrls.size > 1 -> "Mirror ${idx + 1}"
+                m.isTbox -> "TBOX Cloud"
+                m.url.contains("pixeldrain", true) -> "Pixel"
+                m.url.contains("r2.cloudflarestorage.com", true) -> "FSL R2"
+                orderedMirrors.size > 1 -> "Mirror ${idx + 1}"
                 else -> ""
             }
             val fullQual = buildString {
                 append(baseQualText)
                 if (mirrorTag.isNotBlank()) append(" · ").append(mirrorTag)
-                append(" · MKV")
+                append(" · ").append(m.container)
             }
             FrostSource(
                 provider = FrostProvider.OG,
-                identity = "${item.id}_m${idx}_${u.hashCode()}",
-                url = u,
+                identity = "${item.id}_m${idx}_${m.url.hashCode()}",
+                url = m.url,
                 format = VodFormat.MP4,
                 quality = fullQual,
                 language = item.language,
@@ -476,8 +716,6 @@ internal object FourKHubClient {
         if (catalog.isEmpty()) return emptyList()
         val tKey = keyOf(title)
         quotaExceededKeys.remove(tKey)
-        // Pick up to 8 distinct practical items across 1080p and 4K so if top mirrors hit quota exceeded,
-        // remaining healthy workers/pixel/R2 links still resolve automatically.
         val topPicks = catalog
             .filter { it.sizeGb <= 52.0 || catalog.none { c -> c.sizeGb <= 52.0 } }
             .distinctBy { "${it.resolutionRank}|${it.sizeLabel}" }
@@ -491,7 +729,7 @@ internal object FourKHubClient {
         try {
             val cs = ExecutorCompletionService<List<FrostSource>>(pool)
             for (item in topPicks) cs.submit(Callable { resolveItem(item, tKey) })
-            val deadline = System.currentTimeMillis() + 9_000L
+            val deadline = System.currentTimeMillis() + 10_500L
             for (i in topPicks.indices) {
                 val remain = (deadline - System.currentTimeMillis()).coerceAtLeast(50L)
                 val f = cs.poll(remain, TimeUnit.MILLISECONDS) ?: break
@@ -501,12 +739,15 @@ internal object FourKHubClient {
         } finally {
             pool.shutdownNow()
         }
+        if (out.isNotEmpty()) {
+            quotaExceededKeys.remove(tKey)
+        }
         return out.sortedWith(
             compareByDescending<FrostSource> {
                 if (preferHindi) it.language.contains("hindi", true) || it.language.contains("multi", true)
                 else it.language.contains("english", true) || it.language.contains("multi", true)
             }
-                .thenBy { if (it.quality.contains("1080")) 0 else 1 }
+                .thenBy { if (it.quality.contains("#tbox") || it.url.contains("#tbox=")) 1 else 0 }
                 .thenByDescending { if (it.quality.contains("4K") || it.quality.contains("2160")) 1 else 0 }
         )
     }

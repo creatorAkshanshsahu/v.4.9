@@ -191,6 +191,8 @@ internal class DolbyVisionMasteringView(context: Context) : View(context) {
         val w = width.toFloat()
         val h = height.toFloat()
         canvas.drawRect(0f, 0f, w, h, specularPaint)
-        canvas.drawRect(0f, 0f, w, h, depthPaint)
+        if (!NativePlaybackPolicy.isConstrainedTv(context)) {
+            canvas.drawRect(0f, 0f, w, h, depthPaint)
+        }
     }
 }

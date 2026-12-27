@@ -43,10 +43,10 @@ internal object NativePlaybackPolicy {
             allowReportedCapabilityExceedance = tv,
             maxBitrate = if (compatible) 1_500_000 else if (lowMemory) 4_000_000 else Int.MAX_VALUE,
             maxFrameRate = if (conservative) 30 else Int.MAX_VALUE,
-            // 28 MB on TV prevents 2 GB Android TV OOM crashes during fast zapping while keeping 4K headroom.
-            bufferBytes = (if (compatible || lowMemory) 24 else if (tv) 28 else 96) * 1024 * 1024,
-            minBufferMs = if (conservative) 2_500 else if (tv) 3_500 else 6_000,
-            maxBufferMs = if (conservative) 12_000 else if (tv) 16_000 else 24_000
+            // 14 MB on TV prevents 2 GB / 32-bit Android TV (e.g. TCL BeyondTV) GC/swap stalls during zapping while keeping 4K headroom.
+            bufferBytes = (if (compatible || lowMemory) 24 else if (tv) 14 else 96) * 1024 * 1024,
+            minBufferMs = if (conservative) 2_500 else if (tv) 2_500 else 6_000,
+            maxBufferMs = if (conservative) 12_000 else if (tv) 11_000 else 24_000
         )
     }
 
@@ -57,6 +57,22 @@ internal object NativePlaybackPolicy {
         val config = context.resources.configuration
         return televisionDevice(mode, packages.hasSystemFeature(PackageManager.FEATURE_TELEVISION),
             packages.hasSystemFeature(PackageManager.FEATURE_LEANBACK), config.touchscreen, config.navigation)
+    }
+
+    /**
+     * Detects 32-bit or <= 2.5 GB RAM Android TVs (such as TCL BeyondTV Android 11 2 GB where
+     * `ActivityManager.isLowRamDevice` reports `false` with only ~320 MB free RAM).
+     */
+    fun isConstrainedTv(context: Context): Boolean {
+        if (!isTelevision(context)) return false
+        if (android.os.Build.SUPPORTED_64_BIT_ABIS.isEmpty()) return true
+        return runCatching {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager ?: return@runCatching false
+            if (am.isLowRamDevice) return@runCatching true
+            val info = android.app.ActivityManager.MemoryInfo()
+            am.getMemoryInfo(info)
+            info.totalMem in 1L..2_700_000_000L
+        }.getOrDefault(false)
     }
 
     /** Some generic boxes run phone firmware. A no-touch D-pad device is TV-style, without guessing

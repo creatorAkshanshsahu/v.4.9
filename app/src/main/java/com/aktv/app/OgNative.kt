@@ -126,7 +126,7 @@ internal object OgNative {
             },
             "vidrift" to {
                 val raw = runCatching { VidRiftClient.resolve(title) }.getOrDefault(emptyList())
-                keepAliveHosts(raw.take(10), waitSeconds = 2L)
+                keepAliveHosts(raw.take(24), waitSeconds = 3L)
             },
             "hdplay4u" to {
                 val raw = runCatching { HdPlay4uClient.resolve(title) }.getOrDefault(emptyList())
@@ -204,7 +204,7 @@ internal object OgNative {
                 }.thenByDescending {
                     it.language.contains("multi", true) || it.scraperName.contains("multi", true)
                 }.thenBy {
-                    if (it.scraperName.equals("VidGolf", true) || it.scraperName.contains("VidLink", true) || it.scraperName.contains("Mahalala", true) || it.scraperName.contains("Orion", true) || it.scraperName.contains("IMAX", true) || it.scraperName.contains("HDPlay4u", true)) 0 else 1
+                    if (it.scraperName.equals("VidGolf", true) || it.scraperName.contains("VidLink", true) || it.scraperName.contains("Mahalala", true) || it.scraperName.startsWith("VidRift", true) || it.scraperName.contains("IMAX", true) || it.scraperName.contains("HDPlay4u", true)) 0 else 1
                 }.thenByDescending {
                     when {
                         it.quality.contains("IMAX", true) -> 2400

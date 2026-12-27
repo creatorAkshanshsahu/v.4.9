@@ -1443,27 +1443,23 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.phoneNavScroll)?.visibility = View.GONE
         findViewById<View>(R.id.topBar)?.visibility = View.GONE
         findViewById<View>(R.id.sectionHeader)?.visibility = View.GONE
-        val sideNavBg = android.graphics.drawable.GradientDrawable().apply {
-            cornerRadius = 30f * dp
-            setColor(0xD910131B.toInt())
-            setStroke((1 * dp).toInt().coerceAtLeast(1), 0x33FFFFFF)
-        }
-        sideNav.visibility = View.VISIBLE
-        sideNav.background = sideNavBg
-        sideNav.elevation = 0f
+        // Single top spatial bar only — hide left floating sidebar completely for full-width edge-to-edge TV shelves.
+        sideNav.removeAllViews()
+        lumaSidebarEntries.clear()
+        sideNav.visibility = View.GONE
 
         // Spatial Obsidian-Slate Ambient Ground (steary.com spatial window feel, zero continuous redraw overhead)
         findViewById<View>(R.id.home)?.background = android.graphics.drawable.GradientDrawable(
             android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
             intArrayOf(0xFF141B29.toInt(), 0xFF0C1018.toInt(), 0xFF080A0F.toInt())
         )
-        // Spatial rounded hero card sitting cleanly BELOW the top section bar and BESIDE the left capsule dock
+        // Full-width symmetric spatial rounded hero card sitting cleanly BELOW the single top section bar
         findViewById<View>(R.id.heroArea)?.let { ha ->
             ha.layoutParams = ha.layoutParams.apply {
                 height = (resources.displayMetrics.heightPixels * 0.62f).toInt().coerceAtLeast((290f * dp).toInt())
             }
             (ha.layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
-                marginStart = (86f * dp).toInt(); marginEnd = (20f * dp).toInt(); topMargin = (64f * dp).toInt()
+                marginStart = (20f * dp).toInt(); marginEnd = (20f * dp).toInt(); topMargin = (64f * dp).toInt()
             }
         }
         findViewById<View>(R.id.heroMedia)?.apply {
@@ -1474,6 +1470,7 @@ class MainActivity : AppCompatActivity() {
                 setStroke((1 * dp).toInt().coerceAtLeast(1), 0x38FFFFFF)
             }
             foreground = getDrawable(R.drawable.monolith_focus_ring)
+            nextFocusLeftId = View.NO_ID
         }
         heroText.setPadding((28f * dp).toInt(), heroText.paddingTop, (28f * dp).toInt(), (22f * dp).toInt())
         findViewById<TextView>(R.id.heroBadge)?.apply {
@@ -1487,13 +1484,13 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.flixChipScroll)?.apply {
             (layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
-                marginStart = (86f * dp).toInt(); marginEnd = (18f * dp).toInt()
+                marginStart = (20f * dp).toInt(); marginEnd = (20f * dp).toInt()
             }
             setPadding((4f * dp).toInt(), (3f * dp).toInt(), (20f * dp).toInt(), (3f * dp).toInt())
         }
         rowsView.apply {
             (layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
-                marginStart = (82f * dp).toInt(); marginEnd = 0
+                marginStart = (18f * dp).toInt(); marginEnd = 0
             }
             setPadding((4f * dp).toInt(), rowsView.paddingTop, (18f * dp).toInt(), rowsView.paddingBottom)
         }
@@ -1555,7 +1552,8 @@ class MainActivity : AppCompatActivity() {
                 "Fusion" to tabIds[3],
                 "StarShare" to tabIds[6],
                 "Sony & Sports" to 11,
-                "ZEE5" to 12
+                "ZEE5" to 12,
+                "My List" to 8
             )
             for ((labelTxt, tId) in topSections) {
                 val p = TextView(this@MainActivity).apply {
@@ -1625,159 +1623,7 @@ class MainActivity : AppCompatActivity() {
 
         sideNav.removeAllViews()
         lumaSidebarEntries.clear()
-
-        // Brand lockup at top of pill (visible on expand; collapsed keeps clean floating capsule icons per reference)
-        val brandRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding((10f * dp).toInt(), (4f * dp).toInt(), (8f * dp).toInt(), (10f * dp).toInt())
-            visibility = View.GONE
-        }
-        brandRow.addView(ImageView(this).apply {
-            setImageResource(R.drawable.streamr_crest_only); scaleType = ImageView.ScaleType.FIT_CENTER
-        }, LinearLayout.LayoutParams((28f * dp).toInt(), (28f * dp).toInt()))
-        val brandTxt = TextView(this).apply {
-            text = "STREAMR"; textSize = 15f; setTextColor(Color.WHITE); letterSpacing = 0.14f
-            typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MainActivity, R.font.rajdhani_bold)
-            setPadding((12f * dp).toInt(), 0, 0, 0)
-        }
-        lumaSideBrandText = brandTxt
-        brandRow.addView(brandTxt)
-        sideNav.addView(brandRow)
-
-        val sideNavBgCollapsed = android.graphics.drawable.GradientDrawable().apply {
-            cornerRadius = 28f * dp
-            setColor(0xDE0A0C12.toInt())
-            setStroke((1 * dp).toInt().coerceAtLeast(1), 0x26FFFFFF)
-        }
-        val sideNavBgExpanded = android.graphics.drawable.GradientDrawable().apply {
-            cornerRadius = 24f * dp
-            setColor(0xEB0A0C12.toInt())
-            setStroke((1 * dp).toInt().coerceAtLeast(1), 0x2EFFFFFF)
-        }
-        fun setExpanded(expanded: Boolean) {
-            if (lumaExpandedState == expanded) return
-            lumaExpandedState = expanded
-            val targetW = ((if (expanded) 214f else 62f) * dp).toInt()
-            val lp = sideNav.layoutParams as FrameLayout.LayoutParams
-            if (lp.width != targetW) {
-                sideNav.layoutParams = lp.apply {
-                    width = targetW
-                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                }
-            }
-            sideNav.background = if (expanded) sideNavBgExpanded else sideNavBgCollapsed
-            brandRow.visibility = if (expanded) View.VISIBLE else View.GONE
-            lumaSidebarEntries.forEach { it.label.visibility = if (expanded) View.VISIBLE else View.GONE }
-        }
-
-        val maxPillScrollH = (resources.displayMetrics.heightPixels * 0.72f).toInt()
-        val scroll = ScrollView(this).apply {
-            isVerticalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-            isFocusable = false
-            isFocusableInTouchMode = false
-            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-        }
-        val navContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-        }
-        scroll.addView(navContainer)
-        sideNav.addView(scroll, LinearLayout.LayoutParams(-1, -2).apply {
-            if (resources.displayMetrics.heightPixels / dp < 520f) height = maxPillScrollH
-        })
-
-        fun addNavVectorItem(iconRes: Int, labelText: String, tabId: Int?, onClick: () -> Unit) {
-            val compactVert = resources.displayMetrics.heightPixels / dp < 480f
-            val vPad = ((if (compactVert) 5f else 6f) * dp).toInt()
-            val bMargin = ((if (compactVert) 2f else 4f) * dp).toInt()
-            val row = LinearLayout(this).apply {
-                id = View.generateViewId()
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                isFocusable = true; isClickable = true
-                setPadding((8f * dp).toInt(), vPad, (8f * dp).toInt(), vPad)
-                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = bMargin }
-            }
-            val indicator = View(this).apply {
-                visibility = View.GONE
-            }
-            val icon = ImageView(this).apply {
-                setImageResource(iconRes); scaleType = ImageView.ScaleType.FIT_CENTER
-            }
-            row.addView(indicator)
-            row.addView(icon, LinearLayout.LayoutParams((20f * dp).toInt(), (20f * dp).toInt()).apply {
-                gravity = Gravity.CENTER
-                marginStart = (4f * dp).toInt()
-                marginEnd = (4f * dp).toInt()
-            })
-            val label = TextView(this).apply {
-                text = labelText; textSize = 13f; setTextColor(0xFFE2E8F0.toInt())
-                typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MainActivity, R.font.sora_semibold)
-                setPadding((10f * dp).toInt(), 0, 0, 0)
-                visibility = View.GONE
-                maxLines = 1
-            }
-            row.addView(label)
-            val entry = SidebarEntry(row, label, indicator, tabId)
-            lumaSidebarEntries += entry
-            row.setOnClickListener { onClick() }
-            row.setOnFocusChangeListener { _, hasFocus ->
-                val anyFocused = hasFocus || lumaSidebarEntries.any { it.row.isFocused }
-                setExpanded(anyFocused)
-                if (anyFocused) setLumaHeroExpanded(true)
-                styleLumaSidebar()
-            }
-            navContainer.addView(row)
-        }
-
-        // Left floating glass capsule is a pure 5-icon utility dock (steary.com layout) — NO duplicate TV/Movie section tabs!
-        addNavVectorItem(R.drawable.ic_luma_livetv, "Home", tabIds[0]) { switchTab(tabIds[0]) }
-        lumaSidebarEntries.firstOrNull()?.row?.let { firstRow ->
-            val firstId = View.generateViewId()
-            firstRow.id = firstId
-            findViewById<View>(R.id.heroMedia)?.nextFocusLeftId = firstId
-        }
-        addNavVectorItem(R.drawable.ic_luma_bookmark, "My List", 8) { switchTab(8) }
-        addNavVectorItem(R.drawable.ic_luma_download, "Downloads", null) {
-            switchTab(8)
-            rowsView.postDelayed({ rowsView.scrollToPosition(0) }, 120L)
-        }
-        addNavVectorItem(R.drawable.ic_luma_search, "Search", null) { openSearch() }
-        addNavVectorItem(R.drawable.ic_luma_starshare, "StarShare", null) { showStarShareDialog() }
-
-        // Bottom AS Avatar row
-        val avatarRow = LinearLayout(this).apply {
-            id = View.generateViewId()
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            isFocusable = true; isClickable = true
-            setPadding((10f * dp).toInt(), (8f * dp).toInt(), (10f * dp).toInt(), (8f * dp).toInt())
-        }
-        avatarRow.addView(TextView(this).apply {
-            text = "AS"; textSize = 11f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
-            typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MainActivity, R.font.sora_bold)
-            background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(FlixColors.PILL_HI)
-                setStroke((1f * dp).toInt().coerceAtLeast(1), Ui.alpha(Accent.VIOLET, 0.55f))
-            }
-        }, LinearLayout.LayoutParams((32f * dp).toInt(), (32f * dp).toInt()))
-        val avatarLabel = TextView(this).apply {
-            text = "Akshansh · v$appVersion"; textSize = 12f; setTextColor(FlixColors.PAPER)
-            typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MainActivity, R.font.sora_semibold)
-            setPadding((10f * dp).toInt(), 0, 0, 0); visibility = View.GONE; maxLines = 1
-        }
-        avatarRow.addView(avatarLabel)
-        lumaSidebarEntries += SidebarEntry(avatarRow, avatarLabel, View(this), null)
-        avatarRow.setOnClickListener { showAboutSheet() }
-        avatarRow.setOnFocusChangeListener { _, hasFocus ->
-            setExpanded(hasFocus || lumaSidebarEntries.any { it.row.isFocused })
-            styleLumaSidebar()
-        }
-        sideNav.addView(avatarRow)
-        for (i in lumaSidebarEntries.indices) {
-            val r = lumaSidebarEntries[i].row
-            r.nextFocusUpId = if (i > 0) lumaSidebarEntries[i - 1].row.id else r.id
-            r.nextFocusDownId = if (i < lumaSidebarEntries.lastIndex) lumaSidebarEntries[i + 1].row.id else r.id
-        }
+        sideNav.visibility = View.GONE
         styleLumaSidebar()
     }
 
@@ -5400,7 +5246,10 @@ class MainActivity : AppCompatActivity() {
         // Nothing carries a site page any more: every channel plays on the native player.
         val page = ch.page
         if (page != null) { rememberChannel(ch); playOnSourcePage(ch, page); return }
-        stopPreview(); rememberChannel(ch); recovery.reset(); beginNativeSession(ch)
+        stopPreview(destroyWebView = true); rememberChannel(ch); recovery.reset(); beginNativeSession(ch)
+        if (lowEnd || NativePlaybackPolicy.isConstrainedTv(this)) {
+            runCatching { imageLoader.memoryCache?.clear() }
+        }
         findViewById<AuroraView>(R.id.aurora)?.animate = false
         tuneOrigin = origin
         if (!deferResolve) chainTried.add(ch.key)
@@ -7508,6 +7357,13 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         ui.removeCallbacks(updateTicker)
+        if (crashScreen) { super.onPause(); return }
+        ui.removeCallbacks(heroRotate)
+        // Release trailer WebView / preview ExoPlayer and poster bitmap cache BEFORE MoviePlayerActivity allocates its player on 2 GB TVs.
+        if (::heroPreview.isInitialized) stopPreview(destroyWebView = true)
+        if (lowEnd || NativePlaybackPolicy.isConstrainedTv(this)) {
+            runCatching { imageLoader.memoryCache?.clear() }
+        }
         // Reaching pause means the system did not kill this run; the next start can rely on it.
         CrashLog.endSession(this)
         super.onPause()
@@ -8208,6 +8064,7 @@ class MainActivity : AppCompatActivity() {
     private fun stopPreview(destroyWebView: Boolean = true) {
         ui.removeCallbacks(previewRunnable); previewToken++; previewJob?.cancel(true)
         releasePreviewPlayer(destroyWebView = destroyWebView)
+        if (!::heroPreview.isInitialized) return
         heroPreview.animate().cancel()
         if (heroPreview.alpha > 0f || heroPreview.visibility == View.VISIBLE) {
             heroPreview.animate().alpha(0f).setDuration(160).withEndAction {
@@ -8236,7 +8093,7 @@ class MainActivity : AppCompatActivity() {
                 } catch (_: Throwable) {}
             }
         }
-        runCatching { previewPv.player = null }
+        runCatching { if (::previewPv.isInitialized) previewPv.player = null }
         val old = previewPlayer; previewPlayer = null
         old?.let { runCatching { it.stop(); it.release() } }
     }
