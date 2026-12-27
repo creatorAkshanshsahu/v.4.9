@@ -611,7 +611,25 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        infoCard.background = GlassKit.panel(dp, 20f, density = 0.28f)
+        // Spatial Smoked-Glass Live TV Now-Playing dock: translucent slate-obsidian glass + champagne golden progress bar.
+        infoCard.background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = 22f * dp
+            setColor(0xD9101520.toInt())
+            setStroke((1 * dp).toInt().coerceAtLeast(1), 0x38FFFFFF)
+        }
+        infoProgress.progressDrawable = android.graphics.drawable.ClipDrawable(
+            android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 100f * dp
+                setColor(0xFFF5B942.toInt())
+            },
+            Gravity.START,
+            android.graphics.drawable.ClipDrawable.HORIZONTAL
+        )
+        infoProgress.background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = 100f * dp
+            setColor(0x2EFFFFFF)
+        }
+        infoProgress.progressTintList = null; infoProgress.progressBackgroundTintList = null
         pv.setOnClickListener {
             if (guideShown || programmeGuideShown || healthScanActive) return@setOnClickListener
             if (infoCard.alpha > 0.5f) hideInfo.run() else showInfo()
@@ -710,7 +728,6 @@ class MainActivity : AppCompatActivity() {
         // Flix home: bell removed per UX polish; updates available inside About/Profile sheet.
         findViewById<View>(R.id.flixBellBox)?.visibility = View.GONE
         findViewById<View>(R.id.flixBell)?.visibility = View.GONE
-        findViewById<View>(R.id.lumaHeroBellBtn)?.visibility = View.GONE
         val heroClip = object : android.view.ViewOutlineProvider() {
             override fun getOutline(view: View, outline: android.graphics.Outline) {
                 outline.setRoundRect(0, 0, view.width, view.height, 20f * dp)
@@ -1435,21 +1452,26 @@ class MainActivity : AppCompatActivity() {
         sideNav.background = sideNavBg
         sideNav.elevation = 0f
 
-        // Spatial rounded hero card sitting cleanly beside the floating left glass dock (steary.com framing)
+        // Spatial Obsidian-Slate Ambient Ground (steary.com spatial window feel, zero continuous redraw overhead)
+        findViewById<View>(R.id.home)?.background = android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+            intArrayOf(0xFF141B29.toInt(), 0xFF0C1018.toInt(), 0xFF080A0F.toInt())
+        )
+        // Spatial rounded hero card sitting cleanly BELOW the top section bar and BESIDE the left capsule dock
         findViewById<View>(R.id.heroArea)?.let { ha ->
             ha.layoutParams = ha.layoutParams.apply {
-                height = (resources.displayMetrics.heightPixels * 0.72f).toInt().coerceAtLeast((330f * dp).toInt())
+                height = (resources.displayMetrics.heightPixels * 0.62f).toInt().coerceAtLeast((290f * dp).toInt())
             }
             (ha.layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
-                marginStart = (84f * dp).toInt(); marginEnd = (20f * dp).toInt(); topMargin = (12f * dp).toInt()
+                marginStart = (86f * dp).toInt(); marginEnd = (20f * dp).toInt(); topMargin = (64f * dp).toInt()
             }
         }
         findViewById<View>(R.id.heroMedia)?.apply {
             Ui.clipRounded(this, 24f)
             background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = 24f * dp
-                setColor(0xFF0E1118.toInt())
-                setStroke((1 * dp).toInt().coerceAtLeast(1), 0x2EFFFFFF)
+                setColor(0xFF131926.toInt())
+                setStroke((1 * dp).toInt().coerceAtLeast(1), 0x38FFFFFF)
             }
             foreground = getDrawable(R.drawable.monolith_focus_ring)
         }
@@ -1457,21 +1479,21 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.heroBadge)?.apply {
             background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = 100f * dp
-                setColor(0x6612151E)
-                setStroke((1 * dp).toInt().coerceAtLeast(1), 0x2EFFFFFF)
+                setColor(0x73141B2A)
+                setStroke((1 * dp).toInt().coerceAtLeast(1), 0x33FFFFFF)
             }
             setPadding((12f * dp).toInt(), (4f * dp).toInt(), (12f * dp).toInt(), (4f * dp).toInt())
             setTextColor(0xFFE2E8F0.toInt())
         }
         findViewById<View>(R.id.flixChipScroll)?.apply {
             (layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
-                marginStart = (84f * dp).toInt(); marginEnd = (16f * dp).toInt()
+                marginStart = (86f * dp).toInt(); marginEnd = (18f * dp).toInt()
             }
             setPadding((4f * dp).toInt(), (3f * dp).toInt(), (20f * dp).toInt(), (3f * dp).toInt())
         }
         rowsView.apply {
             (layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
-                marginStart = (80f * dp).toInt(); marginEnd = 0
+                marginStart = (82f * dp).toInt(); marginEnd = 0
             }
             setPadding((4f * dp).toInt(), rowsView.paddingTop, (18f * dp).toInt(), rowsView.paddingBottom)
         }
@@ -1708,23 +1730,20 @@ class MainActivity : AppCompatActivity() {
             navContainer.addView(row)
         }
 
-        // All TV tabs directly in the liquid-glass sidebar with distinct section icons (no notification bell)
-        addNavVectorItem(R.drawable.ic_luma_livetv, "Live TV", tabIds[0]) { switchTab(tabIds[0]) }
+        // Left floating glass capsule is a pure 5-icon utility dock (steary.com layout) — NO duplicate TV/Movie section tabs!
+        addNavVectorItem(R.drawable.ic_luma_livetv, "Home", tabIds[0]) { switchTab(tabIds[0]) }
         lumaSidebarEntries.firstOrNull()?.row?.let { firstRow ->
             val firstId = View.generateViewId()
             firstRow.id = firstId
             findViewById<View>(R.id.heroMedia)?.nextFocusLeftId = firstId
         }
-        addNavVectorItem(R.drawable.ic_luma_jiotv, "JioTV", tabIds[1]) { switchTab(tabIds[1]) }
-        addNavVectorItem(R.drawable.ic_luma_maxtv, "maxTV", tabIds[2]) { switchTab(tabIds[2]) }
-        addNavVectorItem(R.drawable.ic_luma_fusion, "Fusion", tabIds[3]) { switchTab(tabIds[3]) }
-        addNavVectorItem(R.drawable.ic_luma_movies, "Movies", tabIds[4]) { switchTab(tabIds[4]) }
-        addNavVectorItem(R.drawable.ic_luma_series, "Series", tabIds[5]) { switchTab(tabIds[5]) }
-        addNavVectorItem(R.drawable.ic_luma_starshare, "StarShare", tabIds[6]) { switchTab(tabIds[6]) }
-        addNavVectorItem(R.drawable.ic_luma_sports, "Sony & Sports", 11) { switchTab(11) }
-        addNavVectorItem(R.drawable.ic_luma_zee5, "ZEE5", 12) { switchTab(12) }
-        addNavVectorItem(R.drawable.ic_luma_bookmark, "My List", null) { switchTab(8) }
+        addNavVectorItem(R.drawable.ic_luma_bookmark, "My List", 8) { switchTab(8) }
+        addNavVectorItem(R.drawable.ic_luma_download, "Downloads", null) {
+            switchTab(8)
+            rowsView.postDelayed({ rowsView.scrollToPosition(0) }, 120L)
+        }
         addNavVectorItem(R.drawable.ic_luma_search, "Search", null) { openSearch() }
+        addNavVectorItem(R.drawable.ic_luma_starshare, "StarShare", null) { showStarShareDialog() }
 
         // Bottom AS Avatar row
         val avatarRow = LinearLayout(this).apply {
@@ -4470,8 +4489,9 @@ class MainActivity : AppCompatActivity() {
     private fun scheduleHeroRotation(reset: Boolean = false) {
         ui.removeCallbacks(heroRotate)
         if (reset) heroSpot = 0
+        val trailerPlaying = trailerActive || previewPlayer != null
         if (HeroRotation.allowed(tab, trendingTitles.size, heroCollapsed, browsingShelf = filmCardHoldsHero(),
-                playing = layer.visibility == View.VISIBLE, searching = searchShown)) {
+                playing = layer.visibility == View.VISIBLE, searching = searchShown, trailerPlaying = trailerPlaying)) {
             ui.postDelayed(heroRotate, HeroRotation.PERIOD_MS)
         }
     }
@@ -4479,9 +4499,10 @@ class MainActivity : AppCompatActivity() {
     private fun rotateHero() {
         if (isFinishing || isDestroyed) return
         val browsing = filmCardHoldsHero()
+        val trailerPlaying = trailerActive || previewPlayer != null
         if (!HeroRotation.allowed(tab, trendingTitles.size, heroCollapsed, browsing,
-                playing = layer.visibility == View.VISIBLE, searching = searchShown)) {
-            // Browsing takes the hero over for as long as it lasts; keep the timer alive so it resumes.
+                playing = layer.visibility == View.VISIBLE, searching = searchShown, trailerPlaying = trailerPlaying)) {
+            // Keep timer alive while browsing/trailer-playing so rotation resumes only after trailer stops.
             if (!heroCollapsed && tab == HeroRotation.HOME && !searchShown && layer.visibility != View.VISIBLE) {
                 ui.postDelayed(heroRotate, HeroRotation.PERIOD_MS)
             } else heroSpot = 0
@@ -4718,24 +4739,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** The cards hold the title, one facts line, live programme info (when available), and the play row. */
+    /** The cards hold the title, facts/category badge, live programme info (when available), and the play row. */
     private fun applyFlixHeroTrim() {
-        for (id in intArrayOf(R.id.heroDot, R.id.heroSubheading, R.id.heroDesc, R.id.heroNext, R.id.heroChips)) {
-            findViewById<View>(id)?.visibility = View.GONE
-        }
         val ch = (heroTile as? Tile.Ch)?.c
         val hasLogo = ch != null && resolveChannelLogo(ch).isNotBlank()
         heroMono.visibility = if (ch != null && !hasLogo) View.VISIBLE else View.GONE
+        heroDot.visibility = if (heroTile != null || tab == 9) View.VISIBLE else View.GONE
         if (ch == null) {
             heroProg.visibility = View.GONE
             heroProgress.visibility = View.GONE
         }
-        heroBadge.setTextColor(FlixColors.CAPTION)
+        heroBadge.setTextColor(0xFFE2E8F0.toInt())
         heroPulse?.cancel(); heroPulse = null
         heroPlayLabel.text = when (val t = heroTile) {
-            is Tile.Ch -> "▶  Play Live"
-            is Tile.Mv -> if (t.m.imdb.startsWith("xtream_series:")) "▶  Episodes" else "▶  Play Now"
-            else -> if (tab == 9 && !xtreamAccount().isConfigured) "▶  Sign in" else "▶  Play Now"
+            is Tile.Ch -> "▶   Watch Live"
+            is Tile.Mv -> if (t.m.imdb.startsWith("xtream_series:")) "▶   Episodes" else "▶   Watch"
+            else -> if (tab == 9 && !xtreamAccount().isConfigured) "▶   Sign in" else "▶   Watch"
         }
     }
 
@@ -4793,8 +4812,8 @@ class MainActivity : AppCompatActivity() {
         imageLoader.enqueue(ImageRequest.Builder(this).data(url).build())
     }
     private fun setHero(t: Tile?, immediate: Boolean = false) {
-        // Home keeps the films: no card, no row, no channel can put a channel on its hero.
-        if (t is Tile.Ch && !HeroRotation.channelHero(tab)) return
+        // Allow channel hero on all TV channel sections (and when user focuses a channel card on Home).
+        if (t is Tile.Ch && !HeroRotation.channelHero(tab) && immediate) return
         heroTile = t; ui.removeCallbacks(heroRunnable)
         if (heroCollapsed && !immediate) return                 // hero is folded away: nothing to redraw while scrolling down
         if (immediate) fillHero(t) else ui.postDelayed(heroRunnable, 200)   // debounce fast scrolling

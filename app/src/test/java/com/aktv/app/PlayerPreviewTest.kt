@@ -92,22 +92,29 @@ class PlayerPreviewTest {
             layer.findViewById<View>(R.id.infoActions).visibility = View.VISIBLE
             val card = layer.findViewById<LinearLayout>(R.id.infoCard)
             card.alpha = 1f
-            // The cyberpunk HUD slab production installs behind the channel block.
-            card.background = HudPanelDrawable(1f)
-            layer.findViewById<ImageView>(R.id.infoLogo).setImageResource(R.drawable.streamr_icon_fg_vector)
+            card.background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 22f
+                setColor(0xD9101520.toInt())
+                setStroke(1, 0x38FFFFFF)
+            }
+            layer.findViewById<ImageView>(R.id.infoLogo).setImageResource(R.drawable.streamr_crest_only)
             layer.findViewById<TextView>(R.id.infoCat).text = "SPORTS  ·  LIVE   1 OF 18"
             layer.findViewById<TextView>(R.id.infoName).text = "AK Sport HD"
             layer.findViewById<TextView>(R.id.infoNow).apply {
                 text = "India v Australia   14:00 – 18:00"
                 visibility = View.VISIBLE
             }
-            // Production's segmented neon programme bar, part-way through the show.
             layer.findViewById<View>(R.id.infoProgressRow).visibility = View.VISIBLE
             layer.findViewById<TextView>(R.id.infoStart).text = "14:00"
             layer.findViewById<TextView>(R.id.infoEnd).text = "18:00"
             layer.findViewById<android.widget.ProgressBar>(R.id.infoProgress).apply {
                 visibility = View.VISIBLE
-                progressDrawable = SegmentedBarDrawable(1f); progressTintList = null; progressBackgroundTintList = null
+                progressDrawable = android.graphics.drawable.ClipDrawable(
+                    android.graphics.drawable.GradientDrawable().apply { cornerRadius = 100f; setColor(0xFFF5B942.toInt()) },
+                    Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL
+                )
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 100f; setColor(0x2EFFFFFF) }
+                progressTintList = null; progressBackgroundTintList = null
                 progress = 430
             }
             layer.findViewById<TextView>(R.id.infoScheduleNext).apply {
@@ -116,12 +123,11 @@ class PlayerPreviewTest {
             }
             layer.findViewById<View>(R.id.infoHint).visibility = View.GONE
             val primary = layer.findViewById<TextView>(R.id.infoGuideAction)
-            // The real player_action selector, shown in its focused (aurora) state.
             primary.background = primary.context.getDrawable(R.drawable.player_action)!!.apply {
                 state = intArrayOf(android.R.attr.state_focused); jumpToCurrentState()
             }
             primary.scaleX = 1.07f; primary.scaleY = 1.07f
-            primary.setTextColor(Accent.TEXT)
+            primary.setTextColor(0xFF08090B.toInt())
             capture(root, 960, 540, file)
         } finally { controller.destroy() }
     }

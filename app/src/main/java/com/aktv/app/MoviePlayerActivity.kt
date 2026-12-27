@@ -173,6 +173,9 @@ class MoviePlayerActivity : Activity() {
 
     private lateinit var view: PlayerView
     private lateinit var overlay: FrameLayout
+    private lateinit var vodScrubBar: DefaultTimeBar
+    private lateinit var vodPosLabel: TextView
+    private lateinit var vodDurLabel: TextView
     private lateinit var heading: TextView
     private lateinit var episodeLine: TextView
     private lateinit var timeLine: TextView
@@ -419,7 +422,76 @@ class MoviePlayerActivity : Activity() {
         info.addView(status, LinearLayout.LayoutParams(-2, -2))
         val maxInfoWidth = (resources.displayMetrics.widthPixels - px(180)).coerceAtLeast(px(220)).coerceAtMost(px(680))
         overlay.addView(info, FrameLayout.LayoutParams(maxInfoWidth, -2, Gravity.BOTTOM or Gravity.START).apply {
-            leftMargin = px(if (compactH) 20 else 30); bottomMargin = px(if (compactH) 108 else 128)
+            leftMargin = px(if (compactH) 20 else 30); bottomMargin = px(if (compactH) 128 else 154)
+        })
+
+        // Always-visible Panchayat-style golden-amber timeline & timestamps directly inside overlay
+        // so the movie progress bar is never hidden behind PlayerView or when selecting a server/seeking!
+        val scrubRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(14), px(6), px(14), px(6))
+            background = GradientDrawable().apply {
+                cornerRadius = 100f * dp
+                setColor(0xB80B0E16.toInt())
+                setStroke(px(1).coerceAtLeast(1), 0x2EFFFFFF)
+            }
+        }
+        vodPosLabel = TextView(this).apply {
+            text = "00:00"; textSize = 12f; setTextColor(0xFFF8FAFC.toInt())
+            typeface = rajdhani; letterSpacing = 0.06f; includeFontPadding = false
+            minWidth = px(48)
+        }
+        vodScrubBar = DefaultTimeBar(this, null).apply {
+            id = View.generateViewId()
+            isFocusable = true; isClickable = true
+            setPlayedColor(0xFFF5B942.toInt())
+            setScrubberColor(0xFFFFFFFF.toInt())
+            setBufferedColor(0x66FFFFFF)
+            setUnplayedColor(0x33FFFFFF)
+            addListener(object : androidx.media3.ui.TimeBar.OnScrubListener {
+                override fun onScrubStart(timeBar: androidx.media3.ui.TimeBar, position: Long) {
+                    setOverlayVisible(true)
+                }
+                override fun onScrubMove(timeBar: androidx.media3.ui.TimeBar, position: Long) {
+                    vodPosLabel.text = formatClock(position)
+                }
+                override fun onScrubStop(timeBar: androidx.media3.ui.TimeBar, position: Long, canceled: Boolean) {
+                    if (!canceled) player?.seekTo(position.coerceAtLeast(0L))
+                    updateWatchTime()
+                }
+            })
+            setOnKeyListener { _, keyCode, event ->
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    val p = player ?: return@setOnKeyListener false
+                    when (keyCode) {
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            p.seekTo((p.currentPosition + 10_000L).coerceAtMost(p.duration.coerceAtLeast(0L)))
+                            updateWatchTime()
+                            return@setOnKeyListener true
+                        }
+                        KeyEvent.KEYCODE_DPAD_LEFT -> {
+                            p.seekTo((p.currentPosition - 10_000L).coerceAtLeast(0L))
+                            updateWatchTime()
+                            return@setOnKeyListener true
+                        }
+                    }
+                }
+                false
+            }
+        }
+        vodDurLabel = TextView(this).apply {
+            text = "00:00"; textSize = 12f; setTextColor(0xFFCBD5E1.toInt())
+            typeface = rajdhani; letterSpacing = 0.06f; includeFontPadding = false
+            gravity = Gravity.END; minWidth = px(48)
+        }
+        scrubRow.addView(vodPosLabel, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = px(10) })
+        scrubRow.addView(vodScrubBar, LinearLayout.LayoutParams(0, px(26), 1f))
+        scrubRow.addView(vodDurLabel, LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(10) })
+        overlay.addView(scrubRow, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
+            leftMargin = px(if (compactH) 18 else 28)
+            rightMargin = px(if (compactH) 18 else 28)
+            bottomMargin = px(if (compactH) 90 else 112)
         })
 
         // Panchayat-style bottom-right utility pill strip: Audio · Quality · IMAX · Screen · Next · Retry
@@ -456,18 +528,20 @@ class MoviePlayerActivity : Activity() {
         sourcesButton.id = View.generateViewId()
         qualityPill.id = View.generateViewId()
         audioPill.id = View.generateViewId()
-        back.nextFocusDownId = audioPill.id
+        back.nextFocusDownId = vodScrubBar.id
         back.nextFocusRightId = dlPill.id
         dlPill.nextFocusLeftId = back.id
         for (topBtn in listOf(dlPill, subsPill, sourcesButton, autoNextButton, episodesButton)) {
-            topBtn.nextFocusDownId = qualityPill.id
+            topBtn.nextFocusDownId = vodScrubBar.id
         }
+        vodScrubBar.nextFocusUpId = sourcesButton.id
+        vodScrubBar.nextFocusDownId = qualityPill.id
         for (i in 0 until row.childCount) {
-            row.getChildAt(i).nextFocusUpId = sourcesButton.id
+            row.getChildAt(i).nextFocusUpId = vodScrubBar.id
         }
         retryPill.nextFocusRightId = retryPill.id
         overlay.addView(bottomDock, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply {
-            leftMargin = px(if (compactH) 18 else 28); rightMargin = px(if (compactH) 18 else 28); bottomMargin = px(if (compactH) 54 else 72)
+            leftMargin = px(if (compactH) 18 else 28); rightMargin = px(if (compactH) 18 else 28); bottomMargin = px(if (compactH) 38 else 52)
         })
 
         // VidRift white rounded "Skip intro" pill above bottom-right of scrub bar.
@@ -696,22 +770,30 @@ class MoviePlayerActivity : Activity() {
         return action
     }
 
-    private fun watchTime(positionMs: Long, durationMs: Long): String {
-        fun clock(ms: Long): String {
-            val total = (ms.coerceAtLeast(0) / 1000)
-            val h = total / 3600; val m = (total % 3600) / 60; val sec = total % 60
-            return if (h > 0) String.format("%d:%02d:%02d", h, m, sec) else String.format("%02d:%02d", m, sec)
-        }
-        return "${clock(positionMs)}  /  ${clock(durationMs)}"
+    private fun formatClock(ms: Long): String {
+        val total = (ms.coerceAtLeast(0) / 1000)
+        val h = total / 3600; val m = (total % 3600) / 60; val sec = total % 60
+        return if (h > 0) String.format("%d:%02d:%02d", h, m, sec) else String.format("%02d:%02d", m, sec)
     }
+
+    private fun watchTime(positionMs: Long, durationMs: Long): String =
+        "${formatClock(positionMs)}  /  ${formatClock(durationMs)}"
 
     private fun updateWatchTime() {
         if (!::timeLine.isInitialized) return
         val owner = player
-        val duration = owner?.duration?.takeIf { it > 0 } ?: 0L
-        val position = owner?.currentPosition?.coerceAtLeast(0) ?: 0L
-        timeLine.text = if (duration > 0) watchTime(position, duration) else watchTime(position, lastDuration)
+        val duration = owner?.duration?.takeIf { it > 0 } ?: lastDuration.coerceAtLeast(0L)
+        val position = owner?.currentPosition?.coerceAtLeast(0) ?: lastPosition.coerceAtLeast(0L)
+        val buffered = owner?.bufferedPosition?.coerceAtLeast(0) ?: 0L
+        timeLine.text = watchTime(position, duration)
         timeLine.visibility = if (failed) View.GONE else View.VISIBLE
+        if (::vodScrubBar.isInitialized) {
+            vodScrubBar.setDuration(duration)
+            vodScrubBar.setPosition(position)
+            vodScrubBar.setBufferedPosition(buffered)
+            vodPosLabel.text = formatClock(position)
+            vodDurLabel.text = formatClock(duration)
+        }
         val imaxActive = imaxMode || currentSource?.quality?.contains("IMAX", true) == true
         if (::hud.isInitialized) hud.text = owner?.let { p ->
             val f = p.videoFormat

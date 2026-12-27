@@ -33,6 +33,7 @@ internal object HeroRotation {
         heroCollapsed: Boolean,
         browsingShelf: Boolean,
         playing: Boolean,
-        searching: Boolean
-    ): Boolean = tab == HOME && films > 1 && !heroCollapsed && !browsingShelf && !playing && !searching
+        searching: Boolean,
+        trailerPlaying: Boolean = false
+    ): Boolean = tab == HOME && films > 1 && !heroCollapsed && !browsingShelf && !playing && !searching && !trailerPlaying
 }

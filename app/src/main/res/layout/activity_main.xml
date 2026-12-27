@@ -45,45 +45,43 @@
             app:shutter_background_color="@android:color/black"/>
         <View android:id="@+id/playerScrim" android:layout_width="match_parent" android:layout_height="match_parent"
             android:background="@drawable/scrim_player" android:alpha="0"/>
-        <!-- Live chrome, as on the site's /live route: glass back circle, LIVE chip, "101 · Nova News". -->
+        <!-- Spatial Frosted-Glass Live TV Top Bar: Back circle, LIVE pill, Channel Title, Dolby Vision/Atmos + Clock -->
         <LinearLayout android:id="@+id/playerTopBar" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_gravity="top|start" android:layout_marginStart="40dp" android:layout_marginTop="30dp"
+            android:layout_gravity="top|start" android:layout_marginStart="28dp" android:layout_marginTop="22dp"
             android:orientation="horizontal" android:gravity="center_vertical" android:alpha="0">
-            <!-- An ImageView, not a TextView with a start drawable: a compound drawable on an empty
-                 TextView is pinned to the start edge, so the arrow sat against the rim of the circle. -->
-            <ImageView android:id="@+id/playerBack" android:layout_width="44dp" android:layout_height="44dp"
+            <ImageView android:id="@+id/playerBack" android:layout_width="42dp" android:layout_height="42dp"
                 android:background="@drawable/circle_glass" android:src="@drawable/ic_back"
                 android:scaleType="center" android:focusable="true" android:clickable="true"
                 android:contentDescription="Back"/>
             <TextView android:id="@+id/playerLive" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:layout_marginStart="14dp" android:text="LIVE" android:background="@drawable/live_chip_acid"
-                android:textColor="@color/abyss" android:textSize="11sp" android:fontFamily="@font/rajdhani_bold"
+                android:layout_marginStart="12dp" android:text="LIVE" android:background="@drawable/live_chip_acid"
+                android:textColor="@color/abyss" android:textSize="10.5sp" android:fontFamily="@font/sora_bold"
                 android:gravity="center_vertical"
-                android:letterSpacing="0.1" android:paddingStart="8dp" android:paddingEnd="8dp"
-                android:paddingTop="3dp" android:paddingBottom="3dp" android:includeFontPadding="false"/>
+                android:letterSpacing="0.12" android:paddingStart="10dp" android:paddingEnd="10dp"
+                android:paddingTop="4dp" android:paddingBottom="4dp" android:includeFontPadding="false"/>
             <TextView android:id="@+id/playerTopTitle" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:layout_marginStart="12dp" android:maxLines="1" android:ellipsize="end" android:maxWidth="560dp"
-                android:textColor="@color/text" android:textSize="25sp" android:fontFamily="@font/rajdhani_bold"
-                android:letterSpacing="0.04" android:includeFontPadding="false"/>
+                android:layout_marginStart="12dp" android:maxLines="1" android:ellipsize="end" android:maxWidth="540dp"
+                android:textColor="@color/text" android:textSize="22sp" android:fontFamily="@font/sora_bold"
+                android:letterSpacing="-0.01" android:includeFontPadding="false"/>
         </LinearLayout>
         <LinearLayout android:id="@+id/playerInfoDock" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_gravity="bottom|start" android:layout_marginStart="40dp" android:layout_marginEnd="40dp"
-            android:layout_marginBottom="28dp" android:orientation="vertical">
+            android:layout_gravity="bottom|start" android:layout_marginStart="28dp" android:layout_marginEnd="28dp"
+            android:layout_marginBottom="22dp" android:orientation="vertical">
             <LinearLayout android:id="@+id/infoActions" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:layout_marginBottom="10dp" android:orientation="horizontal" android:gravity="center_vertical|end" android:visibility="gone">
                 <TextView android:id="@+id/infoGuideAction" style="@style/Widget.AKTV.PlayerAction" android:text="GUIDE"/>
                 <TextView android:id="@+id/infoSourceAction" style="@style/Widget.AKTV.PlayerAction" android:text="SOURCE"/>
                 <TextView android:id="@+id/infoAudioAction" style="@style/Widget.AKTV.PlayerAction" android:text="AUDIO"/>
                 <TextView android:id="@+id/infoAtmosAction" style="@style/Widget.AKTV.PlayerAction" android:text="ATMOS: ON"/>
-                <TextView android:id="@+id/infoQualityAction" style="@style/Widget.AKTV.PlayerAction" android:text="PICTURE QUALITY"/>
+                <TextView android:id="@+id/infoQualityAction" style="@style/Widget.AKTV.PlayerAction" android:text="QUALITY"/>
                 <TextView android:id="@+id/infoRetryAction" style="@style/Widget.AKTV.PlayerAction" android:text="RETRY"/>
             </LinearLayout>
             <LinearLayout android:id="@+id/infoCard" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="horizontal" android:gravity="center_vertical" android:minWidth="420dp" android:paddingStart="18dp" android:paddingEnd="24dp"
+            android:orientation="horizontal" android:gravity="center_vertical" android:minWidth="420dp" android:paddingStart="20dp" android:paddingEnd="24dp"
             android:paddingTop="16dp" android:paddingBottom="16dp" android:alpha="0">
             <FrameLayout android:id="@+id/infoLogoBox" android:layout_width="64dp" android:layout_height="64dp"
                 android:visibility="gone">
-                <ImageView android:id="@+id/infoLogo" android:layout_width="42dp" android:layout_height="42dp"
+                <ImageView android:id="@+id/infoLogo" android:layout_width="44dp" android:layout_height="44dp"
                     android:layout_gravity="center" android:scaleType="fitCenter"/>
                 <TextView android:id="@+id/infoMono" android:layout_width="match_parent" android:layout_height="match_parent"
                     android:gravity="center" android:textSize="20sp" android:fontFamily="@font/sora_bold"
@@ -93,28 +91,27 @@
                 android:orientation="vertical">
                 <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:orientation="horizontal" android:gravity="center_vertical">
-                    <!-- The site's eyebrow: "Now playing", brand crimson, bold, widely tracked. No badge. -->
                     <TextView android:id="@+id/infoKicker" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:text="//  NOW PLAYING" android:textColor="@color/brand" android:textSize="13sp"
-                        android:fontFamily="@font/rajdhani_bold" android:letterSpacing="0.26" android:includeFontPadding="false"/>
+                        android:text="LIVE BROADCAST" android:textColor="#FFF5B942" android:textSize="11sp"
+                        android:fontFamily="@font/sora_bold" android:letterSpacing="0.16" android:includeFontPadding="false"/>
                     <TextView android:id="@+id/infoCat" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp" android:textColor="@color/text_dim" android:textSize="13sp"
-                        android:visibility="gone"/>
+                        android:layout_marginStart="10dp" android:textColor="@color/text_dim" android:textSize="12sp"
+                        android:fontFamily="@font/manrope" android:visibility="gone"/>
                 </LinearLayout>
                 <TextView android:id="@+id/infoName" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp" android:maxLines="2" android:ellipsize="end" android:maxWidth="1100dp"
-                    android:textColor="@color/text" android:textSize="40sp" android:fontFamily="@font/rajdhani_bold"
-                    android:letterSpacing="0.02" android:includeFontPadding="false"/>
+                    android:layout_marginTop="4dp" android:maxLines="1" android:ellipsize="end" android:maxWidth="1100dp"
+                    android:textColor="@color/text" android:textSize="30sp" android:fontFamily="@font/sora_bold"
+                    android:letterSpacing="-0.01" android:includeFontPadding="false"/>
                 <TextView android:id="@+id/infoNow" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp" android:maxLines="1" android:ellipsize="end" android:maxWidth="1100dp"
-                    android:textColor="#FFFFD166" android:textSize="17sp" android:fontFamily="@font/sora_semibold"
+                    android:layout_marginTop="5dp" android:maxLines="1" android:ellipsize="end" android:maxWidth="1100dp"
+                    android:textColor="#FFF5B942" android:textSize="15sp" android:fontFamily="@font/sora_semibold"
                     android:includeFontPadding="false" android:visibility="gone"/>
                 <TextView android:id="@+id/infoDesc" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp" android:maxLines="2" android:ellipsize="end" android:maxWidth="1100dp"
+                    android:layout_marginTop="4dp" android:maxLines="1" android:ellipsize="end" android:maxWidth="1100dp"
                     android:textColor="@color/text_dim" android:textSize="12sp" android:visibility="gone"/>
                 <TextView android:id="@+id/infoScheduleNext" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp" android:maxLines="1" android:ellipsize="end" android:maxWidth="1100dp"
-                    android:textColor="@color/text_dim" android:textSize="15sp" android:visibility="gone"/>
+                    android:layout_marginTop="4dp" android:maxLines="1" android:ellipsize="end" android:maxWidth="1100dp"
+                    android:textColor="#FFCBD5E1" android:textSize="13sp" android:fontFamily="@font/manrope" android:visibility="gone"/>
                 <TextView android:id="@+id/infoNext" android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:layout_marginTop="4dp" android:maxLines="1" android:ellipsize="end" android:maxWidth="1100dp"
                     android:textColor="@color/text_faint" android:textSize="11sp" android:visibility="gone"/>
@@ -122,18 +119,18 @@
                     android:layout_height="wrap_content" android:layout_marginTop="10dp"
                     android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
                     <TextView android:id="@+id/infoStart" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:minWidth="52dp" android:textColor="@color/text_dim" android:textSize="12sp"
+                        android:minWidth="48dp" android:textColor="#FFE2E8F0" android:textSize="11.5sp"
                         android:fontFamily="@font/sora_semibold" android:includeFontPadding="false"/>
                     <ProgressBar android:id="@+id/infoProgress" style="?android:attr/progressBarStyleHorizontal"
                         android:layout_width="0dp" android:layout_height="4dp" android:layout_weight="1"
-                        android:layout_marginStart="14dp" android:layout_marginEnd="14dp"
+                        android:layout_marginStart="12dp" android:layout_marginEnd="12dp"
                         android:minHeight="4dp" android:maxHeight="4dp" android:max="1000"/>
                     <TextView android:id="@+id/infoEnd" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:textColor="@color/text_dim" android:textSize="12sp"
+                        android:textColor="#FFE2E8F0" android:textSize="11.5sp"
                         android:fontFamily="@font/sora_semibold" android:includeFontPadding="false"/>
                 </LinearLayout>
                 <TextView android:id="@+id/infoHint" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:layout_marginTop="7dp" android:textColor="@color/text_faint" android:textSize="11sp"
+                    android:layout_marginTop="6dp" android:textColor="@color/text_faint" android:textSize="11sp"
                     android:visibility="gone"/>
             </LinearLayout>
             </LinearLayout>
