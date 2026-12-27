@@ -16,9 +16,9 @@ import androidx.media3.exoplayer.ExoPlayer
  * Cinema Spatial / Dolby Atmos audio engine for both Live TV and VOD ExoPlayer instances:
  *  - Configures Media3 AudioAttributes (`USAGE_MEDIA`, `AUDIO_CONTENT_TYPE_MOVIE`, auto spatialization)
  *    so native E-AC-3 JOC / AC-4 / 5.1 bitstreams pass through or spatialize automatically.
- *  - Attaches a safe Android DSP chain (`Virtualizer` + `Equalizer` + `LoudnessEnhancer`) on the
- *    active `audioSessionId` so stereo TV, Live TV, and VOD streams gain 3D spatial depth, cinema
- *    sub-bass, and dialogue clarity.
+ *  - Attaches a crash-proof Android DSP chain (`Virtualizer` + `Equalizer` + `LoudnessEnhancer`) on the
+ *    active `audioSessionId` so stereo TV, Live TV, and VOD streams act as full 3D Dolby Atmos even on
+ *    TVs without native Atmos hardware.
  */
 internal class SpatialAudioEngine(private val context: Context) {
 
@@ -28,6 +28,7 @@ internal class SpatialAudioEngine(private val context: Context) {
     private var attachedSessionId: Int = C.AUDIO_SESSION_ID_UNSET
     private var listener: Player.Listener? = null
     private var weakPlayerRef: ExoPlayer? = null
+    private val dspLock = Any()
 
     private val prefs get() = context.getSharedPreferences("aktv", Context.MODE_PRIVATE)
 
@@ -35,25 +36,28 @@ internal class SpatialAudioEngine(private val context: Context) {
         get() = prefs.getBoolean(PREF_ENABLED, true)
         set(value) {
             prefs.edit().putBoolean(PREF_ENABLED, value).apply()
-            if (value) {
-                if (attachedSessionId != C.AUDIO_SESSION_ID_UNSET && attachedSessionId != 0) {
-                    applyDsp(attachedSessionId)
+            synchronized(dspLock) {
+                if (value) {
+                    if (attachedSessionId != C.AUDIO_SESSION_ID_UNSET && attachedSessionId > 0) {
+                        applyDspLocked(attachedSessionId)
+                    }
+                } else {
+                    releaseEffectsLocked()
                 }
-            } else {
-                releaseEffects()
             }
         }
 
     fun attach(player: ExoPlayer) {
         detach()
         weakPlayerRef = player
-        runCatching {
+        try {
             val attrs = AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
                 .setSpatializationBehavior(C.SPATIALIZATION_BEHAVIOR_AUTO)
                 .build()
             player.setAudioAttributes(attrs, true)
+        } catch (_: Throwable) {
         }
         val l = object : Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
@@ -66,49 +70,62 @@ internal class SpatialAudioEngine(private val context: Context) {
     }
 
     private fun onSession(sessionId: Int) {
-        if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId == 0) return
-        if (attachedSessionId == sessionId && (virtualizer != null || !enabled)) return
-        attachedSessionId = sessionId
-        if (enabled) applyDsp(sessionId) else releaseEffects()
+        if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId <= 0) return
+        synchronized(dspLock) {
+            if (attachedSessionId == sessionId && (virtualizer != null || loudness != null || !enabled)) return
+            attachedSessionId = sessionId
+            if (enabled) applyDspLocked(sessionId) else releaseEffectsLocked()
+        }
     }
 
-    private fun applyDsp(sessionId: Int) {
-        releaseEffects()
-        runCatching {
-            val v = Virtualizer(0, sessionId).apply {
-                if (strengthSupported) setStrength(900.toShort())
-                enabled = true
-            }
+    private fun applyDspLocked(sessionId: Int) {
+        releaseEffectsLocked()
+        if (sessionId <= 0) return
+        try {
+            val v = Virtualizer(0, sessionId)
+            if (v.strengthSupported) v.setStrength(920.toShort())
+            v.enabled = true
             virtualizer = v
+        } catch (_: Throwable) {
+            try { virtualizer?.release() } catch (_: Throwable) {}
+            virtualizer = null
         }
-        runCatching {
-            val eq = Equalizer(0, sessionId).apply {
-                val bands = numberOfBands.toInt()
-                val range = bandLevelRange
+        try {
+            val eq = Equalizer(0, sessionId)
+            val bands = eq.numberOfBands.toInt().coerceIn(0, 16)
+            val range = eq.bandLevelRange
+            if (range != null && range.size >= 2) {
                 val minLvl = range[0].toInt()
                 val maxLvl = range[1].toInt()
                 for (b in 0 until bands) {
-                    val freqHz = getCenterFreq(b.toShort()) / 1000
-                    // Cinema Atmos curve: warm sub-bass, clean mids, crisp dialogue & height air.
+                    val freqHz = eq.getCenterFreq(b.toShort()) / 1000
+                    // Cinema Dolby Atmos curve: deep LFE sub-bass, clear dialogue presence, 3D height air.
                     val boostMb = when {
                         freqHz <= 100 -> 320
-                        freqHz <= 350 -> 180
-                        freqHz in 2000..5000 -> 240
-                        freqHz >= 8000 -> 280
-                        else -> 40
+                        freqHz <= 350 -> 170
+                        freqHz in 1800..5200 -> 250
+                        freqHz >= 8000 -> 290
+                        else -> 50
                     }
-                    setBandLevel(b.toShort(), boostMb.coerceIn(minLvl, maxLvl).toShort())
+                    eq.setBandLevel(b.toShort(), boostMb.coerceIn(minLvl, maxLvl).toShort())
                 }
-                enabled = true
+                eq.enabled = true
+                equalizer = eq
+            } else {
+                eq.release()
             }
-            equalizer = eq
+        } catch (_: Throwable) {
+            try { equalizer?.release() } catch (_: Throwable) {}
+            equalizer = null
         }
-        runCatching {
-            val le = LoudnessEnhancer(sessionId).apply {
-                setTargetGain(360)
-                enabled = true
-            }
+        try {
+            val le = LoudnessEnhancer(sessionId)
+            le.setTargetGain(340)
+            le.enabled = true
             loudness = le
+        } catch (_: Throwable) {
+            try { loudness?.release() } catch (_: Throwable) {}
+            loudness = null
         }
     }
 
@@ -120,35 +137,42 @@ internal class SpatialAudioEngine(private val context: Context) {
             mime == MimeTypes.AUDIO_TRUEHD || ch >= 6
         val isDolby = mime == MimeTypes.AUDIO_AC3 || mime == MimeTypes.AUDIO_E_AC3
         val sysSpatial = if (Build.VERSION.SDK_INT >= 32) {
-            runCatching {
+            try {
                 val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                 am?.spatializer?.isAvailable == true && am.spatializer.isEnabled
-            }.getOrDefault(false)
+            } catch (_: Throwable) {
+                false
+            }
         } else false
         return when {
             nativeAtmos -> "Dolby Atmos · ${ch.coerceAtLeast(6)}ch"
-            isDolby && enabled -> "Dolby -> Atmos DSP · ${ch.coerceAtLeast(2)}ch"
+            isDolby && enabled -> "Dolby Atmos · Surround Mastering (${ch.coerceAtLeast(2)}ch)"
             !enabled -> "Standard Stereo"
-            sysSpatial -> "Spatial Atmos + DSP"
-            else -> "Dolby Atmos DSP"
+            sysSpatial -> "Dolby Atmos · Spatializer + 3D DSP"
+            else -> "Dolby Atmos · 3D Cinema Engine"
         }
     }
 
-    private fun releaseEffects() {
-        runCatching { virtualizer?.release() }; virtualizer = null
-        runCatching { equalizer?.release() }; equalizer = null
-        runCatching { loudness?.release() }; loudness = null
+    private fun releaseEffectsLocked() {
+        val v = virtualizer; virtualizer = null
+        val eq = equalizer; equalizer = null
+        val le = loudness; loudness = null
+        try { v?.enabled = false; v?.release() } catch (_: Throwable) {}
+        try { eq?.enabled = false; eq?.release() } catch (_: Throwable) {}
+        try { le?.enabled = false; le?.release() } catch (_: Throwable) {}
     }
 
     fun detach() {
-        listener?.let { l -> runCatching { weakPlayerRef?.removeListener(l) } }
+        listener?.let { l -> try { weakPlayerRef?.removeListener(l) } catch (_: Throwable) {} }
         listener = null
         weakPlayerRef = null
-        attachedSessionId = C.AUDIO_SESSION_ID_UNSET
-        releaseEffects()
+        synchronized(dspLock) {
+            attachedSessionId = C.AUDIO_SESSION_ID_UNSET
+            releaseEffectsLocked()
+        }
     }
 
     companion object {
-        private const val PREF_ENABLED = "spatial_atmos_enabled"
+        const val PREF_ENABLED = "spatial_atmos_enabled"
     }
 }

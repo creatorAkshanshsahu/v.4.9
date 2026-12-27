@@ -69,7 +69,9 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
     var onDone: (() -> Unit)? = null
 
     private val dp get() = resources.displayMetrics.density
-    private val iconMark: Drawable? = runCatching { context.getDrawable(R.drawable.streamr_icon_fg_vector) }.getOrNull()
+    private val iconMark: Drawable? = runCatching {
+        context.getDrawable(R.drawable.streamr_crest_only) ?: context.getDrawable(R.drawable.streamr_icon_fg_vector)
+    }.getOrNull()
     private val rajdhani: Typeface? = runCatching { androidx.core.content.res.ResourcesCompat.getFont(context, R.font.rajdhani_bold) }.getOrNull()
     private val soraBold: Typeface? = runCatching { androidx.core.content.res.ResourcesCompat.getFont(context, R.font.sora_bold) }.getOrNull()
 
@@ -333,24 +335,24 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
             }
         }
 
-        // Centered Monolithic Liquid-Crystal Crest springing cleanly into focus
-        val markIn = window(0.16f, 0.54f)
-        val markSide = minOf(w, h) * (if (short) 0.30f else 0.32f) * (0.84f + 0.16f * markIn)
+        // Centered Photorealistic 3D Titanium & Gold 'S' Crest springing cleanly into focus
+        val markIn = window(0.12f, 0.52f)
+        val markSide = minOf(w, h) * (if (short) 0.34f else 0.38f) * (0.86f + 0.14f * markIn)
         markRect.set(cx - markSide / 2, markCy - markSide / 2, cx + markSide / 2, markCy + markSide / 2)
         iconMark?.let {
             if (markIn > 0f) {
                 it.colorFilter = null
-                it.alpha = (alpha * minOf(1f, markIn * 1.5f)).toInt()
+                it.alpha = (alpha * minOf(1f, markIn * 1.55f)).toInt()
                 it.setBounds(markRect.left.toInt(), markRect.top.toInt(), markRect.right.toInt(), markRect.bottom.toInt())
                 it.draw(canvas)
             }
         }
 
-        // Wordmark + Pearl-Champagne Hairline + "BY AKSHANSH SAHU"
-        val wordIn = window(0.32f, 0.66f)
+        // Studio Metallic Wordmark + Pearl-Champagne Hairline + "BY AKSHANSH SAHU"
+        val wordIn = window(0.28f, 0.64f)
         if (wordIn > 0f) {
             val wordAlpha = (alpha * minOf(1f, wordIn * 1.6f)).toInt()
-            val wordTop = maxOf(markRect.bottom, h * 0.50f) + 12f * dp
+            val wordTop = maxOf(markRect.bottom, h * 0.52f) + 10f * dp
             labelPaint.apply {
                 typeface = soraBold ?: rajdhani ?: Typeface.DEFAULT_BOLD
                 textSize = (if (short) 28f else 38f) * dp

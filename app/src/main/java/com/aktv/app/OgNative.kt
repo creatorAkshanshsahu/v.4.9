@@ -101,6 +101,20 @@ internal object OgNative {
         // VidLink (fast Multi-Audio DASH/MP4), AutoEmbed (Nitro/Castle/StreamFlix), and ArchiveHD.
         val pool = Executors.newFixedThreadPool(7) { r -> Thread(r, "aktv-og-resolve").apply { isDaemon = true } }
         val cs = ExecutorCompletionService<Pair<String, List<FrostSource>>>(pool)
+        fun keepAliveHosts(candidates: List<FrostSource>, waitSeconds: Long = 2L): List<FrostSource> {
+            if (candidates.isEmpty()) return emptyList()
+            val reps = candidates.distinctBy { src ->
+                runCatching { URI(src.url).host?.lowercase() }.getOrNull().orEmpty().ifBlank { src.identity }
+            }
+            val aliveHosts = FrostPreflight.keep(reps, maxWaitSeconds = waitSeconds)
+                .map { src -> runCatching { URI(src.url).host?.lowercase() }.getOrNull().orEmpty().ifBlank { src.identity } }
+                .toSet()
+            if (aliveHosts.isEmpty()) return emptyList()
+            return candidates.filter { src ->
+                val h = runCatching { URI(src.url).host?.lowercase() }.getOrNull().orEmpty().ifBlank { src.identity }
+                h in aliveHosts
+            }
+        }
         val resolvers: List<Pair<String, () -> List<FrostSource>>> = listOf(
             "vidgolf" to {
                 val raw = runCatching { VidGolfClient.resolve(title) }.getOrDefault(emptyList())
@@ -108,53 +122,29 @@ internal object OgNative {
             },
             "vidembed" to {
                 val raw = runCatching { VidEmbedClient.resolve(title) }.getOrDefault(emptyList())
-                FrostPreflight.keep(raw.take(4), maxWaitSeconds = 2L)
+                keepAliveHosts(raw.take(8), waitSeconds = 2L)
             },
             "vidrift" to {
                 val raw = runCatching { VidRiftClient.resolve(title) }.getOrDefault(emptyList())
-                val orion = raw.filter { it.scraperName.contains("Orion", true) }
-                val others = FrostPreflight.keep(raw.filterNot { it.scraperName.contains("Orion", true) }.take(6), maxWaitSeconds = 2L)
-                orion + others
+                keepAliveHosts(raw.take(10), waitSeconds = 2L)
             },
             "hdplay4u" to {
                 val raw = runCatching { HdPlay4uClient.resolve(title) }.getOrDefault(emptyList())
-                FrostPreflight.keep(raw.take(4), maxWaitSeconds = 2L)
+                keepAliveHosts(raw.take(8), waitSeconds = 2L)
             },
             "4khub" to {
                 val raw = runCatching { FourKHubClient.resolve(title) }.getOrDefault(emptyList())
-                val reps = raw.distinctBy { src ->
-                    runCatching { URI(src.url).host?.lowercase() }.getOrNull().orEmpty().ifBlank { src.identity }
-                }
-                val aliveHosts = FrostPreflight.keep(reps, maxWaitSeconds = 2L)
-                    .map { src -> runCatching { URI(src.url).host?.lowercase() }.getOrNull().orEmpty().ifBlank { src.identity } }
-                    .toSet()
-                if (aliveHosts.isEmpty()) emptyList()
-                else raw.filter { src ->
-                    val h = runCatching { URI(src.url).host?.lowercase() }.getOrNull().orEmpty().ifBlank { src.identity }
-                    h in aliveHosts
-                }
+                keepAliveHosts(raw, waitSeconds = 2L)
             },
             "vidlink" to {
                 val raw = runCatching { VidLinkClient.resolveDefault(title) }.getOrDefault(emptyList())
-                FrostPreflight.keep(raw.take(4), maxWaitSeconds = 2L)
+                keepAliveHosts(raw, waitSeconds = 3L)
             },
             "autoembed" to {
                 val raw = runCatching { AutoEmbedClient.resolve(title) }.getOrDefault(emptyList())
                 val uhd = raw.filter { it.quality.contains("2160") || it.quality.contains("4k", true) }
                 val candidates = (raw.take(14) + uhd).distinctBy { it.identity }
-                // Probe at most 1 URL per CDN host so signed MovieBox edges (bcdn6.hakunaymatata.com) aren't
-                // burst rate-limited by 12+ parallel Range probes right before 4K playback starts.
-                val reps = candidates.distinctBy { src ->
-                    runCatching { URI(src.url).host?.lowercase() }.getOrNull().orEmpty().ifBlank { src.identity }
-                }
-                val aliveHosts = FrostPreflight.keep(reps, maxWaitSeconds = 3L)
-                    .map { src -> runCatching { URI(src.url).host?.lowercase() }.getOrNull().orEmpty().ifBlank { src.identity } }
-                    .toSet()
-                if (aliveHosts.isEmpty()) emptyList()
-                else candidates.filter { src ->
-                    val h = runCatching { URI(src.url).host?.lowercase() }.getOrNull().orEmpty().ifBlank { src.identity }
-                    h in aliveHosts
-                }
+                keepAliveHosts(candidates, waitSeconds = 3L)
             },
             "archive" to {
                 val raw = runCatching { ArchiveOrgClient.resolve(title) }.getOrDefault(emptyList())

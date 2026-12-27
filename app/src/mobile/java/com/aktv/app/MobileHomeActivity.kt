@@ -112,10 +112,10 @@ class MobileHomeActivity : AppCompatActivity() {
             setPadding(dp(16), dp(12), dp(16), dp(8))
         }
         header.addView(android.widget.ImageView(this).apply {
-            setImageResource(R.drawable.streamr_icon_fg_vector)
+            setImageResource(R.drawable.streamr_crest_only)
             scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
             contentDescription = "STREAMR"
-        }, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(10) })
+        }, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(10) })
         val wordLockup = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         wordLockup.addView(TextView(this).apply {
             text = "STREAMR"

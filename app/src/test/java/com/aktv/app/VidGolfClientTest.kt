@@ -107,4 +107,28 @@ class VidGolfClientTest {
         assertEquals("4K (2160p)", src.quality)
         assertEquals("Hindi / Multi", src.language)
     }
+
+    @Test
+    fun `unwrapFakePngTsSegment normalizes VidGold jpg fMP4 init and media segments regardless of Content-Type`() {
+        val fmp4Bytes = byteArrayOf(
+            0x00, 0x00, 0x00, 0x18,
+            'f'.code.toByte(), 't'.code.toByte(), 'y'.code.toByte(), 'p'.code.toByte(),
+            'i'.code.toByte(), 's'.code.toByte(), 'o'.code.toByte(), '5'.code.toByte(),
+            0, 0, 0, 1
+        )
+        for (decoyMime in listOf("image/jpeg", "application/octet-stream")) {
+            val req = okhttp3.Request.Builder().url("https://media.punkflix.net/s/abc/init.jpg").build()
+            val resp = okhttp3.Response.Builder()
+                .request(req)
+                .protocol(okhttp3.Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .header("Content-Type", decoyMime)
+                .body(okhttp3.ResponseBody.create(null, fmp4Bytes))
+                .build()
+            val unwrapped = FrostHttp.unwrapFakePngTsSegment(resp)
+            assertEquals("video/mp4", unwrapped.header("Content-Type"))
+            assertEquals(fmp4Bytes.size, unwrapped.body!!.bytes().size)
+        }
+    }
 }

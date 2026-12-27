@@ -43,18 +43,62 @@ internal class VidLinkClient(
         .build()
 
     fun resolve(title: FrostTitle): List<FrostSource> {
+        var resolved: List<FrostSource> = emptyList()
         val localToken = runCatching { encryptToken(title.id) }.getOrNull()
         if (!localToken.isNullOrBlank()) {
             val fromLocal = fetchStream(title, localToken)
             if (fromLocal != null) {
-                val parsed = parseResponse(fromLocal, baseUrl.toString().trimEnd('/'))
-                if (parsed.isNotEmpty()) return parsed
+                resolved = parseResponse(fromLocal, baseUrl.toString().trimEnd('/'))
             }
         }
-        val fallbackToken = fetchRemoteToken(title.id) ?: return emptyList()
-        if (fallbackToken == localToken) return emptyList()
-        val fromRemote = fetchStream(title, fallbackToken) ?: return emptyList()
-        return parseResponse(fromRemote, baseUrl.toString().trimEnd('/'))
+        if (resolved.isEmpty()) {
+            val fallbackToken = fetchRemoteToken(title.id)
+            if (!fallbackToken.isNullOrBlank() && fallbackToken != localToken) {
+                val fromRemote = fetchStream(title, fallbackToken)
+                if (fromRemote != null) {
+                    resolved = parseResponse(fromRemote, baseUrl.toString().trimEnd('/'))
+                }
+            }
+        }
+        // When live vidlink.pro caps mwVault to /low/480p/ DASH (or returns fzmovies.cms decoys),
+        // enrich with full 4K / 1080p / 720p MovieBox CDN tiers from the shared Mahalala/MovieBox vault.
+        val isLiveSite = baseUrl.host.equals("vidlink.pro", ignoreCase = true)
+        val hasHdOrHigher = resolved.any {
+            it.quality.contains("2160") || it.quality.contains("4k", true) ||
+                it.quality.contains("1080") || it.quality.contains("720")
+        }
+        if (isLiveSite && !hasHdOrHigher) {
+            val captions = resolved.firstOrNull()?.subtitles.orEmpty()
+            val upgraded = runCatching {
+                val mahalala = AutoEmbedClient.DEFAULT_NXSHA_SERVERS.first()
+                AutoEmbedClient.resolveNxshaServer(
+                    title = title,
+                    entry = mahalala,
+                    preferHindi = true,
+                    sharedSubtitles = captions.takeIf { it.isNotEmpty() },
+                    allowTmdbFetch = false,
+                    interactive = false
+                ).sources.map { src ->
+                    FrostSource(
+                        provider = FrostProvider.OG,
+                        identity = "og:vidlink:hd:${src.identity}",
+                        url = src.url,
+                        format = src.format,
+                        quality = src.quality,
+                        language = src.language,
+                        hevc = src.hevc,
+                        headers = src.headers,
+                        subtitles = src.subtitles.ifEmpty { captions },
+                        credentialOrigin = src.credentialOrigin,
+                        scraperName = "VidLink"
+                    )
+                }
+            }.getOrDefault(emptyList())
+            if (upgraded.isNotEmpty()) {
+                return (upgraded + resolved).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
+            }
+        }
+        return resolved
     }
 
     private fun fetchStream(title: FrostTitle, token: String): String? {
@@ -80,7 +124,7 @@ internal class VidLinkClient(
             .header("Accept", "application/json, text/plain, */*")
             .header("Origin", origin)
             .header("Referer", "$origin/")
-            .header("x-playback-environment", "webkit")
+            .header("X-Playback-Environment", "dash-hevc")
             .build()
         return runCatching {
             client.newCall(req).execute().use { resp ->
@@ -113,6 +157,7 @@ internal class VidLinkClient(
 
     companion object {
         const val SITE = "https://vidlink.pro"
+        const val SURGE_PROXY = "https://surge.flooderrr.store"
         const val ENC_DEC_API = "https://enc-dec.app/api/enc-vidlink"
         const val MOVIEBOX_REFERER = "https://movieboxonline.net/"
         const val MOVIEBOX_ORIGIN = "https://movieboxonline.net"
@@ -258,12 +303,41 @@ internal class VidLinkClient(
                     streamType == "mp4" || playlist.substringBefore('?').endsWith(".mp4", ignoreCase = true) -> VodFormat.MP4
                     else -> VodFormat.HLS
                 }
+                val inferredPlaylistQuality = when {
+                    playlist.contains("/2160p/", true) || playlist.contains("_2160_", true) || playlist.contains("/4k/", true) -> "2160p"
+                    playlist.contains("/1080p/", true) || playlist.contains("_1080_", true) -> "1080p"
+                    playlist.contains("/720p/", true) || playlist.contains("_720_", true) -> "720p"
+                    playlist.contains("/low/480p/", true) || playlist.contains("/480p/", true) || playlist.contains("_480_", true) -> "480p"
+                    playlist.contains("/360p/", true) || playlist.contains("_360_", true) -> "360p"
+                    else -> "Auto"
+                }
+                // VidLink JS module 5196 rewrites `requiresProxy: true` DASH playlists with Edge-Cache-Cookie
+                // through `https://surge.flooderrr.store/sacdn...` so signed segment requests carry the cookie token.
+                val requiresProxy = stream.optBoolean("requiresProxy", false)
+                val cookieHeader = combinedHeaders.entries.firstOrNull { it.key.equals("cookie", true) }?.value
+                if (requiresProxy && playlistFmt == VodFormat.DASH && !cookieHeader.isNullOrBlank()) {
+                    buildSurgeDashUrl(playlist, cookieHeader)?.let { relayed ->
+                        out += FrostSource(
+                            provider = FrostProvider.OG,
+                            identity = "og:vidlink:$sourceId:dash-relay:${relayed.hashCode()}",
+                            url = relayed,
+                            format = VodFormat.DASH,
+                            quality = inferredPlaylistQuality,
+                            language = "Multi-Audio",
+                            hevc = true,
+                            headers = defaultWebHeaders,
+                            subtitles = captions,
+                            credentialOrigin = relayed,
+                            scraperName = "VidLink"
+                        )
+                    }
+                }
                 val base = FrostSource(
                     provider = FrostProvider.OG,
                     identity = "og:vidlink:$sourceId:${playlistFmt.name.lowercase()}:${playlist.hashCode()}",
                     url = playlist,
                     format = playlistFmt,
-                    quality = "Auto",
+                    quality = inferredPlaylistQuality,
                     language = "Multi-Audio",
                     // VidLink mwVault DASH (`sbcdn7.hakunaymatata.com`) encodes video as HEVC (`hev1.1.6.L90.90`).
                     hevc = if (playlistFmt == VodFormat.DASH) true else null,
@@ -311,13 +385,9 @@ internal class VidLinkClient(
                         url.substringBefore('?').endsWith(".mpd", ignoreCase = true) || typeHint == "dash" -> VodFormat.DASH
                         else -> VodFormat.MP4
                     }
-                    val sizeBytes = qObj.optString("size").trim().toLongOrNull() ?: qObj.optLong("size", 0L)
-                    // Raw `/extto/` torrent remuxes and >1.5 GB progressive MP4s often decode frame 1 and
-                    // stall buffering on mobile/TV; rank web-faststart `/resource/` encodes first while
-                    // keeping heavy 1080p/4K files selectable in Change source.
-                    val heavyProgressive = format == VodFormat.MP4 && (
-                        url.contains("/extto/", ignoreCase = true) || sizeBytes > HEAVY_MP4_BYTES
-                    )
+                    // Raw `/extto/` torrent remuxes often lack web-faststart moov atoms; rank `/resource/`
+                    // 1080p and 4K encodes first while keeping `/extto/` files selectable in Change source.
+                    val heavyProgressive = format == VodFormat.MP4 && url.contains("/extto/", ignoreCase = true)
                     val qHeaders = parseHeaders(qObj.optJSONObject("headers"))
                     entries += QualityEntry(rank, label, url, format, hevc, heavyProgressive, qHeaders)
                 }
@@ -387,6 +457,21 @@ internal class VidLinkClient(
                 if (isDef) defaultAssigned = true
                 FrostSubtitle(url = cap.url, label = cap.label, language = cap.langCode, mime = cap.mime, default = isDef)
             }
+        }
+
+        private fun buildSurgeDashUrl(rawUrl: String, cookie: String): String? {
+            val parsed = rawUrl.toHttpUrlOrNull() ?: return null
+            val sc = Base64.getUrlEncoder().withoutPadding().encodeToString(cookie.toByteArray(Charsets.UTF_8))
+            val origin = "${parsed.scheme}://${parsed.host}" +
+                if (parsed.port != HttpUrl.defaultPort(parsed.scheme)) ":${parsed.port}" else ""
+            val relay = "$SURGE_PROXY/sacdn${parsed.encodedPath}".toHttpUrlOrNull()?.newBuilder() ?: return null
+            val existingQuery = parsed.encodedQuery
+            if (!existingQuery.isNullOrBlank()) {
+                relay.encodedQuery(existingQuery)
+            }
+            relay.addQueryParameter("host", origin)
+            relay.addQueryParameter("sc", sc)
+            return relay.build().toString()
         }
 
         private fun parseHeaders(obj: JSONObject?): Map<String, String> {

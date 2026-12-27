@@ -43,9 +43,10 @@ internal object NativePlaybackPolicy {
             allowReportedCapabilityExceedance = tv,
             maxBitrate = if (compatible) 1_500_000 else if (lowMemory) 4_000_000 else Int.MAX_VALUE,
             maxFrameRate = if (conservative) 30 else Int.MAX_VALUE,
-            bufferBytes = (if (compatible || lowMemory) 24 else if (tv) 48 else 96) * 1024 * 1024,
-            minBufferMs = if (conservative) 4_500 else 7_500,
-            maxBufferMs = if (conservative) 16_000 else 24_000
+            // 28 MB on TV prevents 2 GB Android TV OOM crashes during fast zapping while keeping 4K headroom.
+            bufferBytes = (if (compatible || lowMemory) 24 else if (tv) 28 else 96) * 1024 * 1024,
+            minBufferMs = if (conservative) 2_500 else if (tv) 3_500 else 6_000,
+            maxBufferMs = if (conservative) 12_000 else if (tv) 16_000 else 24_000
         )
     }
 
@@ -71,6 +72,21 @@ internal object NativePlaybackPolicy {
         delegate.getDecoderInfos(mime, secure, tunneling).sortedBy { if (it.softwareOnly) 0 else 1 }
     }
 
+    /**
+     * Enables non-Dolby-Vision TVs to decode Dolby Vision Profile 7/8/9 streams via their backward-compatible
+     * 10-bit HEVC (`video/hevc`) or AVC (`video/avc`) base layer without throwing DecoderInitializationException,
+     * while always preserving secure/tunneling requirements untouched.
+     */
+    fun dolbyVisionFallbackSelector(delegate: MediaCodecSelector = MediaCodecSelector.DEFAULT) = MediaCodecSelector { mime, secure, tunneling ->
+        val primary = delegate.getDecoderInfos(mime, secure, tunneling)
+        if (primary.isNotEmpty() || mime != MimeTypes.VIDEO_DOLBY_VISION) {
+            primary
+        } else {
+            val hevc = delegate.getDecoderInfos(MimeTypes.VIDEO_H265, secure, tunneling)
+            if (hevc.isNotEmpty()) hevc else delegate.getDecoderInfos(MimeTypes.VIDEO_H264, secure, tunneling)
+        }
+    }
+
     fun renderers(context: Context, profile: Profile): DefaultRenderersFactory =
         DefaultRenderersFactory(context)
             .setEnableDecoderFallback(true)
@@ -80,8 +96,8 @@ internal object NativePlaybackPolicy {
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .apply {
                 if (profile.synchronous) forceDisableMediaCodecAsynchronousQueueing()
-                if (profile.softwareFirst) setMediaCodecSelector(softwarePreferred())
-                // Otherwise leave Media3's platform-specific adapter choice intact, particularly on phones.
+                val dvSafe = dolbyVisionFallbackSelector(MediaCodecSelector.DEFAULT)
+                setMediaCodecSelector(if (profile.softwareFirst) softwarePreferred(dvSafe) else dvSafe)
             }
 
     /** Short codec name for the audio menus: shared by the live player and the VOD player. */
@@ -117,7 +133,21 @@ internal object NativePlaybackPolicy {
 
     fun applyWindowHdrMode(activity: Activity, enabled: Boolean) {
         runCatching {
-            activity.window.colorMode = if (enabled) ActivityInfo.COLOR_MODE_HDR else ActivityInfo.COLOR_MODE_DEFAULT
+            if (!enabled || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) {
+                activity.window.colorMode = ActivityInfo.COLOR_MODE_DEFAULT
+                return
+            }
+            @Suppress("DEPRECATION")
+            val display = activity.window?.decorView?.display ?: activity.windowManager?.defaultDisplay
+            val supportsHdr = runCatching { display?.isHdr == true }.getOrDefault(false)
+            val supportsWideGamut = runCatching { activity.resources.configuration.isScreenWideColorGamut }.getOrDefault(false)
+            // Never force COLOR_MODE_HDR onto non-HDR TV display composers (can reset SurfaceFlinger on budget TVs);
+            // use Wide Color Gamut or Default while DolbyVisionEngine performs cinema HDR tone-mapping safely.
+            activity.window.colorMode = when {
+                supportsHdr -> ActivityInfo.COLOR_MODE_HDR
+                supportsWideGamut -> ActivityInfo.COLOR_MODE_WIDE_COLOR_GAMUT
+                else -> ActivityInfo.COLOR_MODE_DEFAULT
+            }
         }
     }
 

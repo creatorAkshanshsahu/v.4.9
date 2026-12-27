@@ -419,27 +419,32 @@ internal object FrostHttp {
         } else {
             transport.newBuilder()
         }
-        return tuned.addNetworkInterceptor { chain ->
-            val request = chain.request()
-            val sameOrigin = origin != null && origin.scheme == request.url.scheme && origin.host == request.url.host && origin.port == request.url.port
-            val movieBoxRedirect = !sameOrigin && VidLinkClient.isMovieBoxCdn(request.url.toString())
-            val builder = request.newBuilder()
-                .header("User-Agent", if (VidLinkClient.isMovieBoxCdn(request.url.toString())) "okhttp/4.12.0" else TgHttp.USER_AGENT)
-            source.headers.forEach { (name, value) ->
-                val isMovieBoxReq = VidLinkClient.isMovieBoxCdn(request.url.toString())
-                if (isMovieBoxReq && name.equals("user-agent", true) && value.startsWith("Mozilla/", true)) {
-                    return@forEach
+        return tuned
+            .addNetworkInterceptor { chain ->
+                val request = chain.request()
+                val sameOrigin = origin != null && origin.scheme == request.url.scheme && origin.host == request.url.host && origin.port == request.url.port
+                val movieBoxRedirect = !sameOrigin && VidLinkClient.isMovieBoxCdn(request.url.toString())
+                val builder = request.newBuilder()
+                    .header("User-Agent", if (VidLinkClient.isMovieBoxCdn(request.url.toString())) "okhttp/4.12.0" else TgHttp.USER_AGENT)
+                source.headers.forEach { (name, value) ->
+                    val isMovieBoxReq = VidLinkClient.isMovieBoxCdn(request.url.toString())
+                    if (isMovieBoxReq && name.equals("user-agent", true) && value.startsWith("Mozilla/", true)) {
+                        return@forEach
+                    }
+                    builder.removeHeader(name)
+                    val scoped = name.equals("authorization", true) || name.equals("cookie", true) || name.startsWith("x-", true)
+                    val foreignRefererOnMovieBox = (movieBoxRedirect || isMovieBoxReq) &&
+                        (name.equals("referer", true) || name.equals("origin", true)) &&
+                        !value.contains("moviebox", true) && !value.contains("inmoviebox", true) && !value.contains("aoneroom", true)
+                    if ((!scoped || sameOrigin) && !foreignRefererOnMovieBox) builder.header(name, value)
                 }
-                builder.removeHeader(name)
-                val scoped = name.equals("authorization", true) || name.equals("cookie", true) || name.startsWith("x-", true)
-                val foreignRefererOnMovieBox = (movieBoxRedirect || isMovieBoxReq) &&
-                    (name.equals("referer", true) || name.equals("origin", true)) &&
-                    !value.contains("moviebox", true) && !value.contains("inmoviebox", true) && !value.contains("aoneroom", true)
-                if ((!scoped || sameOrigin) && !foreignRefererOnMovieBox) builder.header(name, value)
+                chain.proceed(builder.build())
             }
-            val res = chain.proceed(builder.build())
-            unwrapFakePngTsSegment(res)
-        }.build()
+            .addInterceptor { chain ->
+                // Inspect after OkHttp BridgeInterceptor has already followed redirects and decoded gzip.
+                unwrapFakePngTsSegment(chain.proceed(chain.request()))
+            }
+            .build()
     }
 
     /**
@@ -502,7 +507,7 @@ internal object FrostHttp {
                     .body(newBody)
                     .build()
             }
-            if (n >= 12 && ct.startsWith("image/") &&
+            if (n >= 12 &&
                 ((probe[4] == 'f'.code.toByte() && probe[5] == 't'.code.toByte() && probe[6] == 'y'.code.toByte() && probe[7] == 'p'.code.toByte()) ||
                     (probe[4] == 's'.code.toByte() && probe[5] == 't'.code.toByte() && probe[6] == 'y'.code.toByte() && probe[7] == 'p'.code.toByte()) ||
                     (probe[4] == 'm'.code.toByte() && probe[5] == 'o'.code.toByte() && probe[6] == 'o'.code.toByte() && probe[7] == 'f'.code.toByte()) ||

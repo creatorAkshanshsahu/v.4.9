@@ -774,6 +774,14 @@ class MainActivity : AppCompatActivity() {
             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
                 val idle = newState == RecyclerView.SCROLL_STATE_IDLE
                 findViewById<AuroraView>(R.id.aurora)?.animate = false
+                if (!idle) {
+                    // Eliminate scroll jank: pause hero trailer/EPG/warmup background churn while D-pad flinging shelves
+                    ui.removeCallbacks(previewRunnable)
+                    ui.removeCallbacks(heroGuideRunnable)
+                    ui.removeCallbacks(sourceWarmupRunnable)
+                } else if (vodTab) {
+                    (heroTile as? Tile.Mv)?.m?.let { scheduleMoviePreview(it) }
+                }
             }
         })
         rowsView.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
@@ -1383,7 +1391,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private data class SidebarEntry(val row: LinearLayout, val label: TextView, val indicator: View, val tabId: Int?)
+    private data class TopSpatialPill(val view: TextView, val tabId: Int?)
     private val lumaSidebarEntries = mutableListOf<SidebarEntry>()
+    private val lumaTopPills = mutableListOf<TopSpatialPill>()
     private var lumaSideBrandText: View? = null
     private var lumaHeroExpanded = true
 
@@ -1391,7 +1401,7 @@ class MainActivity : AppCompatActivity() {
         if (BuildConfig.MOBILE || lumaHeroExpanded == expanded) return
         lumaHeroExpanded = expanded
         val heroArea = findViewById<View>(R.id.heroArea) ?: return
-        val fullH = (resources.displayMetrics.heightPixels * 0.78f).toInt().coerceAtLeast((320f * dp).toInt())
+        val fullH = (resources.displayMetrics.heightPixels * 0.72f).toInt().coerceAtLeast((310f * dp).toInt())
         val compactH = (165f * dp).toInt()
         val lp = heroArea.layoutParams
         lp.height = if (expanded) fullH else compactH
@@ -1399,11 +1409,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupLumaTvChrome() {
-        // 1. Luma Cinematic Entrance Overlay
-        // 1. Unified Netflix-style entrance uses AkIntroView (R.id.splash); keep duplicate overlay hidden.
+        // 1. Unified studio entrance uses AkIntroView (R.id.splash); keep duplicate overlay hidden.
         findViewById<View>(R.id.lumaIntroLayer)?.visibility = View.GONE
 
-        // 2. TV Floating Left Glass Sidebar & Full-Bleed Hero Overlay (keeps mobile layout untouched)
+        // 2. Spatial Frosted Glass Layout (steary.com + slothui.com reference):
+        //    - Top horizontal spatial glass section bar + search pill + profile chip
+        //    - Left floating frosted-glass capsule icon dock
+        //    - Rounded 24dp spatial glass hero card & rounded shelves cleanly to the right of the dock
         val sideNav = findViewById<LinearLayout>(R.id.lumaSideNav) ?: return
         if (BuildConfig.MOBILE) {
             sideNav.visibility = View.GONE
@@ -1413,48 +1425,160 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.navRail)?.visibility = View.GONE
         findViewById<View>(R.id.phoneNavScroll)?.visibility = View.GONE
         findViewById<View>(R.id.topBar)?.visibility = View.GONE
-        findViewById<View>(R.id.lumaHeroTopOverlay)?.visibility = View.GONE
         findViewById<View>(R.id.sectionHeader)?.visibility = View.GONE
         val sideNavBg = android.graphics.drawable.GradientDrawable().apply {
-            cornerRadius = 26f * dp
-            setColor(0xE60E1015.toInt())
-            setStroke((1 * dp).toInt().coerceAtLeast(1), 0x2AFFFFFF)
+            cornerRadius = 30f * dp
+            setColor(0xD910131B.toInt())
+            setStroke((1 * dp).toInt().coerceAtLeast(1), 0x33FFFFFF)
         }
         sideNav.visibility = View.VISIBLE
         sideNav.background = sideNavBg
         sideNav.elevation = 0f
 
-        // Full-bleed edge-to-edge hero on TV (fills top/sides seamlessly behind the floating left glass pill)
+        // Spatial rounded hero card sitting cleanly beside the floating left glass dock (steary.com framing)
         findViewById<View>(R.id.heroArea)?.let { ha ->
             ha.layoutParams = ha.layoutParams.apply {
-                height = (resources.displayMetrics.heightPixels * 0.78f).toInt().coerceAtLeast((360f * dp).toInt())
+                height = (resources.displayMetrics.heightPixels * 0.72f).toInt().coerceAtLeast((330f * dp).toInt())
             }
             (ha.layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
-                marginStart = 0; marginEnd = 0; topMargin = 0
+                marginStart = (84f * dp).toInt(); marginEnd = (20f * dp).toInt(); topMargin = (12f * dp).toInt()
             }
         }
         findViewById<View>(R.id.heroMedia)?.apply {
-            clipToOutline = false
-            setBackgroundColor(Color.TRANSPARENT)
-            foreground = null
+            Ui.clipRounded(this, 24f)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 24f * dp
+                setColor(0xFF0E1118.toInt())
+                setStroke((1 * dp).toInt().coerceAtLeast(1), 0x2EFFFFFF)
+            }
+            foreground = getDrawable(R.drawable.monolith_focus_ring)
         }
-        heroText.setPadding((96f * dp).toInt(), heroText.paddingTop, (28f * dp).toInt(), (24f * dp).toInt())
+        heroText.setPadding((28f * dp).toInt(), heroText.paddingTop, (28f * dp).toInt(), (22f * dp).toInt())
         findViewById<TextView>(R.id.heroBadge)?.apply {
-            background = null
-            setPadding(0, 0, 0, 0)
-            setTextColor(androidx.core.content.ContextCompat.getColor(this@MainActivity, R.color.flix_caption))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 100f * dp
+                setColor(0x6612151E)
+                setStroke((1 * dp).toInt().coerceAtLeast(1), 0x2EFFFFFF)
+            }
+            setPadding((12f * dp).toInt(), (4f * dp).toInt(), (12f * dp).toInt(), (4f * dp).toInt())
+            setTextColor(0xFFE2E8F0.toInt())
         }
         findViewById<View>(R.id.flixChipScroll)?.apply {
             (layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
-                marginStart = (88f * dp).toInt(); marginEnd = 0
+                marginStart = (84f * dp).toInt(); marginEnd = (16f * dp).toInt()
             }
-            setPadding((8f * dp).toInt(), (3f * dp).toInt(), (24f * dp).toInt(), (3f * dp).toInt())
+            setPadding((4f * dp).toInt(), (3f * dp).toInt(), (20f * dp).toInt(), (3f * dp).toInt())
         }
         rowsView.apply {
             (layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
-                marginStart = (88f * dp).toInt(); marginEnd = 0
+                marginStart = (80f * dp).toInt(); marginEnd = 0
             }
-            setPadding((8f * dp).toInt(), rowsView.paddingTop, (18f * dp).toInt(), rowsView.paddingBottom)
+            setPadding((4f * dp).toInt(), rowsView.paddingTop, (18f * dp).toInt(), rowsView.paddingBottom)
+        }
+
+        // Build steary.com + slothui.com Top Spatial Frosted Glass Bar inside lumaHeroTopOverlay
+        lumaTopPills.clear()
+        findViewById<LinearLayout>(R.id.lumaHeroTopOverlay)?.apply {
+            visibility = View.VISIBLE
+            removeAllViews()
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((18f * dp).toInt(), (14f * dp).toInt(), (18f * dp).toInt(), (8f * dp).toInt())
+
+            // Realistic 3D 'S' Crest
+            addView(ImageView(this@MainActivity).apply {
+                setImageResource(R.drawable.streamr_crest_only)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                contentDescription = "STREAMR"
+            }, LinearLayout.LayoutParams((32f * dp).toInt(), (32f * dp).toInt()).apply { marginEnd = (10f * dp).toInt() })
+
+            // steary.com Frosted Search Pill on top-left
+            val topSearchPill = TextView(this@MainActivity).apply {
+                id = View.generateViewId()
+                text = "⌕   Search"
+                textSize = 12f
+                gravity = Gravity.CENTER_VERTICAL
+                isFocusable = true; isClickable = true
+                typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MainActivity, R.font.sora_semibold)
+                setPadding((14f * dp).toInt(), (7f * dp).toInt(), (16f * dp).toInt(), (7f * dp).toInt())
+                setOnClickListener { openSearch() }
+                setOnFocusChangeListener { _, _ -> styleLumaSidebar() }
+                nextFocusDownId = R.id.heroMedia
+            }
+            lumaTopPills += TopSpatialPill(topSearchPill, null)
+            addView(topSearchPill, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = (10f * dp).toInt() })
+
+            // Horizontal section pills bar: Live TV, Movies, Series, JioTV, maxTV, Fusion, StarShare, Sony & Sports, ZEE5
+            val pillScroll = HorizontalScrollView(this@MainActivity).apply {
+                isHorizontalScrollBarEnabled = false
+                overScrollMode = View.OVER_SCROLL_NEVER
+                clipToPadding = false
+                isFocusable = false
+            }
+            val pillRow = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 100f * dp
+                    setColor(0x990D1017.toInt())
+                    setStroke((1 * dp).toInt().coerceAtLeast(1), 0x26FFFFFF)
+                }
+                setPadding((5f * dp).toInt(), (4f * dp).toInt(), (5f * dp).toInt(), (4f * dp).toInt())
+            }
+            val topSections = listOf(
+                "Live TV" to tabIds[0],
+                "Movies" to tabIds[4],
+                "Series" to tabIds[5],
+                "JioTV" to tabIds[1],
+                "maxTV" to tabIds[2],
+                "Fusion" to tabIds[3],
+                "StarShare" to tabIds[6],
+                "Sony & Sports" to 11,
+                "ZEE5" to 12
+            )
+            for ((labelTxt, tId) in topSections) {
+                val p = TextView(this@MainActivity).apply {
+                    id = View.generateViewId()
+                    text = labelTxt
+                    textSize = 12f
+                    gravity = Gravity.CENTER
+                    isFocusable = true; isClickable = true
+                    typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MainActivity, R.font.sora_semibold)
+                    setPadding((13f * dp).toInt(), (6f * dp).toInt(), (13f * dp).toInt(), (6f * dp).toInt())
+                    setOnClickListener { switchTab(tId) }
+                    setOnFocusChangeListener { _, hasFocus ->
+                        if (hasFocus) setLumaHeroExpanded(true)
+                        styleLumaSidebar()
+                    }
+                    nextFocusDownId = R.id.heroMedia
+                }
+                lumaTopPills += TopSpatialPill(p, tId)
+                pillRow.addView(p, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = (2f * dp).toInt() })
+            }
+            pillScroll.addView(pillRow)
+            addView(pillScroll, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = (10f * dp).toInt() })
+
+            // steary.com Top-Right Frosted Profile Pill
+            val topProfilePill = TextView(this@MainActivity).apply {
+                id = View.generateViewId()
+                text = "AS  ·  Akshansh"
+                textSize = 11.5f
+                gravity = Gravity.CENTER
+                isFocusable = true; isClickable = true
+                typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MainActivity, R.font.sora_semibold)
+                setPadding((13f * dp).toInt(), (7f * dp).toInt(), (13f * dp).toInt(), (7f * dp).toInt())
+                setOnClickListener { showAboutSheet() }
+                setOnFocusChangeListener { _, _ -> styleLumaSidebar() }
+                nextFocusDownId = R.id.heroMedia
+            }
+            lumaTopPills += TopSpatialPill(topProfilePill, -99)
+            addView(topProfilePill, LinearLayout.LayoutParams(-2, -2))
+
+            for (idx in lumaTopPills.indices) {
+                val cur = lumaTopPills[idx].view
+                cur.nextFocusLeftId = if (idx > 0) lumaTopPills[idx - 1].view.id else cur.id
+                cur.nextFocusRightId = if (idx < lumaTopPills.lastIndex) lumaTopPills[idx + 1].view.id else cur.id
+                cur.nextFocusUpId = cur.id
+            }
         }
 
         findViewById<TextView>(R.id.heroMyListBtn)?.apply {
@@ -1487,7 +1611,7 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
         }
         brandRow.addView(ImageView(this).apply {
-            setImageResource(R.drawable.streamr_icon_fg_vector); scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageResource(R.drawable.streamr_crest_only); scaleType = ImageView.ScaleType.FIT_CENTER
         }, LinearLayout.LayoutParams((28f * dp).toInt(), (28f * dp).toInt()))
         val brandTxt = TextView(this).apply {
             text = "STREAMR"; textSize = 15f; setTextColor(Color.WHITE); letterSpacing = 0.14f
@@ -1658,21 +1782,60 @@ class MainActivity : AppCompatActivity() {
                 ?: android.graphics.drawable.GradientDrawable().apply { cornerRadius = 100f * dp }.also { entry.row.background = it }
             bg.setColor(when {
                 focused -> 0xFFFFFFFF.toInt()
-                active -> if (anyFocused) 0x2EEAB308 else 0xFFEAB308.toInt()
+                active -> if (anyFocused) 0x33F5B942 else 0x3DF8FAFC
                 else -> Color.TRANSPARENT
             })
-            bg.setStroke(if (focused) (1.5f * dp).toInt().coerceAtLeast(1) else 0, if (focused) 0xFFFACC15.toInt() else Color.TRANSPARENT)
-            val darkInk = focused || (active && !anyFocused)
+            bg.setStroke(
+                if (focused || active) (1.2f * dp).toInt().coerceAtLeast(1) else 0,
+                when {
+                    focused -> 0xFFF5B942.toInt()
+                    active -> 0x66FFFFFF
+                    else -> Color.TRANSPARENT
+                }
+            )
             entry.label.setTextColor(when {
                 focused -> FlixColors.INK
-                active && anyFocused -> Accent.LIVE
+                active -> 0xFFFACC15.toInt()
                 else -> FlixColors.PAPER
             })
             val iconView = (0 until entry.row.childCount).firstNotNullOfOrNull { idx -> entry.row.getChildAt(idx) as? ImageView }
             iconView?.setColorFilter(when {
-                darkInk -> FlixColors.INK
-                active && anyFocused -> Accent.LIVE
-                else -> 0xFFD1D5DB.toInt()
+                focused -> FlixColors.INK
+                active -> 0xFFFFFFFF.toInt()
+                else -> 0xFFCBD5E1.toInt()
+            })
+        }
+        val activeTopPill = lumaTopPills.firstOrNull { it.tabId == tab }?.view ?: lumaTopPills.firstOrNull()?.view
+        if (activeTopPill != null) {
+            findViewById<View>(R.id.heroMedia)?.nextFocusUpId = activeTopPill.id
+            findViewById<View>(R.id.heroMyListBtn)?.nextFocusUpId = activeTopPill.id
+            findViewById<View>(R.id.heroMuteBtn)?.nextFocusUpId = activeTopPill.id
+        }
+        for (pill in lumaTopPills) {
+            val active = pill.tabId != null && pill.tabId == tab
+            val focused = pill.view.isFocused
+            val isStandalone = pill.tabId == null || pill.tabId == -99
+            val bg = (pill.view.background as? android.graphics.drawable.GradientDrawable)
+                ?: android.graphics.drawable.GradientDrawable().apply { cornerRadius = 100f * dp }.also { pill.view.background = it }
+            bg.setColor(when {
+                focused -> 0xFFF8FAFC.toInt()
+                active -> 0x38FFFFFF
+                isStandalone -> 0x990D1017.toInt()
+                else -> Color.TRANSPARENT
+            })
+            bg.setStroke(
+                if (focused || active || isStandalone) (1 * dp).toInt().coerceAtLeast(1) else 0,
+                when {
+                    focused -> 0xFFF5B942.toInt()
+                    active -> 0x66FFFFFF
+                    isStandalone -> 0x2AFFFFFF
+                    else -> Color.TRANSPARENT
+                }
+            )
+            pill.view.setTextColor(when {
+                focused -> 0xFF08090B.toInt()
+                active -> 0xFFFFFFFF.toInt()
+                else -> 0xFFCBD5E1.toInt()
             })
         }
     }
@@ -4805,7 +4968,7 @@ class MainActivity : AppCompatActivity() {
                     if (configured) {
                         heroChips.addView(chip("Reload").apply { setOnClickListener { loadXtreamCurrentMode(force = true) } })
                     }
-                    heroMono.visibility = View.GONE; heroLogo.visibility = View.VISIBLE; heroLogo.setImageResource(R.drawable.streamr_icon_fg_vector)
+                    heroMono.visibility = View.GONE; heroLogo.visibility = View.VISIBLE; heroLogo.setImageResource(R.drawable.streamr_crest_only)
                     glowHero(Accent.BRAND, Accent.SIGNAL); scheduleHeroGuide(null)
                 } else {
                     heroDot.visibility = View.GONE
@@ -4824,7 +4987,7 @@ class MainActivity : AppCompatActivity() {
                         else -> "STREAMR"
                     }
                     heroSubheading.text = "A clearer view of what’s next."
-                    heroMono.visibility = View.GONE; heroLogo.visibility = View.VISIBLE; heroLogo.setImageResource(R.drawable.streamr_icon_fg_vector)
+                    heroMono.visibility = View.GONE; heroLogo.visibility = View.VISIBLE; heroLogo.setImageResource(R.drawable.streamr_crest_only)
                     glowHero(Accent.BRAND, Accent.BRAND_DEEP); scheduleHeroGuide(null)
                 }
             }
@@ -5201,6 +5364,7 @@ class MainActivity : AppCompatActivity() {
     /** User picked a channel (or zapped): Live TV and JioTV trace the portals first, the rest play direct. */
     private fun play(index: Int) {
         if (shown.isEmpty()) return
+        stopPreview(destroyWebView = true)
         if (drmProbeRunning) { playMsg("The local DRM check is still running. Please wait, or restart the app if the system service is stuck."); return }
         current = (index + shown.size) % shown.size
         healthScanAudioStartedAt = 0L; healthScanAudioStartPosition = 0L
@@ -5566,12 +5730,12 @@ class MainActivity : AppCompatActivity() {
         val prefLang = prefs.getString("preferred_audio_lang", "hi").orEmpty().ifBlank { "hi" }
         val preferHindi = prefLang.startsWith("hi", true) || channel?.name?.contains("Hindi", true) == true
         val dvEnabled = NativePlaybackPolicy.isDolbyVisionEnabled(this)
-        val dvSupported = NativePlaybackPolicy.supportsDolbyVision()
         val ts = NativePlaybackPolicy.tracks(
             this,
             profile,
             preferHindi,
-            preferDolbyVision = dvEnabled && dvSupported,
+            // Non-DV TVs safely decode DV streams via HEVC/AVC base-layer fallback while DolbyVisionEngine masters HDR on-screen.
+            preferDolbyVision = dvEnabled,
             preferAtmosAudio = true
         )
         if (singleRenditionLive) {
@@ -5583,7 +5747,7 @@ class MainActivity : AppCompatActivity() {
                     .setExceedVideoConstraintsIfNecessary(true)
                     .setExceedRendererCapabilitiesIfNecessary(true)
                     .also { b ->
-                        if (dvEnabled && dvSupported) {
+                        if (dvEnabled) {
                             b.setPreferredVideoMimeTypes(MimeTypes.VIDEO_DOLBY_VISION, MimeTypes.VIDEO_H265, MimeTypes.VIDEO_H264)
                         }
                     }
@@ -5612,13 +5776,13 @@ class MainActivity : AppCompatActivity() {
             .setInitialBitrateEstimate(if (profile.softwareFirst) 1_500_000L else if (television) 3_000_000L else 5_000_000L).build()
         val loadControl = when {
             channel != null && (channel.portal || channel.xtream) -> androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                .setBufferDurationsMs(5_000, 22_000, 450, 1_200).setBackBuffer(0, false)
+                .setBufferDurationsMs(2_800, 14_000, 380, 1_100).setBackBuffer(0, false)
                 .setTargetBufferBytes(profile.bufferBytes).setPrioritizeTimeOverSizeThresholds(true).build()
             stable -> androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                .setBufferDurationsMs(6_000, 24_000, 600, 1_500).setBackBuffer(0, false)
+                .setBufferDurationsMs(3_200, 16_000, 420, 1_200).setBackBuffer(0, false)
                 .setTargetBufferBytes(profile.bufferBytes).setPrioritizeTimeOverSizeThresholds(true).build()
             currentNativeProvider == LiveProvider.TG -> androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                .setBufferDurationsMs(profile.minBufferMs, profile.maxBufferMs, 350, 1_250).setBackBuffer(0, false)
+                .setBufferDurationsMs(profile.minBufferMs, profile.maxBufferMs, 350, 1_100).setBackBuffer(0, false)
                 .setTargetBufferBytes(profile.bufferBytes).setPrioritizeTimeOverSizeThresholds(true).build()
             else -> NativePlaybackPolicy.buffers(profile)
         }
@@ -5644,6 +5808,7 @@ class MainActivity : AppCompatActivity() {
         pv.player = p; player = p
         spatialAudio.attach(p)
         NativePlaybackPolicy.applyWindowHdrMode(this, NativePlaybackPolicy.isDolbyVisionEnabled(this))
+        DolbyVisionEngine.applyToPlayerView(this, pv)
         applyChannelAspect()
         prepareOnSurface(p)
         showInfo()
@@ -5858,10 +6023,8 @@ class MainActivity : AppCompatActivity() {
         if (f != null && f.frameRate > 0f) parts += "${kotlin.math.round(f.frameRate).toInt()} FPS"
         NativePlaybackPolicy.videoCodecLabel(f)?.let { parts += it }
         parts += "SRV ${serverIdx + 1}"
-        if (NativePlaybackPolicy.isDolbyVisionEnabled(this)) {
-            parts += if (f?.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) "DOLBY VISION" else "VISION HDR"
-        }
-        if (spatialAudio.enabled) parts += "ATMOS"
+        DolbyVisionEngine.hudBadge(this, f)?.let { parts += it }
+        if (spatialAudio.enabled) parts += "DOLBY ATMOS"
         val dropped = p.videoDecoderCounters?.droppedBufferCount ?: 0
         if (dropped > 0) parts += "DROP $dropped"
         return parts.joinToString("  ·  ")
@@ -6650,9 +6813,10 @@ class MainActivity : AppCompatActivity() {
                     val nextDv = !dvEnabled
                     NativePlaybackPolicy.setDolbyVisionEnabled(this, nextDv)
                     NativePlaybackPolicy.applyWindowHdrMode(this, nextDv)
+                    DolbyVisionEngine.applyToPlayerView(this, pv)
                     trackSel?.let { selector ->
                         val b = selector.buildUponParameters()
-                        if (nextDv && dvSupported) {
+                        if (nextDv) {
                             b.setPreferredVideoMimeTypes(MimeTypes.VIDEO_DOLBY_VISION, MimeTypes.VIDEO_H265, MimeTypes.VIDEO_H264)
                         } else {
                             b.setPreferredVideoMimeTypes(MimeTypes.VIDEO_H265, MimeTypes.VIDEO_H264)
@@ -6661,7 +6825,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (::infoCard.isInitialized && infoCard.alpha > 0.1f) showInfo()
                     val msg = if (nextDv) {
-                        if (dvSupported) "Dolby Vision HDR enabled" else "HDR color mode enabled (device lacks DV decoder)"
+                        DolbyVisionEngine.statusDescription(this, player?.videoFormat)
                     } else "Dolby Vision HDR disabled"
                     Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
                 } else {
@@ -7170,6 +7334,31 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
+            val topOverlay = findViewById<View>(R.id.lumaHeroTopOverlay)
+            if (focus != null && topOverlay != null && topOverlay.visibility == View.VISIBLE && isInside(focus, topOverlay)) {
+                val pIdx = lumaTopPills.indexOfFirst { it.view === focus }
+                when (e.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        if (pIdx > 0) lumaTopPills[pIdx - 1].view.requestFocus()
+                        else if (lumaSideNavVisible()) focusLumaSidebar()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        if (pIdx in 0 until lumaTopPills.lastIndex) lumaTopPills[pIdx + 1].view.requestFocus()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        val heroBtn = findViewById<View>(R.id.heroMedia)
+                        if (!heroCollapsed && heroBtn != null && heroBtn.visibility == View.VISIBLE && heroBtn.isFocusable) {
+                            heroBtn.requestFocus()
+                        } else {
+                            backToShelf()
+                        }
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP -> return true
+                }
+            }
             if (focus != null && lumaSideNavVisible() && e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                 val heroBtn = findViewById<View>(R.id.heroMedia)
                 val flixChip0 = findViewById<ViewGroup>(R.id.flixChips)?.takeIf { it.childCount > 0 }?.getChildAt(0)
@@ -7177,6 +7366,10 @@ class MainActivity : AppCompatActivity() {
                 if (focus === heroBtn || focus === flixChip0 || focus === heroChip0) {
                     if (focusLumaSidebar()) return true
                 }
+            }
+            if (focus != null && e.keyCode == KeyEvent.KEYCODE_DPAD_UP && focus.id == R.id.heroMedia && lumaTopPills.isNotEmpty()) {
+                val targetPill = lumaTopPills.firstOrNull { it.tabId == tab }?.view ?: lumaTopPills.first().view
+                if (targetPill.requestFocus()) return true
             }
             val inRail = focus != null && (focus === searchBtn || segs.any { it === focus })
             // The bar is walkable again: Live TV → JioTV → Movies → Series → search, one slot per press,
@@ -7207,7 +7400,10 @@ class MainActivity : AppCompatActivity() {
                     return true
                 }
                 if (e.keyCode == KeyEvent.KEYCODE_DPAD_UP && rowIndex == 0) {
+                    val heroBtn = findViewById<View>(R.id.heroMedia)
                     if (!heroCollapsed && heroChips.childCount > 0) heroChips.getChildAt(0).requestFocus()
+                    else if (!heroCollapsed && heroBtn != null && heroBtn.visibility == View.VISIBLE && heroBtn.isFocusable) heroBtn.requestFocus()
+                    else if (lumaTopPills.isNotEmpty()) (lumaTopPills.firstOrNull { it.tabId == tab }?.view ?: lumaTopPills.first().view).requestFocus()
                     else if (lumaSideNavVisible()) focusLumaSidebar()
                     else segs[posOf(tab)].requestFocus()
                     return true
@@ -7984,33 +8180,41 @@ class MainActivity : AppCompatActivity() {
         stopPreview()
     }
     private fun scheduleMoviePreview(m: Movies.Title) {
-        stopPreview()
+        stopPreview(destroyWebView = false)
         if (lowEnd || safeMode || heroCollapsed || searchShown || layer.visibility == View.VISIBLE || m.tmdb <= 0) return
         if (m.imdb.startsWith("dl:") || m.imdb.startsWith("xtream_")) return
         if (tab !in setOf(0, 3, 4, 8)) return
-        ui.postDelayed(previewRunnable, 1_050L)
+        ui.postDelayed(previewRunnable, 1_550L)
     }
-    private fun stopPreview() {
+    private fun stopPreview(destroyWebView: Boolean = true) {
         ui.removeCallbacks(previewRunnable); previewToken++; previewJob?.cancel(true)
-        releasePreviewPlayer()
+        releasePreviewPlayer(destroyWebView = destroyWebView)
         heroPreview.animate().cancel()
         if (heroPreview.alpha > 0f || heroPreview.visibility == View.VISIBLE) {
-            heroPreview.animate().alpha(0f).setDuration(180).withEndAction {
-                if (previewPlayer == null && trailerWebView == null) heroPreview.visibility = View.GONE
+            heroPreview.animate().alpha(0f).setDuration(160).withEndAction {
+                if (previewPlayer == null && !trailerActive) heroPreview.visibility = View.GONE
             }.start()
         }
     }
-    private fun releasePreviewPlayer() {
+    private fun releasePreviewPlayer(destroyWebView: Boolean = true) {
         previewStall?.let { ui.removeCallbacks(it) }; previewStall = null
         trailerActive = false
         findViewById<TextView>(R.id.heroMuteBtn)?.visibility = View.GONE
-        val wv = trailerWebView; trailerWebView = null
+        val wv = trailerWebView
         if (wv != null) {
-            runCatching {
-                wv.stopLoading()
-                wv.loadUrl("about:blank")
-                (heroPreview as? ViewGroup)?.removeView(wv)
-                wv.destroy()
+            if (destroyWebView) {
+                trailerWebView = null
+                try {
+                    wv.stopLoading()
+                    wv.loadUrl("about:blank")
+                    (wv.parent as? ViewGroup)?.removeView(wv)
+                    wv.destroy()
+                } catch (_: Throwable) {}
+            } else {
+                try {
+                    wv.stopLoading()
+                    wv.loadUrl("about:blank")
+                } catch (_: Throwable) {}
             }
         }
         runCatching { previewPv.player = null }
@@ -8042,11 +8246,11 @@ class MainActivity : AppCompatActivity() {
     @android.annotation.SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
     private fun playYouTubeTrailerPreview(trailerKey: String, m: Movies.Title, token: Int) {
         if (!previewMovieIsCurrent(m, token)) return
-        releasePreviewPlayer()
+        releasePreviewPlayer(destroyWebView = false)
         previewPv.visibility = View.GONE
         val parent = heroPreview as? FrameLayout ?: return
-        runCatching {
-            val wv = android.webkit.WebView(this).apply {
+        try {
+            val wv = trailerWebView ?: android.webkit.WebView(this).apply {
                 setBackgroundColor(Color.BLACK)
                 isFocusable = false
                 isFocusableInTouchMode = false
@@ -8060,9 +8264,16 @@ class MainActivity : AppCompatActivity() {
                     useWideViewPort = true
                     loadWithOverviewMode = true
                 }
+            }.also { created ->
+                trailerWebView = created
+                parent.addView(created, 0, FrameLayout.LayoutParams(-1, -1))
             }
-            trailerWebView = wv
+            if (wv.parent !== parent) {
+                (wv.parent as? ViewGroup)?.removeView(wv)
+                parent.addView(wv, 0, FrameLayout.LayoutParams(-1, -1))
+            }
             var settled = false
+            runCatching { wv.removeJavascriptInterface("AktvTrailer") }
             wv.addJavascriptInterface(object {
                 @android.webkit.JavascriptInterface
                 fun onPlaying() {
@@ -8104,7 +8315,6 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-            parent.addView(wv, 0, FrameLayout.LayoutParams(-1, -1))
             val muteArg = if (trailerMuted) "g.target.mute();" else "g.target.unMute();g.target.setVolume(100);"
             val html = """
                 <!DOCTYPE html>
@@ -8143,7 +8353,9 @@ class MainActivity : AppCompatActivity() {
                 </body></html>
             """.trimIndent()
             wv.loadDataWithBaseURL("https://www.youtube-nocookie.com", html, "text/html", "utf-8", null)
-        }.onFailure { fallbackToStreamPreview(m, token) }
+        } catch (_: Throwable) {
+            fallbackToStreamPreview(m, token)
+        }
     }
 
     private fun fallbackToStreamPreview(m: Movies.Title, token: Int) {
@@ -8170,6 +8382,11 @@ class MainActivity : AppCompatActivity() {
     private fun startPreview() {
         val m = (heroTile as? Tile.Mv)?.m ?: return
         if (lowEnd || safeMode || m.tmdb <= 0 || layer.visibility == View.VISIBLE || searchShown || heroCollapsed) return
+        if (rowsView.scrollState != RecyclerView.SCROLL_STATE_IDLE) {
+            ui.removeCallbacks(previewRunnable)
+            ui.postDelayed(previewRunnable, 900L)
+            return
+        }
         val token = ++previewToken
         val immediateKey = m.trailerKey.takeIf { it.matches(Regex("[A-Za-z0-9_-]{6,64}")) }
         if (immediateKey != null) {
@@ -8498,8 +8715,9 @@ class MainActivity : AppCompatActivity() {
                 }
                 is Tile.Mv -> {
                     if (row.landscape) {
+                        val scrolling = rowsView.scrollState != RecyclerView.SCROLL_STATE_IDLE
                         v.findViewById<ImageView>(R.id.trendingImage).load(t.m.background.ifEmpty { t.m.poster }) {
-                            crossfade(180); size(660, 426); placeholder(null)
+                            crossfade(!scrolling); size(528, 296); placeholder(null)
                         }
                         v.findViewById<TextView>(R.id.trendingTitle).text = t.m.name
                         v.findViewById<TextView>(R.id.trendingMeta).text =
@@ -8507,9 +8725,10 @@ class MainActivity : AppCompatActivity() {
                                 .filterNotNull()).joinToString("  ·  ")
                         v.findViewById<TextView>(R.id.trendingRank).text = "${(i + 1).toString().padStart(2, '0')}  TRENDING"
                     } else {
+                        val scrolling = rowsView.scrollState != RecyclerView.SCROLL_STATE_IDLE
                         val img = v.findViewById<ImageView>(R.id.poster)
                         v.findViewById<TextView>(R.id.posterName).text = t.m.name
-                        img.load(t.m.poster) { crossfade(180); size(348, 522); placeholder(null) }
+                        img.load(t.m.poster) { crossfade(!scrolling); size(304, 440); placeholder(null) }
                         v.findViewById<TextView>(R.id.posterTitle).text = t.m.name
                         v.findViewById<TextView>(R.id.posterTitle).isSelected = false
                         // The counters sit under the artwork now: rating star, then the year.
@@ -8520,7 +8739,7 @@ class MainActivity : AppCompatActivity() {
                                 .filterNotNull()).joinToString(" · ")
                         v.findViewById<TextView>(R.id.posterRank).apply {
                             visibility = if (i < 10 && row.title.startsWith("Trending", true)) View.VISIBLE else View.GONE
-                            text = (i + 1).toString()
+                            text = "#${i + 1}"
                         }
                     }
                     v.setOnFocusChangeListener { x, f ->

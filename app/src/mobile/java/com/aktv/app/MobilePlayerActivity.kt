@@ -147,6 +147,7 @@ class MobilePlayerActivity : AppCompatActivity() {
 
     private var player: ExoPlayer? = null
     private var playerView: PlayerView? = null
+    private val spatialAudio by lazy { SpatialAudioEngine(this) }
     private var topBar: View? = null
     private var controls: View? = null
     private var seekBar: SeekBar? = null
@@ -592,9 +593,24 @@ class MobilePlayerActivity : AppCompatActivity() {
     }
 
     private fun startPlayer() {
-        val player = ExoPlayer.Builder(this).build()
+        val profile = NativePlaybackPolicy.profile(tv = false, lowMemory = false, compatible = false, requestedHeight = 2160)
+        val ts = NativePlaybackPolicy.tracks(
+            this,
+            profile,
+            hindi = true,
+            preferDolbyVision = DolbyVisionEngine.isActive(this),
+            preferAtmosAudio = true
+        )
+        val player = ExoPlayer.Builder(this, NativePlaybackPolicy.renderers(this, profile))
+            .setTrackSelector(ts)
+            .build()
         this.player = player
-        playerView?.player = player
+        playerView?.let { pv ->
+            pv.player = player
+            DolbyVisionEngine.applyToPlayerView(this, pv)
+        }
+        NativePlaybackPolicy.applyWindowHdrMode(this, DolbyVisionEngine.isActive(this))
+        runCatching { spatialAudio.attach(player) }
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 when (state) {
@@ -804,6 +820,7 @@ class MobilePlayerActivity : AppCompatActivity() {
     }
 
     private fun releasePlayer() {
+        runCatching { spatialAudio.detach() }
         playerView?.player = null
         runCatching { player?.release() }
         player = null

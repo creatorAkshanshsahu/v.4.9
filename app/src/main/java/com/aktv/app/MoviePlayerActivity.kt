@@ -269,20 +269,41 @@ class MoviePlayerActivity : Activity() {
         }
         root.addView(view, FrameLayout.LayoutParams(-1, -1))
         view.findViewById<DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)?.apply {
-            // Sleek minimal cinema progress bar: warm champagne amber played track, pearl white scrubber.
-            setPlayedColor(0xFFEAB308.toInt()); setScrubberColor(0xFFFFFFFF.toInt())
-            setBufferedColor(0x66FFFFFF); setUnplayedColor(0x2EFFFFFF)
+            // Panchayat / KOSMA warm golden-amber timeline with luminous pearl scrubber.
+            setPlayedColor(0xFFF5B942.toInt()); setScrubberColor(0xFFFFFFFF.toInt())
+            setBufferedColor(0x66FFFFFF); setUnplayedColor(0x2AFFFFFF)
         }
+        // Style center ExoPlayer transport controls with KOSMA tactile 3D glass & metallic bezel rims
+        val kosmaPlayRing = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            colors = intArrayOf(0xCC2A2418.toInt(), 0xD912141B.toInt())
+            gradientType = GradientDrawable.RADIAL_GRADIENT
+            gradientRadius = 42f * dp
+            setStroke(px(1).coerceAtLeast(2), 0xCCF5B942.toInt())
+        }
+        view.findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)?.background = kosmaPlayRing
+        for (idName in listOf("exo_rew_with_amount", "exo_ffwd_with_amount", "exo_rew", "exo_ffwd")) {
+            val resId = resources.getIdentifier(idName, "id", packageName)
+                .takeIf { it != 0 } ?: resources.getIdentifier(idName, "id", "androidx.media3.ui")
+            if (resId != 0) {
+                view.findViewById<View>(resId)?.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(0xBF10131A.toInt())
+                    setStroke(px(1).coerceAtLeast(1), 0x44FFFFFF)
+                }
+            }
+        }
+        DolbyVisionEngine.applyToPlayerView(this, view)
 
         overlay = FrameLayout(this)
         overlay.addView(View(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0xCC07080B.toInt(), 0x5507080B, Color.TRANSPARENT))
-        }, FrameLayout.LayoutParams(-1, px(156), Gravity.TOP))
+                intArrayOf(0xD806070A.toInt(), 0x6606070A, Color.TRANSPARENT))
+        }, FrameLayout.LayoutParams(-1, px(152), Gravity.TOP))
         overlay.addView(View(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
-                intArrayOf(0xE607080B.toInt(), 0x7007080B, Color.TRANSPARENT))
-        }, FrameLayout.LayoutParams(-1, px(210), Gravity.BOTTOM))
+                intArrayOf(0xEB06070A.toInt(), 0x7806070A, Color.TRANSPARENT))
+        }, FrameLayout.LayoutParams(-1, px(214), Gravity.BOTTOM))
 
         val screenHdp = resources.displayMetrics.heightPixels / dp
         val compactH = screenHdp < 460f
@@ -291,99 +312,120 @@ class MoviePlayerActivity : Activity() {
         }
         val back = ImageView(this).apply {
             id = View.generateViewId()
-            background = androidx.core.content.res.ResourcesCompat.getDrawable(resources, R.drawable.circle_glass, theme)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xCC11141C.toInt())
+                setStroke(px(1).coerceAtLeast(1), 0x42FFFFFF)
+            }
             setImageResource(R.drawable.ic_back)
             scaleType = ImageView.ScaleType.CENTER
             contentDescription = "Back"; isFocusable = true; isClickable = true
             setOnClickListener { finish() }
             setOnFocusChangeListener { v, focused ->
-                v.animate().scaleX(if (focused) 1.1f else 1f).scaleY(if (focused) 1.1f else 1f).setDuration(140).start()
+                (v.background as? GradientDrawable)?.apply {
+                    setColor(if (focused) 0xFFF8FAFC.toInt() else 0xCC11141C.toInt())
+                    setStroke(px(1).coerceAtLeast(2), if (focused) 0xFFF5B942.toInt() else 0x42FFFFFF)
+                }
+                (v as ImageView).setColorFilter(if (focused) 0xFF08090B.toInt() else Color.WHITE)
+                v.animate().scaleX(if (focused) 1.08f else 1f).scaleY(if (focused) 1.08f else 1f).setDuration(130).start()
                 if (focused) { setOverlayVisible(true); if (!failed) view.showController() }
             }
         }
         actionButtons += back
-        val backSize = px(if (compactH) 40 else 46)
+        val backSize = px(if (compactH) 40 else 44)
         topBar.addView(back, LinearLayout.LayoutParams(backSize, backSize))
         val titles = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(px(12), 0, px(12), 0)
+            setPadding(px(14), 0, px(12), 0)
         }
         topBar.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
         val rajdhani = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.rajdhani_bold)
+        val soraBold = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_bold)
         val topRightCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.END
         }
+        // Panchayat-style top-right pill bar: Download · Audio & Subtitles · Server · Auto Next · Episodes
         val topRight = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         }
-        val qualityPill = button("Quality") { showQualityDialog() }
-        val subsPill = button("Audio & Subtitles") { showTracks() }
         val dlPill = button("Download") { startDownloadCurrent() }
-        topRight.addView(qualityPill)
-        topRight.addView(subsPill)
-        topRight.addView(dlPill)
-        topRightCol.addView(topRight, LinearLayout.LayoutParams(-2, -2))
-        hud = TextView(this).apply {
-            textSize = 11f; setTextColor(0xFFB7B4AE.toInt()); typeface = rajdhani; letterSpacing = 0.08f
-            text = ""
+        val subsPill = button("Audio & Subtitles") { showTracks() }
+        sourcesButton = button("Server") { showServersPanel() }
+        autoNextButton = button("") {
+            prefs.edit().putBoolean("vod_auto_next", !prefs.getBoolean("vod_auto_next", true)).apply()
+            updateTitle()
         }
-        topRightCol.addView(hud, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(4); rightMargin = px(4) })
+        episodesButton = button("Episodes") { showEpisodes() }
+        topRight.addView(dlPill)
+        topRight.addView(subsPill)
+        topRight.addView(sourcesButton)
+        topRight.addView(autoNextButton)
+        topRight.addView(episodesButton)
+        val topRightScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false; clipToPadding = false; addView(topRight)
+        }
+        topRightCol.addView(topRightScroll, LinearLayout.LayoutParams(-2, -2))
+        hud = TextView(this).apply {
+            textSize = 10.5f; setTextColor(0xFFF5B942.toInt()); typeface = rajdhani; letterSpacing = 0.11f
+            text = "DOLBY VISION  ·  DOLBY ATMOS"
+        }
+        topRightCol.addView(hud, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(5); rightMargin = px(6) })
 
-        titles.addView(TextView(this).apply {
-            text = if (title.isSeries) "//  NOW PLAYING · SERIES" else "//  NOW PLAYING · MOVIE"
-            textSize = if (compactH) 10f else 11f; letterSpacing = 0.24f; setTextColor(Accent.ACID); typeface = rajdhani
-            setShadowLayer(px(6).toFloat(), 0f, 0f, 0xCC000000.toInt())
-        }, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = px(2) })
         heading = TextView(this).apply {
-            textSize = if (compactH) 21f else 26f; setTextColor(Accent.TEXT); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-            letterSpacing = 0.02f
-            typeface = rajdhani
+            textSize = if (compactH) 19f else 23f; setTextColor(Accent.TEXT); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            letterSpacing = -0.01f
+            typeface = soraBold ?: rajdhani
             includeFontPadding = false
-            setShadowLayer(px(12).toFloat(), 0f, px(2).toFloat(), 0xAA000000.toInt())
+            setShadowLayer(px(10).toFloat(), 0f, px(2).toFloat(), 0xBB000000.toInt())
         }
         titles.addView(heading, LinearLayout.LayoutParams(-1, -2))
         episodeLine = TextView(this).apply {
-            textSize = 12f; letterSpacing = 0.02f; setTextColor(Accent.DIM); maxLines = 1
+            textSize = if (compactH) 10.5f else 11.5f; letterSpacing = 0.14f; setTextColor(0xFF94A3B8.toInt()); maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-            typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.manrope)
+            typeface = rajdhani
             setShadowLayer(px(6).toFloat(), 0f, px(1).toFloat(), 0xAA000000.toInt())
         }
         titles.addView(episodeLine, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(2) })
         val topRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP or Gravity.CENTER_VERTICAL
         }
-        topRow.addView(topBar, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = px(12) })
+        topRow.addView(topBar, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = px(10) })
         topRow.addView(topRightCol, LinearLayout.LayoutParams(-2, -2))
         overlay.addView(topRow, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
-            leftMargin = px(if (compactH) 20 else 32); rightMargin = px(if (compactH) 20 else 28); topMargin = px(if (compactH) 14 else 22)
+            leftMargin = px(if (compactH) 18 else 28); rightMargin = px(if (compactH) 18 else 26); topMargin = px(if (compactH) 12 else 20)
         })
 
+        // Bottom-left compact cinema telemetry badge (sits cleanly above the golden scrub bar, left of controls)
         val info = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        // Single compact horizontal telemetry strip cleanly above action buttons so center Play/Pause never overlaps.
         timeLine = TextView(this).apply {
-            textSize = if (compactH) 14f else 16f; letterSpacing = 0.08f; setTextColor(Accent.TEXT); maxLines = 1
+            textSize = if (compactH) 12.5f else 14f; letterSpacing = 0.06f; setTextColor(0xFFE2E8F0.toInt()); maxLines = 1
             typeface = rajdhani
             setShadowLayer(px(6).toFloat(), 0f, px(1).toFloat(), 0xAA000000.toInt())
         }
-        info.addView(timeLine, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = px(12) })
+        info.addView(timeLine, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = px(10) })
         status = TextView(this).apply {
-            textSize = 11f; setTextColor(Accent.TEXT); maxLines = 1
+            textSize = 11f; setTextColor(0xFFF8FAFC.toInt()); maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-            background = HudPanelDrawable(dp, 8f, 0.72f)
-            setPadding(px(12), px(6), px(12), px(6))
+            background = GradientDrawable().apply {
+                cornerRadius = 100f * dp
+                setColor(0xBF0F1219.toInt())
+                setStroke(px(1).coerceAtLeast(1), 0x2EFFFFFF)
+            }
+            setPadding(px(12), px(5), px(12), px(5))
         }
         info.addView(status, LinearLayout.LayoutParams(-2, -2))
-        val maxInfoWidth = (resources.displayMetrics.widthPixels - px(180)).coerceAtLeast(px(240)).coerceAtMost(px(760))
+        val maxInfoWidth = (resources.displayMetrics.widthPixels - px(180)).coerceAtLeast(px(220)).coerceAtMost(px(680))
         overlay.addView(info, FrameLayout.LayoutParams(maxInfoWidth, -2, Gravity.BOTTOM or Gravity.START).apply {
-            leftMargin = px(if (compactH) 24 else 36); bottomMargin = px(if (compactH) 114 else 138)
+            leftMargin = px(if (compactH) 20 else 30); bottomMargin = px(if (compactH) 108 else 128)
         })
 
+        // Panchayat-style bottom-right utility pill strip: Audio · Quality · IMAX · Screen · Next · Retry
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        sourcesButton = button("Server") { showServersPanel() }.also(row::addView)
-        row.addView(button("Audio") { showQuickAudioMenu() })
+        val audioPill = button("Audio") { showQuickAudioMenu() }.also(row::addView)
+        val qualityPill = button("Quality") { showQualityDialog() }.also(row::addView)
         lateinit var imaxPill: TextView
         imaxPill = button(if (imaxMode) "IMAX: On" else "IMAX") {
             val msg = toggleImaxMode()
@@ -395,37 +437,37 @@ class MoviePlayerActivity : Activity() {
             cycleVodAspect()
             aspectBtn.text = vodAspectLabel()
         }.also(row::addView)
-        episodesButton = button("Episodes") { showEpisodes() }.also(row::addView)
         nextButton = button("Next episode") { nextEpisode() }.also(row::addView)
-        autoNextButton = button("") {
-            prefs.edit().putBoolean("vod_auto_next", !prefs.getBoolean("vod_auto_next", true)).apply()
-            updateTitle()
-        }.also(row::addView)
-        row.addView(button("Retry") { desiredPlay = true; begin(provider, fresh = true) })
+        val retryPill = button("Retry") { desiredPlay = true; begin(provider, fresh = true) }.also(row::addView)
         val scroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false; clipToPadding = false; addView(row)
         }
         val bottomDock = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
             background = GradientDrawable().apply {
-                cornerRadius = 18f * dp
-                setColor(0xCC0B0D12.toInt())
-                setStroke(px(1).coerceAtLeast(1), 0x26FFFFFF)
+                cornerRadius = 100f * dp
+                setColor(0xC80C0E14.toInt())
+                setStroke(px(1).coerceAtLeast(1), 0x28FFFFFF)
             }
-            setPadding(px(14), px(10), px(14), px(10))
+            setPadding(px(10), px(6), px(6), px(6))
             addView(scroll)
         }
         sourcesButton.id = View.generateViewId()
         qualityPill.id = View.generateViewId()
-        back.nextFocusDownId = sourcesButton.id
-        qualityPill.nextFocusDownId = sourcesButton.id
-        subsPill.nextFocusDownId = sourcesButton.id
-        dlPill.nextFocusDownId = sourcesButton.id
-        for (i in 0 until row.childCount) {
-            row.getChildAt(i).nextFocusUpId = qualityPill.id
+        audioPill.id = View.generateViewId()
+        back.nextFocusDownId = audioPill.id
+        back.nextFocusRightId = dlPill.id
+        dlPill.nextFocusLeftId = back.id
+        for (topBtn in listOf(dlPill, subsPill, sourcesButton, autoNextButton, episodesButton)) {
+            topBtn.nextFocusDownId = qualityPill.id
         }
-        overlay.addView(bottomDock, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
-            leftMargin = px(if (compactH) 20 else 32); rightMargin = px(if (compactH) 20 else 32); bottomMargin = px(if (compactH) 58 else 78)
+        for (i in 0 until row.childCount) {
+            row.getChildAt(i).nextFocusUpId = sourcesButton.id
+        }
+        retryPill.nextFocusRightId = retryPill.id
+        overlay.addView(bottomDock, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply {
+            leftMargin = px(if (compactH) 18 else 28); rightMargin = px(if (compactH) 18 else 28); bottomMargin = px(if (compactH) 54 else 72)
         })
 
         // VidRift white rounded "Skip intro" pill above bottom-right of scrub bar.
@@ -673,35 +715,45 @@ class MoviePlayerActivity : Activity() {
         val imaxActive = imaxMode || currentSource?.quality?.contains("IMAX", true) == true
         if (::hud.isInitialized) hud.text = owner?.let { p ->
             val f = p.videoFormat
-            val dvForced = NativePlaybackPolicy.isDolbyVisionEnabled(this)
-            val visionBadge = when {
-                dvForced && f?.sampleMimeType == androidx.media3.common.MimeTypes.VIDEO_DOLBY_VISION -> "DOLBY VISION"
-                dvForced -> "VISION HDR"
-                else -> null
-            }
+            val visionBadge = DolbyVisionEngine.hudBadge(this, f)
             listOfNotNull(
                 f?.let { fmt -> if (fmt.width > 0 || fmt.height > 0) resolutionTier(fmt.width, fmt.height).second.uppercase(Locale.US) else null },
                 if (imaxActive) "IMAX" else null,
                 f?.frameRate?.takeIf { it > 0f }?.let { "${kotlin.math.round(it).toInt()} FPS" },
-                NativePlaybackPolicy.videoCodecLabel(f),
+                NativePlaybackPolicy.videoCodecLabel(f)?.takeUnless { it == "Dolby Vision" && visionBadge != null },
                 visionBadge,
-                if (spatialAudio.enabled) "ATMOS" else null,
+                if (spatialAudio.enabled) "DOLBY ATMOS" else null,
                 p.videoDecoderCounters?.droppedBufferCount?.takeIf { it > 0 }?.let { "DROP $it" }
             ).joinToString("  ·  ").ifBlank { "LINKING…" }
-        } ?: "LINKING…"
+        } ?: listOfNotNull(
+            DolbyVisionEngine.hudBadge(this, null),
+            if (spatialAudio.enabled) "DOLBY ATMOS" else null,
+            "LINKING…"
+        ).joinToString("  ·  ")
     }
 
     private fun updateTitle() {
-        heading.text = titleName.ifBlank { "TMDB ${title.id}" }
-        episodeLine.text = if (title.isSeries) "SEASON ${title.season}  ·  EPISODE ${title.episode}" else ""
-        episodeLine.visibility = if (title.isSeries) View.VISIBLE else View.GONE
+        val baseTitle = titleName.ifBlank { "TMDB ${title.id}" }
+        heading.text = if (title.isSeries && !baseTitle.contains("S${title.season}", true)) {
+            "$baseTitle - S${title.season}:E${title.episode}"
+        } else baseTitle
+        val dvAtmos = listOfNotNull(
+            if (DolbyVisionEngine.isActive(this)) "DOLBY VISION" else null,
+            if (spatialAudio.enabled) "DOLBY ATMOS" else null
+        ).joinToString(" · ")
+        episodeLine.text = if (title.isSeries) {
+            listOf("SERIES", "SEASON ${title.season} · EPISODE ${title.episode}", dvAtmos).filter { it.isNotBlank() }.joinToString("  ·  ")
+        } else {
+            listOf("MOVIE", dvAtmos).filter { it.isNotBlank() }.joinToString("  ·  ")
+        }
+        episodeLine.visibility = View.VISIBLE
         val showEpisodeControls = title.isSeries && directSources.isEmpty()
         episodesButton.visibility = if (showEpisodeControls) View.VISIBLE else View.GONE
         episodesButton.isEnabled = true
         nextButton.visibility = if (showEpisodeControls) View.VISIBLE else View.GONE
         nextButton.isEnabled = VodProgress.next(title, episodes) != null
         autoNextButton.visibility = if (showEpisodeControls) View.VISIBLE else View.GONE
-        autoNextButton.text = "Auto next: ${if (prefs.getBoolean("vod_auto_next", true)) "On" else "Off"}"
+        autoNextButton.text = "Auto Next ${if (prefs.getBoolean("vod_auto_next", true)) "●" else "○"}"
     }
 
     private fun message(text: String, loading: Boolean = false) {
@@ -970,7 +1022,9 @@ class MoviePlayerActivity : Activity() {
                 source.language.contains("Hindi", true)
             val selector = FrostMedia.tracks(this, profile, preferHindi).apply {
                 val b = buildUponParameters()
-                if (dvOn && NativePlaybackPolicy.supportsDolbyVision()) {
+                if (dvOn) {
+                    // Non-DV TVs safely decode DV streams via NativePlaybackPolicy.dolbyVisionFallbackSelector (HEVC/AVC base layer)
+                    // while DolbyVisionEngine performs real-time Cinema Dolby Vision HDR mastering on-screen.
                     b.setPreferredVideoMimeTypes(
                         androidx.media3.common.MimeTypes.VIDEO_DOLBY_VISION,
                         androidx.media3.common.MimeTypes.VIDEO_H265,
@@ -995,6 +1049,7 @@ class MoviePlayerActivity : Activity() {
                 .setTrackSelector(selector).setLoadControl(loadControl)
                 .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build()
             player = owner; view.player = owner
+            DolbyVisionEngine.applyToPlayerView(this, view)
             runCatching { spatialAudio.attach(owner) }
             owner.setHandleAudioBecomingNoisy(true)
             if (playbackSpeed != 1.0f) owner.setPlaybackSpeed(playbackSpeed)
@@ -1686,33 +1741,63 @@ class MoviePlayerActivity : Activity() {
         val tok = ++serverPrecheckToken
         val reqTitle = title
         val preferHi = prefs.getString("preferred_audio_lang", "hi").orEmpty().let { it.isBlank() || it.equals("hi", true) || it.equals("hin", true) }
-        serverCheckResults["vidgold"] = "CHECKING"
-        serverCheckResults["4khub"] = "CHECKING"
+        for (k in listOf("vidgold", "4khub", "vidlink", "vidrift", "hdplay4u", "prov:tgflix", "prov:tgout")) {
+            serverCheckResults[k] = "CHECKING"
+        }
         io.submit {
-            val pool = Executors.newFixedThreadPool(4) { r -> Thread(r, "aktv-srv-precheck").apply { isDaemon = true } }
+            val pool = Executors.newFixedThreadPool(6) { r -> Thread(r, "aktv-srv-precheck").apply { isDaemon = true } }
+            fun verifyHostAlive(candidates: List<FrostSource>, waitSec: Long = 3L): List<FrostSource> {
+                if (candidates.isEmpty()) return emptyList()
+                val reps = candidates.distinctBy { s ->
+                    runCatching { java.net.URI(s.url).host?.lowercase(Locale.US) }.getOrNull().orEmpty().ifBlank { s.identity }
+                }
+                val aliveHosts = FrostPreflight.keep(reps, maxWaitSeconds = waitSec)
+                    .map { s -> runCatching { java.net.URI(s.url).host?.lowercase(Locale.US) }.getOrNull().orEmpty().ifBlank { s.identity } }
+                    .toSet()
+                if (aliveHosts.isEmpty()) return emptyList()
+                return candidates.filter { s ->
+                    val h = runCatching { java.net.URI(s.url).host?.lowercase(Locale.US) }.getOrNull().orEmpty().ifBlank { s.identity }
+                    h in aliveHosts
+                }
+            }
+            fun cacheVerified(found: List<FrostSource>) {
+                if (found.isEmpty()) return
+                synchronized(this@MoviePlayerActivity) {
+                    ogCache = (ogCache + found).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
+                }
+            }
+            fun cleanQ(q: String): String = when {
+                q.contains("2160") || q.contains("2076") || q.contains("4k", true) -> "4K"
+                q.contains("1080") || q.contains("1038") -> "1080p"
+                q.contains("720") -> "720p"
+                q.contains("480") -> "480p"
+                q.contains("360") -> "360p"
+                else -> q.ifBlank { "HD" }
+            }
             try {
-                // 1) VidGold check
+                // 1) VidGold verified manifest + disguised .jpg fMP4 segment check
                 pool.submit {
                     val res = VidGolfClient.resolveDetailed(reqTitle)
+                    val verified = FrostPreflight.keep(res.sources, maxWaitSeconds = 4L)
                     if (tok == serverPrecheckToken && !isDestroyed) {
-                        if (res.sources.isNotEmpty()) {
-                            synchronized(ogCache) { ogCache = (ogCache + res.sources).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" } }
-                            val s = res.sources.first()
-                            serverCheckResults["vidgold"] = "AVAIL|${s.quality} · ${s.language}"
+                        if (verified.isNotEmpty()) {
+                            cacheVerified(verified)
+                            val s = verified.first()
+                            serverCheckResults["vidgold"] = "AVAIL|${cleanQ(s.quality)} · ${s.language}"
                         } else {
-                            serverCheckResults["vidgold"] = if (res.turnstileGated) "VERIFY|Turnstile Verification" else "NONE|No Cached Stream"
+                            serverCheckResults["vidgold"] = if (res.turnstileGated) "VERIFY|Turnstile Verification" else "NONE|No Playable Stream"
                         }
                         ui.post { serverPrecheckListener?.invoke() }
                     }
                 }
-                // 2) 4k-Hub check (catalog + working mirror status)
+                // 2) 4k-Hub verified mirror & quota check
                 pool.submit {
-                    val resolved4k = FourKHubClient.resolve(reqTitle, preferHi)
+                    val resolved4k = verifyHostAlive(FourKHubClient.resolve(reqTitle, preferHi), waitSec = 3L)
                     if (tok == serverPrecheckToken && !isDestroyed) {
                         if (resolved4k.isNotEmpty()) {
-                            ogCache = (ogCache + resolved4k).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
+                            cacheVerified(resolved4k)
                             val s = resolved4k.first()
-                            serverCheckResults["4khub"] = "AVAIL|${s.quality} · ${s.language}"
+                            serverCheckResults["4khub"] = "AVAIL|${cleanQ(s.quality)} · ${s.language}"
                         } else if (FourKHubClient.hadQuotaExceeded(reqTitle)) {
                             serverCheckResults["4khub"] = "NONE|Mirror Quota Exceeded"
                         } else {
@@ -1721,33 +1806,100 @@ class MoviePlayerActivity : Activity() {
                         ui.post { serverPrecheckListener?.invoke() }
                     }
                 }
-                // 3) Nxsha directory + VidEmbed directory & health + top Nxsha server pre-probes
+                // 3) VidLink (4K / 1080p / 720p / 480p), VidRift, and IMAX HD (HDPlay4u)
+                for ((key, resolver) in listOf<Pair<String, () -> List<FrostSource>>>(
+                    "vidlink" to { VidLinkClient.resolveDefault(reqTitle) },
+                    "vidrift" to { VidRiftClient.resolve(reqTitle) },
+                    "hdplay4u" to { HdPlay4uClient.resolve(reqTitle) }
+                )) {
+                    pool.submit {
+                        val verified = verifyHostAlive(runCatching { resolver() }.getOrDefault(emptyList()), waitSec = 3L)
+                        if (tok == serverPrecheckToken && !isDestroyed) {
+                            if (verified.isNotEmpty()) {
+                                cacheVerified(verified)
+                                val top = verified.first()
+                                serverCheckResults[key] = "AVAIL|${cleanQ(top.quality)} · ${top.language}"
+                            } else {
+                                serverCheckResults[key] = "NONE|No Stream for This Title"
+                            }
+                            ui.post { serverPrecheckListener?.invoke() }
+                        }
+                    }
+                }
+                // 4) TG FROST & TG OUT native fallback verification (never show false "Available" on 404/empty)
+                for (prov in listOf(FrostProvider.FROST, FrostProvider.OUT)) {
+                    val pKey = "prov:${prov.id}"
+                    pool.submit {
+                        val found = verifyHostAlive(runCatching { TgNative.resolve(reqTitle, prov) }.getOrDefault(emptyList()), waitSec = 2L)
+                        if (tok == serverPrecheckToken && !isDestroyed) {
+                            if (found.isNotEmpty()) {
+                                val top = found.first()
+                                serverCheckResults[pKey] = "AVAIL|${cleanQ(top.quality)} · ${top.language.ifBlank { "Original" }}"
+                            } else {
+                                serverCheckResults[pKey] = "NONE|No Stream Available"
+                            }
+                            ui.post { serverPrecheckListener?.invoke() }
+                        }
+                    }
+                }
+                // 5) ALL Nxsha servers + ALL VidEmbed directory entries actively checked for actual playable streams!
                 pool.submit {
                     val nx = AutoEmbedClient.fetchNxshaServers(reqTitle)
                     val dir = VidEmbedClient.fetchServerDirectory(reqTitle)
                     val health = VidEmbedClient.fetchHealth(reqTitle)
                     if (tok == serverPrecheckToken && !isDestroyed) {
+                        nx.forEach { entry ->
+                            val st = entry.status.trim().lowercase(Locale.US)
+                            val offline = st == "offline" || st == "down" || st == "maintenance" || st == "disabled"
+                            serverCheckResults["nx:${entry.id}"] = if (offline) "NONE|Offline" else "CHECKING"
+                        }
+                        dir.forEach { entry ->
+                            val reachable = health[entry.id]?.reachable != false
+                            serverCheckResults["ve:${entry.id}"] = if (!reachable) "NONE|Offline" else "CHECKING"
+                        }
                         ui.post {
                             nxshaServers = nx
                             vidEmbedDirectory = dir
                             vidEmbedHealth = health
                             serverPrecheckListener?.invoke()
                         }
-                        // Pre-probe the top Nxsha servers in parallel (non-interactive fast API probe) so availability shows before tapping!
-                        nx.take(6).forEach { entry ->
-                            val key = "nx:${entry.id}"
-                            serverCheckResults[key] = "CHECKING"
+                        for (entry in nx) {
+                            val nxKey = "nx:${entry.id}"
+                            if (serverCheckResults[nxKey] != "CHECKING") continue
                             pool.submit {
                                 val r = runCatching {
                                     AutoEmbedClient.resolveNxshaServer(reqTitle, entry, preferHi, allowTmdbFetch = false, interactive = false)
                                 }.getOrNull()
+                                val verified = if (r != null) verifyHostAlive(r.sources, waitSec = 2L) else emptyList()
                                 if (tok == serverPrecheckToken && !isDestroyed) {
-                                    if (r != null && r.sources.isNotEmpty()) {
-                                        ogCache = (ogCache + r.sources).distinctBy { "${it.url}|${it.headers["referer"].orEmpty()}" }
-                                        val top = r.sources.first()
-                                        serverCheckResults[key] = "AVAIL|${top.quality} · ${top.language}"
+                                    if (verified.isNotEmpty()) {
+                                        cacheVerified(verified)
+                                        val top = verified.first()
+                                        serverCheckResults[nxKey] = "AVAIL|${cleanQ(top.quality)} · ${top.language}"
+                                    } else if (r?.embedUrl != null) {
+                                        serverCheckResults[nxKey] = "VERIFY|Embed Stream on Tap"
                                     } else {
-                                        serverCheckResults[key] = "NONE|No Direct Stream"
+                                        serverCheckResults[nxKey] = "NONE|No Stream for Title"
+                                    }
+                                    ui.post { serverPrecheckListener?.invoke() }
+                                }
+                            }
+                        }
+                        for (entry in dir) {
+                            val veKey = "ve:${entry.id}"
+                            if (serverCheckResults[veKey] != "CHECKING") continue
+                            pool.submit {
+                                val fetched = verifyHostAlive(
+                                    runCatching { VidEmbedClient.resolveEmbedServer(entry, reqTitle) }.getOrDefault(emptyList()),
+                                    waitSec = 2L
+                                )
+                                if (tok == serverPrecheckToken && !isDestroyed) {
+                                    if (fetched.isNotEmpty()) {
+                                        cacheVerified(fetched)
+                                        val top = fetched.first()
+                                        serverCheckResults[veKey] = "AVAIL|${cleanQ(top.quality)} · ${top.language.ifBlank { "Original" }}"
+                                    } else {
+                                        serverCheckResults[veKey] = "NONE|No Stream for Title"
                                     }
                                     ui.post { serverPrecheckListener?.invoke() }
                                 }
@@ -2096,10 +2248,11 @@ class MoviePlayerActivity : Activity() {
                 dvEnabled = !dvEnabled
                 NativePlaybackPolicy.setDolbyVisionEnabled(this@MoviePlayerActivity, dvEnabled)
                 NativePlaybackPolicy.applyWindowHdrMode(this@MoviePlayerActivity, dvEnabled)
+                DolbyVisionEngine.applyToPlayerView(this@MoviePlayerActivity, view)
                 syncLabel()
                 player?.let { p ->
                     val b = p.trackSelectionParameters.buildUpon()
-                    if (dvEnabled && dvSupported) {
+                    if (dvEnabled) {
                         b.setPreferredVideoMimeTypes(
                             androidx.media3.common.MimeTypes.VIDEO_DOLBY_VISION,
                             androidx.media3.common.MimeTypes.VIDEO_H265,
@@ -2110,9 +2263,10 @@ class MoviePlayerActivity : Activity() {
                     }
                     p.trackSelectionParameters = b.build()
                 }
+                updateTitle()
                 updateWatchTime()
                 val msg = if (dvEnabled) {
-                    if (dvSupported) "Dolby Vision HDR enabled" else "Vision HDR color mode enabled"
+                    DolbyVisionEngine.statusDescription(this@MoviePlayerActivity, player?.videoFormat)
                 } else "Dolby Vision disabled"
                 Toast.makeText(this@MoviePlayerActivity, msg, Toast.LENGTH_SHORT).show()
             }
@@ -2578,17 +2732,18 @@ class MoviePlayerActivity : Activity() {
                 val nxKey = "nx:${nx.id}"
                 val nxState = serverCheckResults[nxKey].orEmpty()
                 val (nxSub, nxBadge, nxTone) = when {
-                    isMarkedOffline -> Triple("${nx.language}  ·  Offline", "Down", 2)
+                    isMarkedOffline -> Triple("${nx.language}  ·  Offline", "Unavailable", 2)
                     nxState.startsWith("AVAIL|") -> Triple(nxState.removePrefix("AVAIL|"), "✓ Stream Available", 0)
-                    nxState.startsWith("NONE|") -> Triple("${nx.language}  ·  Web Extract on Tap", "Tap to Load", 3)
+                    nxState.startsWith("VERIFY|") -> Triple("${nx.language}  ·  ${nxState.removePrefix("VERIFY|")}", "Embed Stream", 3)
+                    nxState.startsWith("NONE|") -> Triple("${nx.language}  ·  ${nxState.removePrefix("NONE|")}", "Unavailable", 2)
                     nxState == "CHECKING" -> Triple("${nx.language}  ·  Checking stream…", "Checking…", 1)
-                    else -> Triple("${nx.language}  ·  ${formatCleanQual(nx.quality)}  ·  Nxsha Native", if (isDown) "Down" else "Checking…", if (isDown) 2 else 1)
+                    else -> Triple("${nx.language}  ·  ${formatCleanQual(nx.quality)}  ·  Checking…", if (isDown) "Unavailable" else "Checking…", if (isDown) 2 else 1)
                 }
                 addServerCard(
                     nx.name,
                     nxSub,
                     active,
-                    isDown && nxTone == 2,
+                    (isDown || nxTone == 2) && !active,
                     badgeText = nxBadge,
                     badgeTone = nxTone
                 ) {
@@ -2627,14 +2782,14 @@ class MoviePlayerActivity : Activity() {
                 if (resolvedNames.any { it.contains(entry.name.lowercase()) }) continue
                 val active = activeName.equals(entry.name, true)
                 val h = health[entry.id]
-                val isDown = h?.reachable == false
-                val statusText = when {
-                    h == null -> "Original  ·  ${entry.protocol}  ·  Tap to load"
-                    !h.reachable -> "Offline  ·  ${entry.protocol}"
-                    h.latencyMs != null -> "Original  ·  ${entry.protocol}  ·  ${h.latencyMs}ms"
-                    else -> "Original  ·  ${entry.protocol}"
+                val veState = serverCheckResults["ve:${entry.id}"].orEmpty()
+                val (statusText, veBadge, veTone) = when {
+                    h?.reachable == false -> Triple("Offline  ·  ${entry.protocol}", "Unavailable", 2)
+                    veState.startsWith("AVAIL|") -> Triple("${veState.removePrefix("AVAIL|")}  ·  ${entry.protocol}", "✓ Stream Available", 0)
+                    veState.startsWith("NONE|") -> Triple("${veState.removePrefix("NONE|")}  ·  ${entry.protocol}", "Unavailable", 2)
+                    else -> Triple("Checking stream…  ·  ${entry.protocol}", "Checking…", 1)
                 }
-                addServerCard(entry.name, statusText, active, isDown) {
+                addServerCard(entry.name, statusText, active, veTone == 2 && !active, badgeText = veBadge, badgeTone = veTone) {
                     dialog?.dismiss()
                     desiredPlay = true
                     pinnedOg = true
@@ -2658,7 +2813,13 @@ class MoviePlayerActivity : Activity() {
 
             for ((label, prov) in listOf("TG FROST (Native Fallback)" to FrostProvider.FROST, "TG OUT (Native Fallback)" to FrostProvider.OUT)) {
                 val active = provider == prov && currentSource?.provider == prov
-                addServerCard(label, "Original  ·  Auto  ·  Native Fallback", active, false) {
+                val pState = serverCheckResults["prov:${prov.id}"].orEmpty()
+                val (pSub, pBadge, pTone) = when {
+                    pState.startsWith("AVAIL|") -> Triple("${pState.removePrefix("AVAIL|")}  ·  Native Fallback", "✓ Stream Available", 0)
+                    pState.startsWith("NONE|") -> Triple(pState.removePrefix("NONE|"), "Unavailable", 2)
+                    else -> Triple("Checking native fallback…", "Checking…", 1)
+                }
+                addServerCard(label, pSub, active, pTone == 2 && !active, badgeText = pBadge, badgeTone = pTone) {
                     dialog?.dismiss(); desiredPlay = true; pinnedOg = false; begin(prov, fresh = true)
                 }
             }
@@ -2682,6 +2843,7 @@ class MoviePlayerActivity : Activity() {
 
         testBtn.setOnClickListener {
             testBtn.text = "Refreshing…"
+            precheckAllServersIfNeeded(force = true)
             io.submit {
                 val freshOg = OgNative.resolve(title, fresh = true)
                 val dir = vidEmbedDirectory.ifEmpty { VidEmbedClient.fetchServerDirectory(title) }

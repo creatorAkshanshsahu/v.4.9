@@ -79,6 +79,21 @@ class NativePlaybackPolicyTest {
         assertEquals(listOf(software, hardware), selector.getDecoderInfos(MimeTypes.VIDEO_H264, false, false))
     }
 
+    @Test fun `non-Dolby-Vision TVs fall back to HEVC base-layer decoder without relaxing secure flag`() {
+        val hevcDecoder = MediaCodecInfo.newInstance(
+            "OMX.vendor.hevc.decoder", MimeTypes.VIDEO_H265, MimeTypes.VIDEO_H265, null, true, false, true, false, false
+        )
+        val selector = NativePlaybackPolicy.dolbyVisionFallbackSelector(MediaCodecSelector { mime, secure, tunneling ->
+            assertFalse(secure); assertFalse(tunneling)
+            when (mime) {
+                MimeTypes.VIDEO_DOLBY_VISION -> emptyList()
+                MimeTypes.VIDEO_H265 -> listOf(hevcDecoder)
+                else -> emptyList()
+            }
+        })
+        assertEquals(listOf(hevcDecoder), selector.getDecoderInfos(MimeTypes.VIDEO_DOLBY_VISION, false, false))
+    }
+
     @Test fun `secure and tunnelling requirements are never downgraded for software fallback`() {
         val secureHardware = codec("OMX.vendor.avc.decoder.secure", false, secure = true)
         var calls = 0

@@ -19,4 +19,9 @@
             android:layout_marginTop="3dp" android:maxLines="1" android:ellipsize="end" android:textColor="#FFCBD5E1"
             android:textSize="11sp" android:fontFamily="@font/manrope"/>
     </LinearLayout>
+    <TextView android:layout_width="30dp" android:layout_height="30dp"
+        android:layout_gravity="end|bottom" android:layout_margin="12dp" android:gravity="center"
+        android:background="@drawable/monolith_hero_play" android:text="▶" android:textColor="#08090B"
+        android:textSize="10.5sp" android:fontFamily="@font/sora_bold" android:includeFontPadding="false"
+        android:importantForAccessibility="no"/>
 </com.aktv.app.RoundedCardFrame>

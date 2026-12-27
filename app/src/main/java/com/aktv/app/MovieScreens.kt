@@ -199,9 +199,9 @@ class DetailActivity : Activity() {
         }
         toolbar.addView(button("‹  Back", false) { finish() })
         toolbar.addView(ImageView(this).apply {
-            setImageResource(R.drawable.streamr_icon_fg_vector); scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageResource(R.drawable.streamr_crest_only); scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = "STREAMR"
-        }, LinearLayout.LayoutParams((64 * dp).toInt(), (52 * dp).toInt()).apply { marginStart = (18 * dp).toInt() })
+        }, LinearLayout.LayoutParams((44 * dp).toInt(), (44 * dp).toInt()).apply { marginStart = (16 * dp).toInt() })
         root.addView(toolbar, FrameLayout.LayoutParams(-1, (76 * dp).toInt(), Gravity.TOP))
         setContentView(root)
 
