@@ -129,7 +129,7 @@ class MobileHomeActivity : AppCompatActivity() {
             text = "BY AKSHANSH SAHU"
             textSize = 8.5f
             letterSpacing = 0.24f
-            setTextColor(Color.parseColor("#FFFFB84D"))
+            setTextColor(Color.parseColor(Glass.ACCENT))
             typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.sora_semibold) ?: Typeface.DEFAULT
             includeFontPadding = false
         })
@@ -252,7 +252,7 @@ class MobileHomeActivity : AppCompatActivity() {
             this.text = text
             textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(if (primary) Color.WHITE else Color.parseColor(Glass.ACCENT))
+            setTextColor(Color.parseColor(if (primary) Glass.BG0 else Glass.ACCENT))
             background = if (primary) Glass.accentPill() else Glass.card(24, 0x2E)
             stateListAnimator = android.animation.AnimatorInflater.loadStateListAnimator(context, R.animator.glass_lift)
             setPadding(dp(20), dp(10), dp(20), dp(10))
@@ -264,7 +264,7 @@ class MobileHomeActivity : AppCompatActivity() {
             this.text = text
             textSize = 13f
             typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            setTextColor(Color.parseColor(if (selected) "#FFFFFF" else Glass.TEXT))
+            setTextColor(Color.parseColor(if (selected) Glass.BG0 else Glass.TEXT))
             background = if (selected) Glass.accentPill() else Glass.card(24, 0x22)
             stateListAnimator = android.animation.AnimatorInflater.loadStateListAnimator(context, R.animator.glass_lift)
             setPadding(dp(16), dp(8), dp(16), dp(8))

@@ -7,7 +7,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** STREAMR Titanium Smoked Glass: smoked obsidian ground, champagne amber, pearl white glints, brushed slate. */
+/** STREAMR Prism Cinema: obsidian slate ground, electric cyan, royal blue, and violet accents. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class AccentIdentityTest {
@@ -23,21 +23,22 @@ class AccentIdentityTest {
         return h >= Accent.ARC_START - 1f && h <= Accent.ARC_START + Accent.ARC_SPAN + 1f
     }
 
-    @Test fun `the brand primary is champagne amber with pearl white highlight and deep gold edge`() {
-        assertEquals(0xFFEAB308.toInt(), Accent.BRAND)
-        assertTrue("amber must be saturated", saturation(Accent.BRAND) > 0.75f)
-        assertEquals(0xFFFFFFFF.toInt(), Accent.BRAND_LIGHT)
-        assertTrue("deep antique gold edge must be darker than primary amber", lightness(Accent.BRAND_DEEP) < lightness(Accent.BRAND))
+    @Test fun `the brand primary is electric cyan with sky cyan highlight and royal blue edge`() {
+        assertEquals(0xFF00E5FF.toInt(), Accent.BRAND)
+        assertTrue("electric cyan must be saturated", saturation(Accent.BRAND) > 0.75f)
+        assertEquals(0xFF38BDF8.toInt(), Accent.BRAND_LIGHT)
+        assertEquals(0xFF3B82F6.toInt(), Accent.BRAND_DEEP)
     }
 
-    @Test fun `LIVE wears luminous champagne gold over smoked charcoal`() {
-        assertEquals(0xFFFACC15.toInt(), Accent.LIVE)
-        assertEquals(Accent.GOLD, Accent.LIVE)
-        assertTrue(hue(Accent.LIVE) in 40f..55f)
+    @Test fun `LIVE wears crisp sky cyan over obsidian with ruby LIVE_DOT and amber semantic GOLD`() {
+        assertEquals(0xFF38BDF8.toInt(), Accent.LIVE)
+        assertEquals(0xFFFF3B5C.toInt(), Accent.LIVE_DOT)
+        assertEquals(0xFFF5B942.toInt(), Accent.GOLD)
+        assertTrue(hue(Accent.LIVE) in 190f..210f)
     }
 
-    @Test fun `the ground stays smoked obsidian so glass cards have contrast`() {
-        assertEquals(0xFF08090B.toInt(), Accent.ABYSS)
+    @Test fun `the ground stays deep obsidian slate so glass cards have contrast`() {
+        assertEquals(0xFF06080E.toInt(), Accent.ABYSS)
         assertTrue(lightness(Accent.ABYSS) < 0.05f)
         assertTrue(lightness(Accent.SURFACE) < lightness(Accent.SURFACE_HI))
     }
@@ -79,16 +80,16 @@ class AccentIdentityTest {
         }
     }
 
-    @Test fun `the aurora runs champagne amber through warm gold into pearl white`() {
+    @Test fun `the aurora runs electric cyan through royal blue into electric violet`() {
         val stops = Accent.aurora()
         assertEquals(3, stops.size)
         assertEquals(Accent.BRAND, stops[0])
-        assertEquals(Accent.CRIMSON_BRIGHT, stops[1])
-        assertEquals(Accent.BRAND_LIGHT, stops[2])
+        assertEquals(Accent.BRAND_DEEP, stops[1])
+        assertEquals(Accent.VIOLET, stops[2])
     }
 
-    @Test fun `the wordmark runs pearl white into champagne gold`() {
-        assertArrayEquals(intArrayOf(0xFFFFFFFF.toInt(), 0xFFFACC15.toInt()), Accent.WORDMARK_STOPS)
+    @Test fun `the wordmark runs pearl white through sky cyan into electric violet`() {
+        assertArrayEquals(intArrayOf(0xFFFFFFFF.toInt(), 0xFF38BDF8.toInt(), 0xFF8B5CF6.toInt()), Accent.WORDMARK_STOPS)
         assertEquals(Accent.BRAND_LIGHT, Accent.SIGNAL)
     }
 }

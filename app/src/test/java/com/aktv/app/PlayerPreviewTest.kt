@@ -94,8 +94,8 @@ class PlayerPreviewTest {
             card.alpha = 1f
             card.background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = 22f
-                setColor(0xD9101520.toInt())
-                setStroke(1, 0x38FFFFFF)
+                setColor(0xD90E1320.toInt())
+                setStroke(1, 0x3838BDF8)
             }
             layer.findViewById<ImageView>(R.id.infoLogo).setImageResource(R.drawable.streamr_crest_only)
             layer.findViewById<TextView>(R.id.infoCat).text = "SPORTS  ·  LIVE   1 OF 18"
@@ -110,7 +110,10 @@ class PlayerPreviewTest {
             layer.findViewById<android.widget.ProgressBar>(R.id.infoProgress).apply {
                 visibility = View.VISIBLE
                 progressDrawable = android.graphics.drawable.ClipDrawable(
-                    android.graphics.drawable.GradientDrawable().apply { cornerRadius = 100f; setColor(0xFFF5B942.toInt()) },
+                    android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                        intArrayOf(Accent.BRAND, Accent.BRAND_DEEP, Accent.VIOLET)
+                    ).apply { cornerRadius = 100f },
                     Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL
                 )
                 background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 100f; setColor(0x2EFFFFFF) }
@@ -127,7 +130,7 @@ class PlayerPreviewTest {
                 state = intArrayOf(android.R.attr.state_focused); jumpToCurrentState()
             }
             primary.scaleX = 1.07f; primary.scaleY = 1.07f
-            primary.setTextColor(0xFF08090B.toInt())
+            primary.setTextColor(Accent.ABYSS)
             capture(root, 960, 540, file)
         } finally { controller.destroy() }
     }

@@ -628,16 +628,18 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        // Spatial Smoked-Glass Live TV Now-Playing dock: translucent slate-obsidian glass + champagne golden progress bar.
+        // Prism Cinema Live TV Now-Playing dock: obsidian-slate glass + cyan-blue-violet progress bar.
         infoCard.background = android.graphics.drawable.GradientDrawable().apply {
             cornerRadius = 22f * dp
-            setColor(0xD9101520.toInt())
-            setStroke((1 * dp).toInt().coerceAtLeast(1), 0x38FFFFFF)
+            setColor(0xD90E1320.toInt())
+            setStroke((1 * dp).toInt().coerceAtLeast(1), 0x3838BDF8)
         }
         infoProgress.progressDrawable = android.graphics.drawable.ClipDrawable(
-            android.graphics.drawable.GradientDrawable().apply {
+            android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Accent.BRAND, Accent.BRAND_DEEP, Accent.VIOLET)
+            ).apply {
                 cornerRadius = 100f * dp
-                setColor(0xFFF5B942.toInt())
             },
             Gravity.START,
             android.graphics.drawable.ClipDrawable.HORIZONTAL
@@ -1652,21 +1654,21 @@ class MainActivity : AppCompatActivity() {
             val bg = phoneSegBgs[i]
             bg.cornerRadius = 100f * dp
             bg.setColor(if (active) 0xFFF8FAFC.toInt() else Color.TRANSPARENT)
-            bg.setStroke(if (active) (1 * dp).toInt().coerceAtLeast(1) else 0, if (active) 0xFFF5B942.toInt() else Color.TRANSPARENT)
-            tv.setTextColor(if (active) 0xFF0A0D14.toInt() else 0xFFE2E8F0.toInt())
+            bg.setStroke(if (active) (1 * dp).toInt().coerceAtLeast(1) else 0, if (active) Accent.BRAND else Color.TRANSPARENT)
+            tv.setTextColor(if (active) Accent.ABYSS else 0xFFE2E8F0.toInt())
         }
         phoneSegBgs[phoneSegs.size].apply {
             cornerRadius = 100f * dp
             setColor(0x26FFFFFF)
-            setStroke((1 * dp).toInt().coerceAtLeast(1), 0x38FFFFFF)
+            setStroke((1 * dp).toInt().coerceAtLeast(1), 0x3838BDF8)
         }
         phoneSearchBtn.setTextColor(0xFFFFFFFF.toInt())
         for (item in mobileBottomItems) {
             val active = item.tabId == tab || (item.tabId == 11 && tab in setOf(2, 6, 9, 10, 11, 12))
             val bg = (item.container.background as? GradientDrawable)
                 ?: GradientDrawable().apply { cornerRadius = 22f * dp }.also { item.container.background = it }
-            bg.setColor(if (active) 0x26F5B942 else Color.TRANSPARENT)
-            item.iconTv.setTextColor(if (active) 0xFFF5B942.toInt() else 0xFF94A3B8.toInt())
+            bg.setColor(if (active) 0x2600E5FF else Color.TRANSPARENT)
+            item.iconTv.setTextColor(if (active) Accent.BRAND else 0xFF94A3B8.toInt())
             item.labelTv.setTextColor(if (active) 0xFFFFFFFF.toInt() else 0xFF94A3B8.toInt())
         }
     }
@@ -1713,10 +1715,10 @@ class MainActivity : AppCompatActivity() {
             Ui.clipRounded(this, 24f)
             background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = 24f * dp
-                setColor(0xFF131926.toInt())
-                setStroke((1 * dp).toInt().coerceAtLeast(1), 0x38FFFFFF)
+                setColor(Accent.SURFACE)
+                setStroke((1 * dp).toInt().coerceAtLeast(1), 0x3838BDF8)
             }
-            foreground = getDrawable(R.drawable.monolith_focus_ring)
+            foreground = getDrawable(R.drawable.hero_focus_ring)
             nextFocusLeftId = View.NO_ID
         }
         heroText.setPadding((28f * dp).toInt(), heroText.paddingTop, (28f * dp).toInt(), (22f * dp).toInt())
@@ -1757,23 +1759,23 @@ class MainActivity : AppCompatActivity() {
                 contentDescription = "STREAMR"
             }, LinearLayout.LayoutParams((32f * dp).toInt(), (32f * dp).toInt()).apply { marginEnd = (10f * dp).toInt() })
 
-            // steary.com Frosted Search Pill on top-left
+            // Frosted Search Pill on top-left (compact so all 10 section pills fit on 960dp TV screens)
             val topSearchPill = TextView(this@MainActivity).apply {
                 id = View.generateViewId()
-                text = "⌕   Search"
-                textSize = 12f
+                text = "⌕  Search"
+                textSize = 11f
                 gravity = Gravity.CENTER_VERTICAL
                 isFocusable = true; isClickable = true
                 typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MainActivity, R.font.sora_semibold)
-                setPadding((14f * dp).toInt(), (7f * dp).toInt(), (16f * dp).toInt(), (7f * dp).toInt())
+                setPadding((10f * dp).toInt(), (6f * dp).toInt(), (11f * dp).toInt(), (6f * dp).toInt())
                 setOnClickListener { openSearch() }
                 setOnFocusChangeListener { _, _ -> styleLumaSidebar() }
                 nextFocusDownId = R.id.heroMedia
             }
             lumaTopPills += TopSpatialPill(topSearchPill, null)
-            addView(topSearchPill, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = (10f * dp).toInt() })
+            addView(topSearchPill, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = (8f * dp).toInt() })
 
-            // Horizontal section pills bar: Live TV, Movies, Series, JioTV, maxTV, Fusion, StarShare, Sony & Sports, ZEE5
+            // Horizontal section pills bar: all 10 tabs fit on 960dp TV screens with zero clipping
             val pillScroll = HorizontalScrollView(this@MainActivity).apply {
                 isHorizontalScrollBarEnabled = false
                 overScrollMode = View.OVER_SCROLL_NEVER
@@ -1785,10 +1787,10 @@ class MainActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER_VERTICAL
                 background = android.graphics.drawable.GradientDrawable().apply {
                     cornerRadius = 100f * dp
-                    setColor(0x990D1017.toInt())
-                    setStroke((1 * dp).toInt().coerceAtLeast(1), 0x26FFFFFF)
+                    setColor(0xB30E1320.toInt())
+                    setStroke((1 * dp).toInt().coerceAtLeast(1), 0x2E38BDF8)
                 }
-                setPadding((5f * dp).toInt(), (4f * dp).toInt(), (5f * dp).toInt(), (4f * dp).toInt())
+                setPadding((4f * dp).toInt(), (3f * dp).toInt(), (4f * dp).toInt(), (3f * dp).toInt())
             }
             val topSections = listOf(
                 "Live TV" to tabIds[0],
@@ -1798,7 +1800,7 @@ class MainActivity : AppCompatActivity() {
                 "maxTV" to tabIds[2],
                 "Fusion" to tabIds[3],
                 "StarShare" to tabIds[6],
-                "Sony & Sports" to 11,
+                "Sports" to 11,
                 "ZEE5" to 12,
                 "My List" to 8
             )
@@ -1806,11 +1808,12 @@ class MainActivity : AppCompatActivity() {
                 val p = TextView(this@MainActivity).apply {
                     id = View.generateViewId()
                     text = labelTxt
-                    textSize = 12f
+                    textSize = 11f
                     gravity = Gravity.CENTER
                     isFocusable = true; isClickable = true
+                    maxLines = 1
                     typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MainActivity, R.font.sora_semibold)
-                    setPadding((13f * dp).toInt(), (6f * dp).toInt(), (13f * dp).toInt(), (6f * dp).toInt())
+                    setPadding((9f * dp).toInt(), (5f * dp).toInt(), (9f * dp).toInt(), (5f * dp).toInt())
                     setOnClickListener { switchTab(tId) }
                     setOnFocusChangeListener { _, hasFocus ->
                         if (hasFocus) setLumaHeroExpanded(true)
@@ -1819,20 +1822,21 @@ class MainActivity : AppCompatActivity() {
                     nextFocusDownId = R.id.heroMedia
                 }
                 lumaTopPills += TopSpatialPill(p, tId)
-                pillRow.addView(p, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = (2f * dp).toInt() })
+                pillRow.addView(p, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = (1f * dp).toInt() })
             }
             pillScroll.addView(pillRow)
-            addView(pillScroll, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = (10f * dp).toInt() })
+            addView(pillScroll, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = (8f * dp).toInt() })
 
-            // steary.com Top-Right Frosted Profile Pill
+            // Top-Right Frosted Profile Pill
             val topProfilePill = TextView(this@MainActivity).apply {
                 id = View.generateViewId()
-                text = "AS  ·  Akshansh"
-                textSize = 11.5f
+                text = "AS · Akshansh"
+                textSize = 11f
                 gravity = Gravity.CENTER
                 isFocusable = true; isClickable = true
+                maxLines = 1
                 typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MainActivity, R.font.sora_semibold)
-                setPadding((13f * dp).toInt(), (7f * dp).toInt(), (13f * dp).toInt(), (7f * dp).toInt())
+                setPadding((10f * dp).toInt(), (6f * dp).toInt(), (10f * dp).toInt(), (6f * dp).toInt())
                 setOnClickListener { showAboutSheet() }
                 setOnFocusChangeListener { _, _ -> styleLumaSidebar() }
                 nextFocusDownId = R.id.heroMedia
@@ -1894,20 +1898,20 @@ class MainActivity : AppCompatActivity() {
                 ?: android.graphics.drawable.GradientDrawable().apply { cornerRadius = 100f * dp }.also { entry.row.background = it }
             bg.setColor(when {
                 focused -> 0xFFFFFFFF.toInt()
-                active -> if (anyFocused) 0x33F5B942 else 0x3DF8FAFC
+                active -> if (anyFocused) 0x3300E5FF else 0x3DF8FAFC
                 else -> Color.TRANSPARENT
             })
             bg.setStroke(
                 if (focused || active) (1.2f * dp).toInt().coerceAtLeast(1) else 0,
                 when {
-                    focused -> 0xFFF5B942.toInt()
-                    active -> 0x66FFFFFF
+                    focused -> Accent.BRAND
+                    active -> 0x6638BDF8
                     else -> Color.TRANSPARENT
                 }
             )
             entry.label.setTextColor(when {
                 focused -> FlixColors.INK
-                active -> 0xFFFACC15.toInt()
+                active -> Accent.BRAND
                 else -> FlixColors.PAPER
             })
             val iconView = (0 until entry.row.childCount).firstNotNullOfOrNull { idx -> entry.row.getChildAt(idx) as? ImageView }
@@ -1931,21 +1935,21 @@ class MainActivity : AppCompatActivity() {
                 ?: android.graphics.drawable.GradientDrawable().apply { cornerRadius = 100f * dp }.also { pill.view.background = it }
             bg.setColor(when {
                 focused -> 0xFFF8FAFC.toInt()
-                active -> 0x38FFFFFF
-                isStandalone -> 0x990D1017.toInt()
+                active -> 0x3300E5FF
+                isStandalone -> 0xB30E1320.toInt()
                 else -> Color.TRANSPARENT
             })
             bg.setStroke(
                 if (focused || active || isStandalone) (1 * dp).toInt().coerceAtLeast(1) else 0,
                 when {
-                    focused -> 0xFFF5B942.toInt()
-                    active -> 0x66FFFFFF
-                    isStandalone -> 0x2AFFFFFF
+                    focused -> Accent.BRAND
+                    active -> 0x8038BDF8.toInt()
+                    isStandalone -> 0x2E38BDF8
                     else -> Color.TRANSPARENT
                 }
             )
             pill.view.setTextColor(when {
-                focused -> 0xFF08090B.toInt()
+                focused -> Accent.ABYSS
                 active -> 0xFFFFFFFF.toInt()
                 else -> 0xFFCBD5E1.toInt()
             })
@@ -3703,11 +3707,11 @@ class MainActivity : AppCompatActivity() {
                 text = label; textSize = 11f; typeface = fSemi; setTextColor(Accent.TEXT)
                 isFocusable = true; isClickable = true
                 setPadding(px(11), px(6), px(11), px(6))
-                background = Ui.pill(dp, 0xAA1B1432.toInt(), 14f).apply { setStroke(px(1).coerceAtLeast(1), 0x4400ECF7) }
+                background = Ui.pill(dp, 0xCC0E1320.toInt(), 14f).apply { setStroke(px(1).coerceAtLeast(1), 0x4438BDF8) }
                 setOnFocusChangeListener { v, f ->
                     (v.background as? GradientDrawable)?.apply {
-                        setColor(if (f) Accent.BRAND else 0xAA1B1432.toInt())
-                        setStroke(px(if (f) 2 else 1).coerceAtLeast(1), if (f) Accent.SIGNAL else 0x4400ECF7)
+                        setColor(if (f) Accent.BRAND else 0xCC0E1320.toInt())
+                        setStroke(px(if (f) 2 else 1).coerceAtLeast(1), if (f) Accent.SIGNAL else 0x4438BDF8)
                     }
                 }
                 setOnClickListener {
@@ -3763,7 +3767,7 @@ class MainActivity : AppCompatActivity() {
             text = label; textSize = 12.5f; typeface = fSemi; setTextColor(Accent.TEXT)
             isFocusable = true; isClickable = true
             setPadding(px(16), px(9), px(16), px(9))
-            background = Ui.pill(dp, if (primary) Accent.BRAND else 0xAA19122E.toInt(), 14f).apply {
+            background = Ui.pill(dp, if (primary) Accent.BRAND else 0xCC0E1320.toInt(), 14f).apply {
                 if (!primary) setStroke(px(1).coerceAtLeast(1), 0x44FFFFFF)
             }
             setOnFocusChangeListener { v, f ->
@@ -4015,7 +4019,7 @@ class MainActivity : AppCompatActivity() {
             text = label; textSize = 12.5f; typeface = fSemi; setTextColor(Accent.TEXT)
             isFocusable = true; isClickable = true
             setPadding(px(15), px(9), px(15), px(9))
-            background = Ui.pill(dp, if (primary) Accent.BRAND else 0xAA19122E.toInt(), 14f).apply {
+            background = Ui.pill(dp, if (primary) Accent.BRAND else 0xCC0E1320.toInt(), 14f).apply {
                 if (!primary) setStroke(px(1).coerceAtLeast(1), 0x44FFFFFF)
             }
             setOnFocusChangeListener { v, f ->
@@ -4970,7 +4974,7 @@ class MainActivity : AppCompatActivity() {
     }
     /** Tints the dark hero treatment with the selected section's cyber accent. */
     private fun glowHero(c: Int, partner: Int) {
-        orbBg.colors = intArrayOf(Ui.mix(0xFF13151B.toInt(), partner, 0.14f), Ui.mix(0xFF181B23.toInt(), c, 0.16f), 0xFF08090B.toInt())
+        orbBg.colors = intArrayOf(Ui.mix(0xFF0E1320.toInt(), partner, 0.16f), Ui.mix(0xFF151C2E.toInt(), c, 0.18f), Accent.ABYSS)
         // The living aurora behind the glass leans toward the focused item, so the screen reacts to selection.
         findViewById<AuroraView>(R.id.aurora)?.tintTo(Ui.mix(c, partner, 0.25f))
         heroProgress.progressTintList = ColorStateList.valueOf(Accent.LIVE)

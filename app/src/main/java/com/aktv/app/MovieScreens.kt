@@ -216,14 +216,14 @@ class DetailActivity : Activity() {
         setPadding((28 * dp).toInt(), (13 * dp).toInt(), (28 * dp).toInt(), (13 * dp).toInt())
         val fill = android.graphics.drawable.GradientDrawable().apply {
             cornerRadius = 14f * dp
-            setColor(if (primary) 0xFFF8FAFC.toInt() else 0xCC121419.toInt())
-            setStroke((1 * dp).toInt().coerceAtLeast(1), if (primary) 0xFFFFFFFF.toInt() else 0x36FFFFFF)
+            setColor(if (primary) 0xFFF8FAFC.toInt() else 0xCC0E1320.toInt())
+            setStroke((1 * dp).toInt().coerceAtLeast(1), if (primary) 0xFFFFFFFF.toInt() else 0x3838BDF8)
         }
         background = fill
         setTextColor(if (primary) Accent.ABYSS else Accent.TEXT)
         setOnFocusChangeListener { _, f ->
-            fill.setColor(if (f) 0xFFFACC15.toInt() else if (primary) 0xFFF8FAFC.toInt() else 0xCC121419.toInt())
-            fill.setStroke((if (f) 1.5f * dp else 1f * dp).toInt().coerceAtLeast(1), if (f) 0xFFFFFFFF.toInt() else if (primary) 0xFFFFFFFF.toInt() else 0x36FFFFFF)
+            fill.setColor(if (f) Accent.BRAND else if (primary) 0xFFF8FAFC.toInt() else 0xCC0E1320.toInt())
+            fill.setStroke((if (f) 1.5f * dp else 1f * dp).toInt().coerceAtLeast(1), if (f) 0xFFFFFFFF.toInt() else if (primary) 0xFFFFFFFF.toInt() else 0x3838BDF8)
             setTextColor(if (f || primary) Accent.ABYSS else Accent.TEXT)
             Motion.focus(this, f, scale = 1.05f, liftDp = 0f, glow = Accent.BRAND_LIGHT)
         }

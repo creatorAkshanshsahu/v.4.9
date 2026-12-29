@@ -292,7 +292,7 @@ class MoviePlayerActivity : Activity() {
             colors = intArrayOf(0xCC2A2418.toInt(), 0xD912141B.toInt())
             gradientType = GradientDrawable.RADIAL_GRADIENT
             gradientRadius = 42f * dp
-            setStroke(px(1).coerceAtLeast(2), 0xCCF5B942.toInt())
+            setStroke(px(1).coerceAtLeast(2), 0xCC00E5FF.toInt())
         }
         view.findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)?.background = kosmaPlayRing
         for (idName in listOf("exo_rew_with_amount", "exo_ffwd_with_amount", "exo_rew", "exo_ffwd")) {
@@ -336,10 +336,10 @@ class MoviePlayerActivity : Activity() {
             setOnClickListener { finish() }
             setOnFocusChangeListener { v, focused ->
                 (v.background as? GradientDrawable)?.apply {
-                    setColor(if (focused) 0xFFF8FAFC.toInt() else 0xCC11141C.toInt())
-                    setStroke(px(1).coerceAtLeast(2), if (focused) 0xFFF5B942.toInt() else 0x42FFFFFF)
+                    setColor(if (focused) 0xFFF8FAFC.toInt() else 0xCC0E1320.toInt())
+                    setStroke(px(1).coerceAtLeast(2), if (focused) Accent.BRAND else 0x42FFFFFF)
                 }
-                (v as ImageView).setColorFilter(if (focused) 0xFF08090B.toInt() else Color.WHITE)
+                (v as ImageView).setColorFilter(if (focused) Accent.ABYSS else Color.WHITE)
                 v.animate().scaleX(if (focused) 1.08f else 1f).scaleY(if (focused) 1.08f else 1f).setDuration(130).start()
                 if (focused) { setOverlayVisible(true); if (!failed) view.showController() }
             }
@@ -379,7 +379,7 @@ class MoviePlayerActivity : Activity() {
         }
         topRightCol.addView(topRightScroll, LinearLayout.LayoutParams(-2, -2))
         hud = TextView(this).apply {
-            textSize = 10.5f; setTextColor(0xFFF5B942.toInt()); typeface = rajdhani; letterSpacing = 0.11f
+            textSize = 10.5f; setTextColor(Accent.BRAND_LIGHT); typeface = rajdhani; letterSpacing = 0.11f
             text = "DOLBY VISION  ·  DOLBY ATMOS"
         }
         topRightCol.addView(hud, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(5); rightMargin = px(6) })
@@ -455,7 +455,7 @@ class MoviePlayerActivity : Activity() {
         vodScrubBar = DefaultTimeBar(this, null).apply {
             id = View.generateViewId()
             isFocusable = true; isClickable = true
-            setPlayedColor(0xFFF5B942.toInt())
+            setPlayedColor(Accent.BRAND)
             setScrubberColor(0xFFFFFFFF.toInt())
             setBufferedColor(0x66FFFFFF)
             setUnplayedColor(0x33FFFFFF)
@@ -745,14 +745,14 @@ class MoviePlayerActivity : Activity() {
                 cornerRadius = 100f * dp
                 setColor(when {
                     focused -> 0xFFF6F8FA.toInt()
-                    primary -> 0x38FFC46B
+                    primary -> 0x3800E5FF
                     else -> 0xD914151E.toInt()
                 })
                 setStroke(
                     px(1).coerceAtLeast(1),
                     when {
-                        focused -> 0xFFFFC46B.toInt()
-                        primary -> 0xCCFFC46B.toInt()
+                        focused -> Accent.BRAND
+                        primary -> 0xCC00E5FF.toInt()
                         else -> 0x3DE7EDF4
                     }
                 )
@@ -1743,7 +1743,7 @@ class MoviePlayerActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(px(12), px(12), px(12), px(12))
                 layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(4) }
-                wireDialogRowFocus(this, active = state, baseStroke = if (state) 0x80FFC46B.toInt() else 0x1AFFFFFF, baseFill = Color.TRANSPARENT, radiusDp = 10f)
+                wireDialogRowFocus(this, active = state, baseStroke = if (state) 0x8038BDF8.toInt() else 0x1AFFFFFF, baseFill = Color.TRANSPARENT, radiusDp = 10f)
             }
             rowView.addView(TextView(this).apply {
                 text = titleText; textSize = 15f; setTextColor(Color.WHITE)
@@ -2222,8 +2222,8 @@ class MoviePlayerActivity : Activity() {
                     wireDialogRowFocus(
                         this,
                         active = active,
-                        baseStroke = if (active) 0xFFFFC46B.toInt() else 0x2CE7EDF4.toInt(),
-                        baseFill = if (active) 0xFF1F1B14.toInt() else 0xFF13141B.toInt(),
+                        baseStroke = if (active) Accent.BRAND else 0x2CE7EDF4.toInt(),
+                        baseFill = if (active) 0xFF0B1C28.toInt() else Accent.SURFACE,
                         radiusDp = 12f
                     )
                     setOnClickListener {
@@ -2250,14 +2250,14 @@ class MoviePlayerActivity : Activity() {
                 val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
                 col.addView(TextView(this).apply {
                     text = titleText; textSize = 13.5f
-                    setTextColor(if (active) 0xFFFACC15.toInt() else Color.WHITE)
+                    setTextColor(if (active) Accent.BRAND else Color.WHITE)
                     typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
                 })
                 col.addView(TextView(this).apply {
                     text = subText; textSize = 11f; setTextColor(0xFF94A3B8.toInt())
                 })
                 row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
-                if (active) row.addView(TextView(this).apply { text = "✓"; textSize = 15f; setTextColor(0xFFFACC15.toInt()) })
+                if (active) row.addView(TextView(this).apply { text = "✓"; textSize = 15f; setTextColor(Accent.BRAND) })
                 listBox.addView(row)
                 interactiveRows += row
             }
@@ -2277,8 +2277,8 @@ class MoviePlayerActivity : Activity() {
                 wireDialogRowFocus(
                     this,
                     active = true,
-                    baseStroke = 0xFFFFC46B.toInt(),
-                    baseFill = 0xFF1F1B14.toInt(),
+                    baseStroke = Accent.BRAND,
+                    baseFill = 0xFF0B1C28.toInt(),
                     radiusDp = 12f
                 )
                 setOnClickListener {
@@ -2289,7 +2289,7 @@ class MoviePlayerActivity : Activity() {
             val hCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             hCol.addView(TextView(this).apply {
                 text = "4k-Hub · Select Other 4K / 1080p Stream"
-                textSize = 13.5f; setTextColor(0xFFFFC46B.toInt())
+                textSize = 13.5f; setTextColor(Accent.BRAND)
                 typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
             })
             hCol.addView(TextView(this).apply {
@@ -2297,7 +2297,7 @@ class MoviePlayerActivity : Activity() {
                 textSize = 11f; setTextColor(0xFF94A3B8.toInt())
             })
             hubRow.addView(hCol, LinearLayout.LayoutParams(0, -2, 1f))
-            hubRow.addView(TextView(this).apply { text = "›"; textSize = 18f; setTextColor(0xFFFFC46B.toInt()) })
+            hubRow.addView(TextView(this).apply { text = "›"; textSize = 18f; setTextColor(Accent.BRAND) })
             listBox.addView(hubRow)
             interactiveRows += hubRow
         }
@@ -2311,7 +2311,7 @@ class MoviePlayerActivity : Activity() {
                 wireDialogRowFocus(
                     this,
                     active = active,
-                    baseStroke = if (active) 0xFFEAB308.toInt() else 0x2CE7EDF4.toInt(),
+                    baseStroke = if (active) Accent.BRAND else 0x2CE7EDF4.toInt(),
                     baseFill = if (active) 0xFF1E1B12.toInt() else 0xFF13151C.toInt(),
                     radiusDp = 12f
                 )
@@ -2368,10 +2368,10 @@ class MoviePlayerActivity : Activity() {
             }
             row.addView(TextView(this).apply {
                 text = label; textSize = 14f
-                setTextColor(if (active) 0xFFFFC46B.toInt() else Color.WHITE)
+                setTextColor(if (active) Accent.BRAND else Color.WHITE)
                 typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
             }, LinearLayout.LayoutParams(0, -2, 1f))
-            if (active) row.addView(TextView(this).apply { text = "✓"; textSize = 15f; setTextColor(0xFFFFC46B.toInt()) })
+            if (active) row.addView(TextView(this).apply { text = "✓"; textSize = 15f; setTextColor(Accent.BRAND) })
             listBox.addView(row)
             interactiveRows += row
         }
@@ -2400,12 +2400,12 @@ class MoviePlayerActivity : Activity() {
                     avail -> "IMAX: Ready"
                     else -> "IMAX: Crop"
                 }
-                setTextColor(if (imaxMode || avail) 0xFFFFC46B.toInt() else Color.WHITE)
+                setTextColor(if (imaxMode || avail) Accent.BRAND_LIGHT else Color.WHITE)
             }
             syncImaxUi()
             textSize = 12f; gravity = Gravity.CENTER
             setPadding(px(8), px(9), px(8), px(9))
-            wireDialogRowFocus(this, active = imaxMode, baseStroke = if (imaxMode) 0xFFFFC46B.toInt() else 0x2CE7EDF4.toInt(), baseFill = if (imaxMode) 0xFF1F1B14.toInt() else 0xFF13141B.toInt(), radiusDp = 12f)
+            wireDialogRowFocus(this, active = imaxMode, baseStroke = if (imaxMode) Accent.BRAND else 0x2CE7EDF4.toInt(), baseFill = if (imaxMode) 0xFF0E1B30.toInt() else 0xFF0E1320.toInt(), radiusDp = 12f)
             setOnClickListener {
                 val msg = toggleImaxMode()
                 syncImaxUi()
@@ -2414,13 +2414,13 @@ class MoviePlayerActivity : Activity() {
         }
         val atmosBtn = TextView(this).apply {
             text = if (spatialAudio.enabled) "Atmos: On" else "Atmos: Off"
-            textSize = 12f; gravity = Gravity.CENTER; setTextColor(if (spatialAudio.enabled) 0xFFFFC46B.toInt() else Color.WHITE)
+            textSize = 12f; gravity = Gravity.CENTER; setTextColor(if (spatialAudio.enabled) Accent.BRAND else Color.WHITE)
             setPadding(px(8), px(9), px(8), px(9))
             wireDialogRowFocus(this, active = spatialAudio.enabled, baseStroke = 0x2CE7EDF4.toInt(), baseFill = 0xFF13141B.toInt(), radiusDp = 12f)
             setOnClickListener {
                 spatialAudio.enabled = !spatialAudio.enabled
                 text = if (spatialAudio.enabled) "Atmos: On" else "Atmos: Off"
-                setTextColor(if (spatialAudio.enabled) 0xFFFFC46B.toInt() else Color.WHITE)
+                setTextColor(if (spatialAudio.enabled) Accent.BRAND else Color.WHITE)
                 Toast.makeText(this@MoviePlayerActivity, spatialAudio.statusLabel(player), Toast.LENGTH_SHORT).show()
             }
         }
@@ -2439,7 +2439,7 @@ class MoviePlayerActivity : Activity() {
             var dvEnabled = NativePlaybackPolicy.isDolbyVisionEnabled(this@MoviePlayerActivity)
             fun syncLabel() {
                 text = if (dvEnabled) "Vision: On" else "Vision: Off"
-                setTextColor(if (dvEnabled) 0xFFFFC46B.toInt() else Color.WHITE)
+                setTextColor(if (dvEnabled) Accent.BRAND else Color.WHITE)
             }
             syncLabel()
             textSize = 12f; gravity = Gravity.CENTER; setPadding(px(8), px(9), px(8), px(9))
@@ -2576,12 +2576,12 @@ class MoviePlayerActivity : Activity() {
                             this,
                             active = active,
                             baseStroke = when {
-                                active -> 0xFFFFC46B.toInt()
+                                active -> Accent.BRAND
                                 isKnownExpired -> 0x55F87171
                                 else -> 0x2CE7EDF4.toInt()
                             },
                             baseFill = when {
-                                active -> 0xFF1F1B14.toInt()
+                                active -> 0xFF0B1C28.toInt()
                                 isKnownExpired -> 0xFF1A1114.toInt()
                                 else -> 0xFF13141B.toInt()
                             },
@@ -2660,7 +2660,7 @@ class MoviePlayerActivity : Activity() {
                     col.addView(TextView(this@MoviePlayerActivity).apply {
                         text = item.displayTitle; textSize = 13.5f
                         setTextColor(when {
-                            active -> 0xFFFFC46B.toInt()
+                            active -> Accent.BRAND
                             isKnownExpired -> 0xFFFCA5A5.toInt()
                             else -> Color.WHITE
                         })
@@ -2676,7 +2676,7 @@ class MoviePlayerActivity : Activity() {
                         setTextColor(if (isKnownExpired) 0xFFF87171.toInt() else 0xFF94A3B8.toInt())
                     })
                     row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
-                    if (active) row.addView(TextView(this@MoviePlayerActivity).apply { text = "✓"; textSize = 15f; setTextColor(0xFFFFC46B.toInt()) })
+                    if (active) row.addView(TextView(this@MoviePlayerActivity).apply { text = "✓"; textSize = 15f; setTextColor(Accent.BRAND) })
                     listBox.addView(row)
                 }
                 val altRow = LinearLayout(this@MoviePlayerActivity).apply {
@@ -2687,7 +2687,7 @@ class MoviePlayerActivity : Activity() {
                     wireDialogRowFocus(
                         this,
                         active = false,
-                        baseStroke = 0x55EAB308,
+                        baseStroke = 0x5500E5FF,
                         baseFill = 0xFF13151C.toInt(),
                         radiusDp = 12f
                     )
@@ -2699,7 +2699,7 @@ class MoviePlayerActivity : Activity() {
                 }
                 altRow.addView(TextView(this@MoviePlayerActivity).apply {
                     text = "Switch Server  ·  VidGold  ·  Mahalala  ·  VidLink"
-                    textSize = 13f; setTextColor(0xFFFACC15.toInt())
+                    textSize = 13f; setTextColor(Accent.BRAND_LIGHT)
                     typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
                 })
                 listBox.addView(altRow)
@@ -2728,7 +2728,7 @@ class MoviePlayerActivity : Activity() {
             typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
             setPadding(px(14), px(6), px(14), px(6))
             isFocusable = true; isClickable = true
-            background = GradientDrawable().apply { cornerRadius = 100f * dp; setColor(0xFFFFC46B.toInt()) }
+            background = GradientDrawable().apply { cornerRadius = 100f * dp; setColor(Accent.BRAND) }
         }
         header.addView(testBtn, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = px(10) })
         header.addView(TextView(this).apply {
@@ -2759,20 +2759,20 @@ class MoviePlayerActivity : Activity() {
                 setPadding(px(14), px(12), px(14), px(12))
                 layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8) }
                 background = settingsPanelCard(
-                    strokeColor = if (active) 0xFFEAB308.toInt() else if (isDown) 0xFF7F1D1D.toInt() else 0x2CE7EDF4.toInt(),
-                    fillColor = if (active) 0xFF1E1B12.toInt() else 0xFF13151C.toInt(),
+                    strokeColor = if (active) Accent.BRAND else if (isDown) 0xFF7F1D1D.toInt() else 0x2CE7EDF4.toInt(),
+                    fillColor = if (active) 0xFF0E1B30.toInt() else 0xFF0E1320.toInt(),
                     radiusDp = 14f
                 )
                 setOnFocusChangeListener { v, focused ->
                     (v.background as? GradientDrawable)?.setStroke(px(1).coerceAtLeast(2),
-                        if (focused) 0xFFFFFFFF.toInt() else if (active) 0xFFEAB308.toInt() else if (isDown) 0xFF7F1D1D.toInt() else 0x2CE7EDF4.toInt())
+                        if (focused) 0xFFFFFFFF.toInt() else if (active) Accent.BRAND else if (isDown) 0xFF7F1D1D.toInt() else 0x2CE7EDF4.toInt())
                 }
                 setOnClickListener { onClick() }
             }
             val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             left.addView(TextView(this).apply {
                 text = titleText; textSize = 15f
-                setTextColor(if (active) 0xFFFACC15.toInt() else if (isDown) 0xFF9AA3AE.toInt() else Color.WHITE)
+                setTextColor(if (active) Accent.BRAND else if (isDown) 0xFF9AA3AE.toInt() else Color.WHITE)
                 typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
             })
             left.addView(TextView(this).apply {
@@ -2781,7 +2781,7 @@ class MoviePlayerActivity : Activity() {
             })
             card.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
             when {
-                active -> card.addView(TextView(this).apply { text = "✓ Active"; textSize = 12f; setTextColor(0xFFFACC15.toInt()) })
+                active -> card.addView(TextView(this).apply { text = "✓ Active"; textSize = 12f; setTextColor(Accent.BRAND) })
                 isDown || badgeTone == 2 -> card.addView(TextView(this).apply {
                     text = badgeText; textSize = 11f; setTextColor(0xFFFCA5A5.toInt())
                     setPadding(px(8), px(3), px(8), px(3))
@@ -2790,8 +2790,8 @@ class MoviePlayerActivity : Activity() {
                         setStroke(px(1), 0xFF991B1B.toInt())
                     }
                 })
-                badgeTone == 1 -> card.addView(TextView(this).apply { text = badgeText; textSize = 11f; setTextColor(0xFFFDE68A.toInt()) })
-                badgeTone == 3 -> card.addView(TextView(this).apply { text = badgeText; textSize = 11f; setTextColor(0xFFFBBF24.toInt()) })
+                badgeTone == 1 -> card.addView(TextView(this).apply { text = badgeText; textSize = 11f; setTextColor(Accent.GOLD) })
+                badgeTone == 3 -> card.addView(TextView(this).apply { text = badgeText; textSize = 11f; setTextColor(Accent.GOLD) })
                 else -> card.addView(TextView(this).apply {
                     text = badgeText; textSize = 11f; setTextColor(0xFF34D399.toInt())
                     setPadding(px(8), px(3), px(8), px(3))
@@ -3324,8 +3324,8 @@ class MoviePlayerActivity : Activity() {
                 wireDialogRowFocus(
                     this,
                     active = active,
-                    baseStroke = if (active) 0xFFFFC46B.toInt() else 0x2CE7EDF4.toInt(),
-                    baseFill = if (active) 0xFF1F1B14.toInt() else 0xFF13141B.toInt(),
+                    baseStroke = if (active) Accent.BRAND else 0x2CE7EDF4.toInt(),
+                    baseFill = if (active) 0xFF0B1C28.toInt() else Accent.SURFACE,
                     radiusDp = 12f
                 )
                 setOnClickListener { dialog?.dismiss(); onClick() }
@@ -3333,7 +3333,7 @@ class MoviePlayerActivity : Activity() {
             val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             left.addView(TextView(this).apply {
                 text = label; textSize = 14f
-                setTextColor(if (active) 0xFFFFC46B.toInt() else Color.WHITE)
+                setTextColor(if (active) Accent.BRAND else Color.WHITE)
                 typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
             })
             if (!sub.isNullOrBlank()) {
@@ -3342,7 +3342,7 @@ class MoviePlayerActivity : Activity() {
                 })
             }
             row.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
-            if (active) row.addView(TextView(this).apply { text = "✓"; textSize = 15f; setTextColor(0xFFFFC46B.toInt()) })
+            if (active) row.addView(TextView(this).apply { text = "✓"; textSize = 15f; setTextColor(Accent.BRAND) })
             listBox.addView(row)
         }
 

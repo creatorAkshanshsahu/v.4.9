@@ -1,7 +1,7 @@
 <selector xmlns:android="http://schemas.android.com/apk/res/android" android:enterFadeDuration="160" android:exitFadeDuration="220">
     <item android:state_focused="true">
         <layer-list>
-            <item><shape><gradient android:angle="270" android:startColor="#28FFFFFF" android:centerColor="#0AFACC15" android:endColor="#00000000"/><corners android:radius="14dp"/></shape></item>
+            <item><shape><gradient android:angle="270" android:startColor="#2838BDF8" android:centerColor="#1200E5FF" android:endColor="#00000000"/><corners android:radius="14dp"/></shape></item>
             <item><shape><solid android:color="#00000000"/><corners android:radius="14dp"/><stroke android:width="2.5dp" android:color="#FFFFFFFF"/></shape></item>
         </layer-list>
     </item>

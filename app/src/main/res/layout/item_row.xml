@@ -5,7 +5,7 @@
         android:layout_marginStart="12dp" android:layout_marginTop="6dp" android:orientation="horizontal"
         android:gravity="center_vertical" android:baselineAligned="false">
         <View android:layout_width="3dp" android:layout_height="15dp"
-            android:layout_marginEnd="9dp" android:background="#FFFFC46B"/>
+            android:layout_marginEnd="9dp" android:background="@color/brand"/>
         <TextView android:id="@+id/rowTitle" android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:textColor="#FFF6F8FA" android:textSize="18sp" android:fontFamily="@font/sora_bold" android:letterSpacing="0.02"/>
         <TextView android:id="@+id/rowCount" android:layout_width="wrap_content" android:layout_height="wrap_content"

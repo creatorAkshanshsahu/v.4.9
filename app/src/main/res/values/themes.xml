@@ -58,7 +58,7 @@
         <item name="android:focusable">true</item><item name="android:clickable">true</item>
         <item name="android:paddingStart">12dp</item><item name="android:paddingEnd">12dp</item>
         <item name="android:textSize">10sp</item><item name="android:fontFamily">@font/sora_semibold</item>
-        <item name="android:textColor">@color/text</item><item name="android:maxLines">1</item>
+        <item name="android:textColor">@color/player_action_text</item><item name="android:maxLines">1</item>
         <item name="android:background">@drawable/player_action</item>
         <item name="android:stateListAnimator">@animator/glass_lift</item>
     </style>

@@ -72,7 +72,7 @@ class HomePreviewTest {
             }
             root.findViewById<View>(R.id.heroLogoCaption).visibility = View.GONE
             root.findViewById<View>(R.id.heroOrb).background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xFF2A3352.toInt(), 0xFF1A2340.toInt(), 0xFF141B31.toInt()))
+                intArrayOf(0xFF0E1B30.toInt(), 0xFF0E1320.toInt(), Accent.ABYSS))
             root.findViewById<ImageView>(R.id.heroBackdrop).apply {
                 setImageResource(R.drawable.home_hero_cinematic); visibility = View.VISIBLE; alpha = 1f
             }

@@ -103,10 +103,6 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
     private var soundId = 0
     private var soundLoaded = false
 
-    private val aperturePath = android.graphics.Path()
-    private val ribbonTop = android.graphics.Path()
-    private val ribbonMid = android.graphics.Path()
-    private val ribbonBot = android.graphics.Path()
     private val ribbonLeft = android.graphics.Path()
     private val ribbonRight = android.graphics.Path()
 
@@ -272,8 +268,8 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
         val alpha = (255 * a).toInt()
         val cx = w / 2f; val cy = h / 2f
 
-        // Deep Smoked Obsidian backdrop (#08090B)
-        ink.color = Color.argb(alpha, 8, 9, 11)
+        // Deep Obsidian Slate backdrop (#06080E)
+        ink.color = Color.argb(alpha, 6, 8, 14)
         canvas.drawRect(0f, 0f, w, h, ink)
 
         // Subtle optical zoom reveal at exit
@@ -284,22 +280,23 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
         val short = h < 420 * dp
         val markCy = h * (if (short) 0.33f else 0.35f)
 
-        // Soft studio Champagne + Smoked-Silver ambient halo
+        // Soft Prism Cinema ambient halo: Electric Cyan -> Royal Blue -> Violet
         val spotIn = window(0.02f, 0.48f)
         val spotR = maxOf(w, h) * (0.28f + 0.32f * spotIn)
         glowPaint.shader = RadialGradient(
             cx, markCy, maxOf(1f, spotR),
             intArrayOf(
-                Color.argb((alpha * 0.24f * spotIn).toInt(), 250, 204, 21),
-                Color.argb((alpha * 0.16f * spotIn).toInt(), 226, 232, 240),
+                Color.argb((alpha * 0.24f * spotIn).toInt(), 0, 229, 255),
+                Color.argb((alpha * 0.18f * spotIn).toInt(), 59, 130, 246),
+                Color.argb((alpha * 0.14f * spotIn).toInt(), 139, 92, 246),
                 Color.TRANSPARENT
             ),
-            floatArrayOf(0f, 0.40f, 1f),
+            floatArrayOf(0f, 0.34f, 0.62f, 1f),
             Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, 0f, w, h, glowPaint)
 
-        // Precision Brushed-Titanium glass aperture arcs & horizontal warm light plane
+        // Precision Cyan/Violet aperture arcs & horizontal prism light plane
         val ringIn = window(0.04f, 0.62f)
         if (ringIn > 0f) {
             val baseR = minOf(w, h) * (if (short) 0.16f else 0.18f) * (0.76f + 0.24f * ringIn)
@@ -310,13 +307,13 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
             val outerR = baseR * 1.24f
             val sweep = 128f * minOf(1f, ringIn * 1.3f)
             val rotA = -55f + progress * 140f
-            hudPaint.strokeWidth = 1.6f * dp
-            hudPaint.color = Ui.alpha(0xFFFFFFFF.toInt(), (0.48f * a * ringIn).coerceIn(0f, 1f))
+            hudPaint.strokeWidth = 1.8f * dp
+            hudPaint.color = Ui.alpha(Accent.BRAND, (0.58f * a * ringIn).coerceIn(0f, 1f))
             ribbonLeft.reset()
             ribbonLeft.addArc(cx - outerR, markCy - outerR, cx + outerR, markCy + outerR, rotA, sweep)
             canvas.drawPath(ribbonLeft, hudPaint)
 
-            hudPaint.color = Ui.alpha(0xFFFACC15.toInt(), (0.64f * a * ringIn).coerceIn(0f, 1f))
+            hudPaint.color = Ui.alpha(Accent.VIOLET, (0.68f * a * ringIn).coerceIn(0f, 1f))
             ribbonRight.reset()
             ribbonRight.addArc(cx - outerR, markCy - outerR, cx + outerR, markCy + outerR, rotA + 180f, sweep)
             canvas.drawPath(ribbonRight, hudPaint)
@@ -324,10 +321,16 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
             val flareSweep = window(0.28f, 0.78f)
             if (flareSweep > 0.02f) {
                 val halfFlare = (w * 0.40f) * flareSweep
-                val flareAlpha = (alpha * 0.36f * (1f - flareSweep * 0.65f)).toInt().coerceIn(0, 255)
+                val flareAlpha = (alpha * 0.38f * (1f - flareSweep * 0.65f)).toInt().coerceIn(0, 255)
                 flashPaint.shader = android.graphics.LinearGradient(
                     cx - halfFlare, markCy, cx + halfFlare, markCy,
-                    intArrayOf(Color.TRANSPARENT, Color.argb(flareAlpha, 255, 255, 255), Color.argb(flareAlpha, 250, 204, 21), Color.argb(flareAlpha, 255, 255, 255), Color.TRANSPARENT),
+                    intArrayOf(
+                        Color.TRANSPARENT,
+                        Color.argb(flareAlpha, 0, 229, 255),
+                        Color.argb(flareAlpha, 59, 130, 246),
+                        Color.argb(flareAlpha, 139, 92, 246),
+                        Color.TRANSPARENT
+                    ),
                     null, Shader.TileMode.CLAMP
                 )
                 canvas.drawRect(cx - halfFlare, markCy - 1.1f * dp, cx + halfFlare, markCy + 1.1f * dp, flashPaint)
@@ -335,7 +338,7 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
             }
         }
 
-        // Centered Photorealistic 3D Titanium & Gold 'S' Crest springing cleanly into focus
+        // Centered 3D Cyan-to-Violet Ribbon 'S' Crest springing cleanly into focus
         val markIn = window(0.12f, 0.52f)
         val markSide = minOf(w, h) * (if (short) 0.34f else 0.38f) * (0.86f + 0.14f * markIn)
         markRect.set(cx - markSide / 2, markCy - markSide / 2, cx + markSide / 2, markCy + markSide / 2)
@@ -348,7 +351,7 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
             }
         }
 
-        // Studio Metallic Wordmark + Pearl-Champagne Hairline + "BY AKSHANSH SAHU"
+        // Studio Wordmark + Cyan-Blue-Violet Hairline + "BY AKSHANSH SAHU"
         val wordIn = window(0.28f, 0.64f)
         if (wordIn > 0f) {
             val wordAlpha = (alpha * minOf(1f, wordIn * 1.6f)).toInt()
@@ -364,11 +367,11 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
             val titleY = wordTop + labelPaint.textSize
             canvas.drawText("STREAMR", cx, titleY, labelPaint)
 
-            val lineHalf = (82f * dp) * wordIn
+            val lineHalf = (86f * dp) * wordIn
             gridPaint.strokeWidth = maxOf(1.5f, 1.5f * dp)
             gridPaint.shader = android.graphics.LinearGradient(
                 cx - lineHalf, 0f, cx + lineHalf, 0f,
-                intArrayOf(Color.TRANSPARENT, Accent.BRAND_LIGHT, Accent.GOLD, Accent.BRAND_LIGHT, Color.TRANSPARENT),
+                intArrayOf(Color.TRANSPARENT, Accent.BRAND, Accent.BRAND_DEEP, Accent.VIOLET, Color.TRANSPARENT),
                 null, Shader.TileMode.CLAMP
             )
             gridPaint.alpha = wordAlpha
@@ -379,7 +382,7 @@ class AkIntroView @JvmOverloads constructor(context: Context, attrs: AttributeSe
                 typeface = soraBold ?: rajdhani ?: Typeface.DEFAULT_BOLD
                 textSize = (if (short) 10.5f else 12.5f) * dp
                 letterSpacing = 0.26f
-                color = Accent.GOLD
+                color = Accent.BRAND_LIGHT
                 this.alpha = wordAlpha
             }
             canvas.drawText("BY AKSHANSH SAHU", cx, titleY + 24f * dp, labelPaint)

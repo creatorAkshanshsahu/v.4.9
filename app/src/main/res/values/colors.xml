@@ -1,46 +1,47 @@
 <resources>
-    <!-- STREAMR Titanium Smoked Glass: Deep Smoked Obsidian, Brushed Titanium, Pearl White, and Champagne Amber. -->
-    <color name="abyss">#08090B</color>
-    <color name="night">#040507</color>
-    <color name="surface">#121419</color>
-    <color name="surface_hi">#1C2029</color>
-    <!-- Brand primary (Champagne Amber Gold) & crisp Pearl White focus highlights. -->
-    <color name="brand">#EAB308</color>
-    <color name="brand_light">#FFFFFF</color>
-    <color name="brand_deep">#A16207</color>
-    <color name="brand_tile">#08090B</color>
-    <color name="crimson">#EAB308</color>
-    <color name="crimson_bright">#FACC15</color>
-    <color name="crimson_deep">#A16207</color>
-    <color name="wine">#1D1A12</color>
+    <!-- STREAMR Prism Cinema: Deep Obsidian Slate, Electric Cyan, Royal Blue, and Violet. -->
+    <color name="abyss">#06080E</color>
+    <color name="night">#04060A</color>
+    <color name="surface">#0E1320</color>
+    <color name="surface_hi">#151C2E</color>
+    <!-- Brand primary (Electric Cyan) -> Royal Blue -> Electric Violet. -->
+    <color name="brand">#00E5FF</color>
+    <color name="brand_light">#38BDF8</color>
+    <color name="brand_deep">#3B82F6</color>
+    <color name="brand_tile">#06080E</color>
+    <color name="crimson">#00E5FF</color>
+    <color name="crimson_bright">#38BDF8</color>
+    <color name="crimson_deep">#3B82F6</color>
+    <color name="wine">#131A29</color>
     <color name="gloss_hi">#FFFFFFFF</color>
-    <color name="signal">#FFFFFF</color>
-    <color name="ion">#FEF3C7</color>
-    <color name="indigo">#64748B</color>
-    <color name="live">#FACC15</color>
-    <color name="gold">#FACC15</color>
+    <color name="signal">#38BDF8</color>
+    <color name="ion">#D946EF</color>
+    <color name="indigo">#8B5CF6</color>
+    <color name="live">#FF3B5C</color>
+    <!-- Subtle warm amber preserved for semantic rating stars & 4K UHD tags. -->
+    <color name="gold">#F5B942</color>
     <color name="text">#F8FAFC</color>
-    <color name="text_dim">#9CA3AF</color>
-    <color name="text_faint">#6B7280</color>
+    <color name="text_dim">#94A3B8</color>
+    <color name="text_faint">#64748B</color>
     <color name="glass">#1FFFFFFF</color>
-    <color name="glass_deep">#EB08090B</color>
-    <color name="border">#2EFFFFFF</color>
+    <color name="glass_deep">#EB06080E</color>
+    <color name="border">#2E38BDF8</color>
     <!-- Flix / home tokens. -->
-    <color name="flix_top">#08090B</color>
-    <color name="flix_mid">#111318</color>
-    <color name="flix_bot">#07080A</color>
-    <color name="flix_container">#DF08090B</color>
-    <color name="flix_ink">#08090B</color>
-    <color name="flix_muted">#6B7280</color>
-    <color name="flix_faint">#9CA3AF</color>
-    <color name="flix_pill">#121419</color>
-    <color name="flix_pill_hi">#1C2029</color>
-    <color name="flix_tab_idle">#9CA3AF</color>
+    <color name="flix_top">#06080E</color>
+    <color name="flix_mid">#0E1320</color>
+    <color name="flix_bot">#05070C</color>
+    <color name="flix_container">#DF06080E</color>
+    <color name="flix_ink">#06080E</color>
+    <color name="flix_muted">#64748B</color>
+    <color name="flix_faint">#94A3B8</color>
+    <color name="flix_pill">#0E1320</color>
+    <color name="flix_pill_hi">#151C2E</color>
+    <color name="flix_tab_idle">#94A3B8</color>
     <color name="flix_chip">#1AFFFFFF</color>
-    <color name="flix_chip_selected">#EAB308</color>
+    <color name="flix_chip_selected">#00E5FF</color>
     <color name="flix_card">#17FFFFFF</color>
-    <color name="flix_caption">#E5E7EB</color>
-    <color name="flix_poster_meta">#9CA3AF</color>
+    <color name="flix_caption">#E2E8F0</color>
+    <color name="flix_poster_meta">#94A3B8</color>
     <color name="flix_paper">#F8FAFC</color>
-    <color name="flix_dim">#9CA3AF</color>
+    <color name="flix_dim">#94A3B8</color>
 </resources>

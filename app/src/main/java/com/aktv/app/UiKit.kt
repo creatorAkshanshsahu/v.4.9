@@ -61,58 +61,60 @@ internal object ImmersiveUi {
 }
 
 /**
- * STREAMR Titanium Smoked Glass palette: deep smoked obsidian ground, champagne amber primary,
- * pure pearl-white focus rims, brushed titanium surfaces, and soft slate glass.
+ * STREAMR Prism Cinema palette: deep obsidian slate ground, electric cyan primary,
+ * royal blue mid-stop, electric violet secondary, and crisp magenta peak.
  */
 object Accent {
-    val ABYSS = 0xFF08090B.toInt()
-    val NIGHT = 0xFF040507.toInt()
-    val SURFACE = 0xFF121419.toInt()
-    val SURFACE_HI = 0xFF1C2029.toInt()
-    /** Primary Champagne Amber Gold: active scrubbers, live tags, rating stars. */
-    val BRAND = 0xFFEAB308.toInt()
-    /** Crisp Pearl White focus highlight: active rims and spatial glass edges. */
-    val BRAND_LIGHT = 0xFFFFFFFF.toInt()
-    /** Deep Antique Gold: shaded wing of warm highlight gradients. */
-    val BRAND_DEEP = 0xFFA16207.toInt()
+    val ABYSS = 0xFF06080E.toInt()
+    val NIGHT = 0xFF04060A.toInt()
+    val SURFACE = 0xFF0E1320.toInt()
+    val SURFACE_HI = 0xFF151C2E.toInt()
+    /** Primary Electric Cyan: active scrubbers, focus rings, progress bars, hero accents. */
+    val BRAND = 0xFF00E5FF.toInt()
+    /** Sky Cyan focus highlight: active rims and spatial glass edges. */
+    val BRAND_LIGHT = 0xFF38BDF8.toInt()
+    /** Royal Blue mid-stop: gradient bridge between cyan and violet. */
+    val BRAND_DEEP = 0xFF3B82F6.toInt()
     val CRIMSON = BRAND
-    val CRIMSON_BRIGHT = 0xFFFACC15.toInt()
+    val CRIMSON_BRIGHT = BRAND_LIGHT
     val CRIMSON_DEEP = BRAND_DEEP
-    val WINE = 0xFF1D1A12.toInt()
+    val WINE = 0xFF131A29.toInt()
     /** Specular highlight in gloss gradients. */
     val GLOSS_HI = 0xFFFFFFFF.toInt()
     val SIGNAL = BRAND_LIGHT
-    val ION = 0xFFFEF3C7.toInt()
-    val INDIGO = 0xFF64748B.toInt()
-    val DEEP = 0xFF0C0E12.toInt()
-    /** LIVE wears luminous Champagne Gold so it reads sharply over smoked charcoal glass. */
-    val LIVE = 0xFFFACC15.toInt()
+    /** Subtle Magenta peak matching the play triangle inside the ribbon logo. */
+    val ION = 0xFFD946EF.toInt()
+    val INDIGO = 0xFF8B5CF6.toInt()
+    val DEEP = 0xFF0A0F1A.toInt()
+    /** LIVE wears crisp electric ruby-rose so broadcast badges stand apart from cyan/violet chrome. */
+    val LIVE = 0xFF38BDF8.toInt()
     /** Electric ruby dot for pulsing LIVE channel beacons. */
     val LIVE_DOT = 0xFFFF3B5C.toInt()
-    val GOLD = 0xFFFACC15.toInt()
+    /** Subtle warm amber kept strictly for ★ rating stars and 4K UHD semantic tags. */
+    val GOLD = 0xFFF5B942.toInt()
     val TEXT = 0xFFF8FAFC.toInt()
-    val DIM = 0xFF9CA3AF.toInt()
-    val FAINT = 0xFF6B7280.toInt()
+    val DIM = 0xFF94A3B8.toInt()
+    val FAINT = 0xFF64748B.toInt()
 
-    /** Warm Champagne highlight for creator credit & spatial edge glints. */
-    val ACID = 0xFFFDE047.toInt()
-    /** Brushed Titanium Slate for secondary glass gradients. */
-    val VIOLET = 0xFF64748B.toInt()
-    /** Smoked Charcoal atmospheric bloom. */
-    val INDIGO_GLOW = 0xFF161922.toInt()
+    /** Electric Cyan highlight for creator credit & spatial edge glints. */
+    val ACID = 0xFF00E5FF.toInt()
+    /** Electric Violet for secondary glass gradients. */
+    val VIOLET = 0xFF8B5CF6.toInt()
+    /** Deep Obsidian-Indigo atmospheric bloom. */
+    val INDIGO_GLOW = 0xFF131A29.toInt()
     /** Status colours for server pre-checks and scan badges. */
     val OK = 0xFF34D399.toInt()
-    val WARN = 0xFFFACC15.toInt()
+    val WARN = 0xFFF5B942.toInt()
     val BAD = 0xFFF87171.toInt()
 
-    /** Champagne Titanium gradient: Champagne Amber -> Warm Gold -> Pearl White. */
-    fun aurora(): IntArray = intArrayOf(BRAND, CRIMSON_BRIGHT, BRAND_LIGHT)
+    /** Prism Cinema gradient: Electric Cyan -> Royal Blue -> Electric Violet. */
+    fun aurora(): IntArray = intArrayOf(BRAND, BRAND_DEEP, VIOLET)
 
-    /** Gloss stops: Pearl White -> Champagne Amber -> Antique Gold edge. */
+    /** Gloss stops: Sky Cyan -> Electric Cyan -> Royal Blue edge. */
     fun glossStops(): IntArray = intArrayOf(BRAND_LIGHT, BRAND, BRAND_DEEP)
 
-    /** Wordmark stops, left to right: Pearl White -> Champagne Gold. */
-    val WORDMARK_STOPS = intArrayOf(0xFFFFFFFF.toInt(), 0xFFFACC15.toInt())
+    /** Wordmark stops, left to right: Crisp White -> Electric Cyan -> Sky Cyan. */
+    val WORDMARK_STOPS = intArrayOf(0xFFFFFFFF.toInt(), 0xFF38BDF8.toInt(), 0xFF8B5CF6.toInt())
 
     /** Subtle Titanium-Steel channel card arc: 205..240 degrees. */
     const val ARC_START = 205f
@@ -193,11 +195,11 @@ object Ui {
      * List-row background driven by view state: electric cyan ring + cyber glass when focused,
      * magenta tint when activated, [rest] otherwise.
      */
-    fun focusBg(dp: Float, radiusDp: Float, rest: Int = Color.TRANSPARENT, active: Int = 0x33E50914) =
+    fun focusBg(dp: Float, radiusDp: Float, rest: Int = Color.TRANSPARENT, active: Int = 0x333B82F6) =
         StateListDrawable().apply {
             addState(
                 intArrayOf(android.R.attr.state_focused),
-                pill(dp, 0x3820121C, radiusDp).apply { setStroke((2 * dp).toInt().coerceAtLeast(2), Accent.BRAND_LIGHT) }
+                pill(dp, 0x380E1B30, radiusDp).apply { setStroke((2 * dp).toInt().coerceAtLeast(2), Accent.BRAND) }
             )
             addState(intArrayOf(android.R.attr.state_activated), pill(dp, active, radiusDp))
             addState(intArrayOf(), pill(dp, rest, radiusDp))
@@ -205,34 +207,16 @@ object Ui {
 }
 
 /**
- * Hardware + Canvas-path rounded FrameLayout so poster artwork, gradients, and scrims never show
- * sharp square edges inside rounded focus selection rings across any Android TV GPU or software pass.
+ * Hardware-clipped rounded FrameLayout (ViewOutlineProvider only — no redundant software
+ * canvas.clipPath double clipping) so poster artwork stays smooth on 32-bit Android TV GPUs.
  */
 class RoundedCardFrame @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
 ) : android.widget.FrameLayout(context, attrs, defStyleAttr) {
-    private val clipPath = Path()
-    private val clipRect = RectF()
-    private val radiusPx = 18f * resources.displayMetrics.density
-
     init {
         Ui.clipRounded(this, 18f)
-    }
-
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        clipPath.reset()
-        clipRect.set(0f, 0f, w.toFloat(), h.toFloat())
-        clipPath.addRoundRect(clipRect, radiusPx, radiusPx, Path.Direction.CW)
-    }
-
-    override fun dispatchDraw(canvas: Canvas) {
-        val save = canvas.save()
-        if (!clipPath.isEmpty) canvas.clipPath(clipPath)
-        super.dispatchDraw(canvas)
-        canvas.restoreToCount(save)
     }
 }
 

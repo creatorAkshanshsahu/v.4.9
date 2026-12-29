@@ -115,7 +115,7 @@
                 <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:orientation="horizontal" android:gravity="center_vertical">
                     <TextView android:id="@+id/infoKicker" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:text="LIVE BROADCAST" android:textColor="#FFF5B942" android:textSize="11sp"
+                        android:text="LIVE BROADCAST" android:textColor="#FF38BDF8" android:textSize="11sp"
                         android:fontFamily="@font/sora_bold" android:letterSpacing="0.16" android:includeFontPadding="false"/>
                     <TextView android:id="@+id/infoCat" android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:layout_marginStart="10dp" android:textColor="@color/text_dim" android:textSize="12sp"
@@ -127,7 +127,7 @@
                     android:letterSpacing="-0.01" android:includeFontPadding="false"/>
                 <TextView android:id="@+id/infoNow" android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:layout_marginTop="5dp" android:maxLines="1" android:ellipsize="end" android:maxWidth="1100dp"
-                    android:textColor="#FFF5B942" android:textSize="15sp" android:fontFamily="@font/sora_semibold"
+                    android:textColor="#FF00E5FF" android:textSize="15sp" android:fontFamily="@font/sora_semibold"
                     android:includeFontPadding="false" android:visibility="gone"/>
                 <TextView android:id="@+id/infoDesc" android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:layout_marginTop="4dp" android:maxLines="1" android:ellipsize="end" android:maxWidth="1100dp"

@@ -15,18 +15,18 @@
             android:layout_gravity="start|top" android:layout_margin="10dp"
             android:paddingStart="8dp" android:paddingEnd="8dp" android:paddingTop="2dp" android:paddingBottom="2dp"
             android:background="@drawable/monolith_glass_pill"
-            android:includeFontPadding="false" android:textColor="#FFFACC15" android:textSize="11sp"
+            android:includeFontPadding="false" android:textColor="#FF00E5FF" android:textSize="11sp"
             android:fontFamily="@font/sora_bold" android:visibility="gone"/>
         <TextView android:id="@+id/posterPlayBadge" android:layout_width="28dp" android:layout_height="28dp"
             android:layout_gravity="end|bottom" android:layout_margin="10dp" android:gravity="center"
-            android:background="@drawable/monolith_hero_play" android:text="▶" android:textColor="#08090B"
+            android:background="@drawable/monolith_hero_play" android:text="▶" android:textColor="#06080E"
             android:textSize="10sp" android:fontFamily="@font/sora_bold" android:includeFontPadding="false"
             android:importantForAccessibility="no"/>
         <LinearLayout android:id="@+id/posterProgressTrack" android:layout_width="match_parent" android:layout_height="3dp"
             android:layout_gravity="bottom" android:orientation="horizontal" android:weightSum="1"
             android:background="#33FFFFFF" android:visibility="gone">
             <View android:id="@+id/posterProgressFill" android:layout_width="0dp" android:layout_height="match_parent"
-                android:layout_weight="0" android:background="#FFEAB308"/>
+                android:layout_weight="0" android:background="#FF00E5FF"/>
         </LinearLayout>
     </com.aktv.app.RoundedCardFrame>
     <TextView android:id="@+id/posterTitle" android:layout_width="match_parent" android:layout_height="wrap_content"

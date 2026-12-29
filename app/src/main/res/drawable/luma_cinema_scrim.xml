@@ -5,21 +5,21 @@
         <shape android:shape="rectangle">
             <gradient
                 android:angle="0"
-                android:startColor="#F208090B"
-                android:centerColor="#8008090B"
+                android:startColor="#F206080E"
+                android:centerColor="#8006080E"
                 android:centerX="0.44"
-                android:endColor="#1008090B"/>
+                android:endColor="#1006080E"/>
         </shape>
     </item>
-    <!-- Bottom-to-top fade into #08090B Smoked Obsidian ground -->
+    <!-- Bottom-to-top fade into #06080E Deep Obsidian Slate ground -->
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="90"
-                android:startColor="#FF08090B"
-                android:centerColor="#6E08090B"
+                android:startColor="#FF06080E"
+                android:centerColor="#6E06080E"
                 android:centerY="0.35"
-                android:endColor="#0008090B"/>
+                android:endColor="#0006080E"/>
         </shape>
     </item>
 </layer-list>
