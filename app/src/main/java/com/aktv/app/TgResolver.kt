@@ -35,7 +35,7 @@ internal class TgHttp(
     private val limit: Int = maxBodyBytes
     private val client: OkHttpClient =
         if (readTimeoutSeconds == 6L && callTimeoutSeconds == 12L && limit == TgProtocol.MAX_BODY) shared else
-        OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(readTimeoutSeconds, TimeUnit.SECONDS)
+        shared.newBuilder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(readTimeoutSeconds, TimeUnit.SECONDS)
             .callTimeout(callTimeoutSeconds, TimeUnit.SECONDS).build()
 
     override fun get(url: String, headers: Map<String, String>): TgResponse {
@@ -66,8 +66,12 @@ internal class TgHttp(
 
     companion object {
         const val USER_AGENT = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
-        private val shared = OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(6, TimeUnit.SECONDS).callTimeout(12, TimeUnit.SECONDS).build()
+        private val shared = OkHttpClient.Builder()
+            .dns(CatalogDns(fallbackDns = GoogleDohDns()))
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .callTimeout(14, TimeUnit.SECONDS)
+            .build()
     }
 }
 

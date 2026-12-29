@@ -267,6 +267,12 @@
         android:orientation="vertical" android:gravity="center_horizontal" android:paddingTop="10dp" android:paddingBottom="10dp"
         android:paddingStart="6dp" android:paddingEnd="6dp" android:visibility="gone" android:elevation="12dp"/>
 
+    <!-- Floating Spatial Glass Mobile Bottom Navigation Dock (Mobile flavor only) -->
+    <LinearLayout android:id="@+id/mobileBottomNav" android:layout_width="match_parent" android:layout_height="58dp"
+        android:layout_gravity="bottom" android:layout_marginStart="14dp" android:layout_marginEnd="14dp" android:layout_marginBottom="10dp"
+        android:orientation="horizontal" android:gravity="center" android:paddingStart="8dp" android:paddingEnd="8dp"
+        android:visibility="gone" android:elevation="16dp"/>
+
     <!-- Luma Cinematic Entrance Overlay (auto-fades after 1.7s or on tap/OK) -->
     <FrameLayout android:id="@+id/lumaIntroLayer" android:layout_width="match_parent" android:layout_height="match_parent"
         android:background="@color/night" android:clickable="true" android:focusable="true" android:visibility="gone" android:elevation="24dp">

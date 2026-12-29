@@ -18,6 +18,7 @@ internal object StreamHttp {
     }
     private val pool = okhttp3.ConnectionPool(8, 2, TimeUnit.MINUTES)
     private val base = OkHttpClient.Builder()
+        .dns(CatalogDns(fallbackDns = GoogleDohDns()))
         .connectionPool(pool)
         .connectTimeout(5, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)

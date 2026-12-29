@@ -8,7 +8,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object TgServers {
     const val SITE = TgResolver.SITE
     @Volatile private var resolver = TgResolver()
-    @Volatile private var jjtv = JjtvResolver()
+    @Volatile private var jjtv = JjtvResolver(TgHttp(readTimeoutSeconds = 22, callTimeoutSeconds = 30))
     @Volatile private var jioM3u = JioM3uResolver()
     private val refreshExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "tg-site-refresh").apply { isDaemon = true } }
     private val refreshing = AtomicBoolean(false)
@@ -23,7 +23,7 @@ object TgServers {
         if (prefs.getInt("native_schema", 0) != 2) prefs.edit().clear().putInt("native_schema", 2).apply()
         forgetPreviousLiveSite(ctx)
         resolver.close()
-        jjtv = JjtvResolver()
+        jjtv = JjtvResolver(TgHttp(readTimeoutSeconds = 22, callTimeoutSeconds = 30))
         OgNative.appContext = ctx.applicationContext
         MediaSniffer.appContext = ctx.applicationContext
         jioM3u = JioM3uResolver(
@@ -98,6 +98,11 @@ object TgServers {
     /** The site's second list, on its own, so its section is built from it alone. */
     internal fun tataCatalogue(fresh: Boolean = false): List<JioM3uProtocol.Entry> =
         jioM3u.catalogueOf(JioM3uProtocol.TATA_PLAYLIST, fresh)
+
+    /** Feeds MainActivity's startup jstr4web.json straight into JjtvResolver so first tune resolves in <1s. */
+    fun seedJjtvCatalog(rawJson: String) {
+        if (rawJson.isNotBlank()) jjtv.seedCatalog(rawJson)
+    }
 
     fun invalidate(id: String, v2: Boolean = false) = resolver.invalidate(id, v2)
 

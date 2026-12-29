@@ -12,7 +12,20 @@ internal class JjtvResolver(
     private val now: () -> Long = System::currentTimeMillis,
     private val elapsed: () -> Long = { System.nanoTime() / 1_000_000 }
 ) {
-    companion object { const val SITE = "https://gikotv.amitbala1993.workers.dev" }
+    companion object {
+        const val SITE = "https://gikotv.amitbala1993.workers.dev"
+        private const val DEFAULT_STAR_COOKIE_URL = "https://allinonereborn2.online/jtv-fetch/jstarcookie/cookie2.json"
+        internal fun defaultLiveConfig(site: String = SITE) = JjtvProtocol.Config(
+            channels = "$site/jstr4web.json",
+            primaryCookie = null,
+            fallbackCookie = null,
+            starCookies = DEFAULT_STAR_COOKIE_URL,
+            mediaHeaders = linkedMapOf(
+                "Referer" to "https://www.jiotv.com/",
+                "User-Agent" to "plaYtv/7.1.5"
+            )
+        )
+    }
     private data class Cached<T>(val until: Long, val value: T)
     private var configuration: Cached<JjtvProtocol.Config>? = null
     private var catalog: Cached<Map<String, JSONObject>>? = null
@@ -21,6 +34,17 @@ internal class JjtvResolver(
     private val tokenClock = HttpReferenceClock(now, elapsed)
     private var lastCookieFailure: Exception? = null
     private var nonce = 0L
+
+    /** Pre-seeds the 577 KB jstr4web.json channel map already fetched at app startup so tuning skips re-downloading it. */
+    @Synchronized
+    fun seedCatalog(rawJson: String) {
+        val parsed = runCatching { JjtvProtocol.catalog(rawJson) }.getOrNull() ?: return
+        if (parsed.isEmpty()) return
+        if (configuration == null && site == SITE) {
+            configuration = Cached(elapsed() + 5 * 60_000, defaultLiveConfig(site))
+        }
+        catalog = Cached(elapsed() + 5 * 60_000, parsed)
+    }
 
     @Synchronized
     fun resolve(id: String, fresh: Boolean = false): List<TgStream> {
@@ -38,7 +62,7 @@ internal class JjtvResolver(
             configuration = Cached(elapsed() + 5 * 60_000, it)
         }
         val channels = catalog?.takeIf { it.until > elapsed() }?.value ?: JjtvProtocol.catalog(get(config.channels, page, bypassCache = fresh)).also {
-            catalog = Cached(elapsed() + 30_000, it)
+            catalog = Cached(elapsed() + 5 * 60_000, it)
         }
         val channel = channels[id] ?: throw IOException("JJTV has no matching channel ID")
         val urls = JjtvProtocol.urls(channel)

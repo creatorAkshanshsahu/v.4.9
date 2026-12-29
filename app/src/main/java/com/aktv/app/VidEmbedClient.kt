@@ -84,49 +84,37 @@ internal object VidEmbedClient {
         }
         if (body.isBlank()) return emptyList()
 
-        // Resolve Toulouse (embed.vidrift.net), Lyon (VidLink), and server health in parallel so down servers
-        // are deprioritized and playback adapts automatically.
-        val pool = Executors.newFixedThreadPool(3) { r -> Thread(r, "aktv-vidembed-sub").apply { isDaemon = true } }
-        val toulouseFuture: Future<List<FrostSource>> = pool.submit(Callable {
-            resolveToulouse(title, origin, client)
-        })
-        val lyonFuture: Future<List<FrostSource>> = pool.submit(Callable {
-            runCatching {
-                VidLinkClient.resolveDefault(title).map { s ->
-                    FrostSource(
-                        provider = FrostProvider.OG,
-                        identity = s.identity,
-                        url = s.url,
-                        format = s.format,
-                        quality = s.quality,
-                        language = s.language,
-                        hevc = s.hevc,
-                        headers = s.headers,
-                        subtitles = s.subtitles,
-                        credentialOrigin = s.credentialOrigin,
-                        scraperName = "VidEmbed · Lyon"
-                    )
-                }
-            }.getOrDefault(emptyList())
-        })
-        val healthFuture: Future<Map<String, HealthResult>> = pool.submit(Callable {
-            runCatching { fetchHealth(title, baseUrl, client) }.getOrDefault(emptyMap())
-        })
+        // Resolve Toulouse (embed.vidrift.net), Lyon (VidLink), and server health via deadlock-free VodIoPool.
         val directSources = parseResponse(body, baseUrl, client)
-        val subDeadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(if (directSources.isNotEmpty()) 2_200L else 4_800L)
-        fun <T> awaitSub(f: Future<T>, fallback: T, capMs: Long): T {
-            val rem = minOf((subDeadlineNs - System.nanoTime()).coerceAtLeast(50_000_000L), TimeUnit.MILLISECONDS.toNanos(capMs))
-            return try { f.get(rem, TimeUnit.NANOSECONDS) } catch (_: Exception) { f.cancel(true); fallback }
-        }
-        val toulouseSources = awaitSub(toulouseFuture, emptyList(), 4_500L)
-        val lyonSources = awaitSub(lyonFuture, emptyList(), 3_500L)
-        val healthMap = try {
-            healthFuture.get(700L, TimeUnit.MILLISECONDS)
-        } catch (_: Exception) {
-            healthFuture.cancel(true)
-            emptyMap()
-        } finally {
-            pool.shutdownNow()
+        var toulouseSources: List<FrostSource> = emptyList()
+        var lyonSources: List<FrostSource> = emptyList()
+        var healthMap: Map<String, HealthResult> = emptyMap()
+        VodIoPool.mapParallel(
+            items = listOf(0, 1, 2),
+            timeoutMs = if (directSources.isNotEmpty()) 2_200L else 4_600L,
+            maxConcurrency = 3
+        ) { taskId ->
+            when (taskId) {
+                0 -> toulouseSources = resolveToulouse(title, origin, client)
+                1 -> lyonSources = runCatching {
+                    VidLinkClient.resolveDefault(title).map { s ->
+                        FrostSource(
+                            provider = FrostProvider.OG,
+                            identity = s.identity,
+                            url = s.url,
+                            format = s.format,
+                            quality = s.quality,
+                            language = s.language,
+                            hevc = s.hevc,
+                            headers = s.headers,
+                            subtitles = s.subtitles,
+                            credentialOrigin = s.credentialOrigin,
+                            scraperName = "VidEmbed · Lyon"
+                        )
+                    }
+                }.getOrDefault(emptyList())
+                else -> healthMap = runCatching { fetchHealth(title, baseUrl, client) }.getOrDefault(emptyMap())
+            }
         }
         val combined = sortWithHindiFirst(directSources + toulouseSources + lyonSources).distinctBy { it.url }
         if (healthMap.isEmpty()) return combined
@@ -313,19 +301,17 @@ internal object VidEmbedClient {
         if (token.isBlank()) return orionSources
 
         val subProviders = listOf("vela" to "Vela", "titan" to "Titan", "atlas" to "Atlas", "lyra" to "Lyra", "evion" to "Evion")
-        val subPool = Executors.newFixedThreadPool(5) { r -> Thread(r, "aktv-vidrift-sub").apply { isDaemon = true } }
-        val subFutures = subProviders.map { (provId, provLabel) ->
-            provLabel to subPool.submit(Callable {
-                fetchToulouseSubProvider(title, token, provId, provLabel, vidriftBase, cookieHeader, client)
-            })
-        }
         val extra = ArrayList<FrostSource>()
-        val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(4_000L)
-        for ((_, fut) in subFutures) {
-            val rem = (deadlineNs - System.nanoTime()).coerceAtLeast(50_000_000L)
-            try { extra += fut.get(rem, TimeUnit.NANOSECONDS) } catch (_: Exception) { fut.cancel(true) }
+        val perSub = VodIoPool.mapParallel(
+            items = subProviders,
+            timeoutMs = 3_800L,
+            maxConcurrency = 4
+        ) { (provId, provLabel) ->
+            fetchToulouseSubProvider(title, token, provId, provLabel, vidriftBase, cookieHeader, client)
         }
-        subPool.shutdownNow()
+        for (list in perSub) {
+            if (!list.isNullOrEmpty()) extra.addAll(list)
+        }
         return sortWithHindiFirst(orionSources + extra).distinctBy { it.url }
     }
 

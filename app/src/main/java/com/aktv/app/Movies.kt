@@ -123,11 +123,11 @@ object Movies {
         try { timingListener?.invoke(event) } catch (_: Exception) { }
     }
 
-    /** Light launch warm-up: only the first visible movie and series shelves, away from the UI thread. */
+    /** Light launch warm-up: top visible movie and series shelves, away from the UI thread. */
     fun prefetchOnLaunch() {
         if (!prefetchStarted.compareAndSet(false, true)) return
         prefetcher.execute {
-            listOf(MOVIE_SHELVES.first(), SERIES_SHELVES.first()).forEach { shelf ->
+            (MOVIE_SHELVES.take(2) + SERIES_SHELVES.take(2)).forEach { shelf ->
                 try { shelf(shelf) } catch (_: Exception) { }
             }
         }
@@ -227,14 +227,17 @@ object Movies {
             try { f?.delete() } catch (_: Exception) {}
         }
         val body = try {
-            // Fetch pages 1 & 2 (up to 40 titles per shelf) so rows remain full and diverse after cross-shelf deduplication.
+            // Hero/top trending shelf returns page 1 in a single RTT for instant cold-start posters;
+            // deeper shelves fetch pages 1 & 2 concurrently on VodIoPool so rows stay full in 1 RTT.
+            val pages = if (sh.catalog == "trending_day" && sh.genre == null && sh.discoverQuery == null) listOf(1) else listOf(1, 2)
+            val pageArrays = VodIoPool.mapParallel(pages, timeoutMs = 12_000L, maxConcurrency = 2) { page ->
+                runCatching { JSONObject(http(tm(path, "$extra&page=$page"))).optJSONArray("results") }.getOrNull()
+            }
+            if (pageArrays.firstOrNull() == null) throw java.io.IOException("TMDB response missing results")
             val merged = org.json.JSONArray()
-            for (page in 1..2) {
-                val arr = runCatching { JSONObject(http(tm(path, "$extra&page=$page"))).optJSONArray("results") }.getOrNull()
+            for (arr in pageArrays) {
                 if (arr != null) {
                     for (i in 0 until arr.length()) merged.put(arr.get(i))
-                } else if (page == 1) {
-                    throw java.io.IOException("TMDB response missing results")
                 }
             }
             if (merged.length() == 0) throw java.io.IOException("TMDB response empty results")

@@ -62,25 +62,14 @@ internal object VodPreflight {
     ): Set<String> {
         val candidates = sources.take(MAX_CANDIDATES)
         if (candidates.isEmpty()) return emptySet()
-        val pool = Executors.newFixedThreadPool(minOf(CONCURRENCY, candidates.size)) { runnable ->
-            Thread(runnable, "aktv-vod-probe").apply { isDaemon = true }
+        val outcomes = VodIoPool.mapParallel(
+            items = candidates,
+            timeoutMs = timeoutMs * 3 + 750L,
+            maxConcurrency = minOf(CONCURRENCY, candidates.size)
+        ) { source ->
+            if (probe(source, timeoutMs, minDurationSeconds)) source.identity else null
         }
-        return try {
-            val pending: List<Pair<FrostSource, Future<Boolean>>> = candidates.map { source ->
-                source to pool.submit(Callable { probe(source, timeoutMs, minDurationSeconds) })
-            }
-            pending.mapNotNull { (source, future) ->
-                val answered = try {
-                    future.get(timeoutMs * 3 + 750L, TimeUnit.MILLISECONDS)
-                } catch (_: Exception) {
-                    future.cancel(true)
-                    false
-                }
-                if (answered) source.identity else null
-            }.toSet()
-        } finally {
-            pool.shutdownNow()
-        }
+        return outcomes.filterNotNull().toSet()
     }
 
     private data class Answer(val code: Int, val contentType: String, val body: String, val totalBytes: Long = -1L)

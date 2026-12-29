@@ -127,9 +127,10 @@ class DetailActivity : Activity() {
         }, FrameLayout.LayoutParams(-1, (300 * dp).toInt(), Gravity.BOTTOM))
 
         val compact = resources.configuration.screenHeightDp < 420
-        val inset = (if (compact) 28 else 48) * dp
-        val textWidth = (resources.displayMetrics.widthPixels * if (compact) 0.73f else 0.62f).toInt()
-        body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(inset.toInt(), ((if (compact) 96 else 112) * dp).toInt(), inset.toInt(), (32 * dp).toInt()) }
+        val portrait = resources.displayMetrics.widthPixels < resources.displayMetrics.heightPixels
+        val inset = (if (portrait) 20 else if (compact) 28 else 48) * dp
+        val textWidth = (resources.displayMetrics.widthPixels * if (portrait) 0.88f else if (compact) 0.73f else 0.62f).toInt()
+        body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(inset.toInt(), ((if (portrait) 84 else if (compact) 96 else 112) * dp).toInt(), inset.toInt(), (32 * dp).toInt()) }
         body.addView(tv(if (compact) 9f else 11f, Accent.BRAND_LIGHT, fSemi).apply {
             text = if (title.isSeries) "SERIES" else "ORIGINAL FILM"; letterSpacing = 0.28f
         },
@@ -172,7 +173,7 @@ class DetailActivity : Activity() {
             layoutManager = LinearLayoutManager(this@DetailActivity, RecyclerView.HORIZONTAL, false)
             adapter = epAdapter; itemAnimator = null; clipChildren = false; clipToPadding = false
             overScrollMode = View.OVER_SCROLL_NEVER; setPadding(0, (6 * dp).toInt(), (160 * dp).toInt(), (20 * dp).toInt())
-            setItemViewCacheSize(12)
+            setItemViewCacheSize(4)
         }
         body.addView(epList, LinearLayout.LayoutParams(-1, -2))
         recHeader = tv(16f, Accent.TEXT, fBold).apply {
@@ -185,7 +186,7 @@ class DetailActivity : Activity() {
             adapter = recAdapter; itemAnimator = null; clipChildren = false; clipToPadding = false
             overScrollMode = View.OVER_SCROLL_NEVER; setPadding(0, (4 * dp).toInt(), (160 * dp).toInt(), (24 * dp).toInt())
             visibility = View.GONE
-            setItemViewCacheSize(10)
+            setItemViewCacheSize(4)
         }
         body.addView(recList, LinearLayout.LayoutParams(-1, -2))
         val contentScroll = ScrollView(this).apply { isFillViewport = true; isVerticalScrollBarEnabled = false; addView(body) }
@@ -366,7 +367,7 @@ class DetailActivity : Activity() {
             val v = h.itemView
             val img = v.findViewById<ImageView>(1)
             img.setImageDrawable(null)
-            if (item.poster.isNotEmpty()) img.load(item.poster) { crossfade(true) }
+            if (item.poster.isNotEmpty()) img.load(StreamrApp.fastPosterUrl(item.poster, StreamrApp.isMemoryConstrained(v.context))) { crossfade(false) }
             val label = v.findViewById<TextView>(2)
             label.text = item.name
             label.setTextColor(Accent.DIM)

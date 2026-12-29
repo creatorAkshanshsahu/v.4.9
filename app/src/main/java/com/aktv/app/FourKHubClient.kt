@@ -515,67 +515,60 @@ internal object FourKHubClient {
 
     private fun probeMirrors(candidates: List<Pair<String, Boolean>>, quotaKey: String? = null): List<ProbedMirror> {
         if (candidates.isEmpty()) return emptyList()
-        val pool = Executors.newFixedThreadPool(candidates.size.coerceAtMost(4)) { r ->
-            Thread(r, "aktv-4khub-probe").apply { isDaemon = true }
-        }
-        var sawQuotaFailure = false
-        val results = try {
-            val jobs = candidates.map { (u, isTboxCandidate) ->
-                pool.submit(Callable<ProbedMirror?> {
-                    runCatching {
-                        probeHttp.newCall(
-                            Request.Builder().url(u).header("User-Agent", UA).header("Range", "bytes=0-511").build()
-                        ).execute().use { resp ->
-                            val head = resp.body?.byteStream()?.use { s ->
-                                val buf = ByteArray(512)
-                                var n = 0
-                                while (n < buf.size) {
-                                    val r = s.read(buf, n, buf.size - n)
-                                    if (r <= 0) break
-                                    n += r
-                                }
-                                buf.copyOf(n)
-                            } ?: ByteArray(0)
-                            if (resp.code == 403 || resp.code == 429) {
-                                val errBody = runCatching { String(head, Charsets.UTF_8) }.getOrDefault("")
-                                if (errBody.contains("quota", true) || errBody.contains("limit", true)) {
-                                    sawQuotaFailure = true
-                                }
-                                return@use null
-                            }
-                            if (resp.code !in 200..299) return@use null
-                            val ct = resp.header("Content-Type").orEmpty()
-                            val directContainer = detectContainerFromMagic(head, 0)
-                            if (directContainer != null) {
-                                return@use ProbedMirror(
-                                    url = u,
-                                    container = if (directContainer == "MP4") "MP4" else "MKV",
-                                    isTbox = isTboxCandidate
-                                )
-                            }
-                            // Check if this is a TBOX `.mkv.zip` / `.mp4.zip` (`PK\x03\x04`).
-                            if (head.size >= 36 && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte()) {
-                                val totalBytes = resp.header("Content-Range")
-                                    ?.let { Regex("""/(\d+)""").find(it)?.groupValues?.getOrNull(1)?.toLongOrNull() }
-                                    ?: resp.header("Content-Length")?.toLongOrNull()
-                                    ?: 0L
-                                inspectTboxZipIfMedia(u, totalBytes, head)?.let { return@use it }
-                            }
-                            if (looksLikeMedia(resp.code, ct, head)) {
-                                val fallbackContainer = if (u.substringBefore('?').endsWith(".mp4", true) || ct.contains("mp4", true)) "MP4" else "MKV"
-                                ProbedMirror(url = u, container = fallbackContainer, isTbox = isTboxCandidate)
-                            } else {
-                                null
-                            }
+        val sawQuotaFailure = java.util.concurrent.atomic.AtomicBoolean(false)
+        val results = VodIoPool.mapParallel(
+            items = candidates,
+            timeoutMs = 9_500L,
+            maxConcurrency = 3
+        ) { (u, isTboxCandidate) ->
+            runCatching {
+                probeHttp.newCall(
+                    Request.Builder().url(u).header("User-Agent", UA).header("Range", "bytes=0-511").build()
+                ).execute().use { resp ->
+                    val head = resp.body?.byteStream()?.use { s ->
+                        val buf = ByteArray(512)
+                        var n = 0
+                        while (n < buf.size) {
+                            val r = s.read(buf, n, buf.size - n)
+                            if (r <= 0) break
+                            n += r
                         }
-                    }.getOrNull()
-                })
-            }
-            jobs.mapNotNull { f -> runCatching { f.get(10, TimeUnit.SECONDS) }.getOrNull() }
-        } finally {
-            pool.shutdownNow()
-        }
-        if (results.isEmpty() && sawQuotaFailure && quotaKey != null) {
+                        buf.copyOf(n)
+                    } ?: ByteArray(0)
+                    if (resp.code == 403 || resp.code == 429) {
+                        val errBody = runCatching { String(head, Charsets.UTF_8) }.getOrDefault("")
+                        if (errBody.contains("quota", true) || errBody.contains("limit", true)) {
+                            sawQuotaFailure.set(true)
+                        }
+                        return@use null
+                    }
+                    if (resp.code !in 200..299) return@use null
+                    val ct = resp.header("Content-Type").orEmpty()
+                    val directContainer = detectContainerFromMagic(head, 0)
+                    if (directContainer != null) {
+                        return@use ProbedMirror(
+                            url = u,
+                            container = if (directContainer == "MP4") "MP4" else "MKV",
+                            isTbox = isTboxCandidate
+                        )
+                    }
+                    if (head.size >= 36 && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte()) {
+                        val totalBytes = resp.header("Content-Range")
+                            ?.let { Regex("""/(\d+)""").find(it)?.groupValues?.getOrNull(1)?.toLongOrNull() }
+                            ?: resp.header("Content-Length")?.toLongOrNull()
+                            ?: 0L
+                        inspectTboxZipIfMedia(u, totalBytes, head)?.let { return@use it }
+                    }
+                    if (looksLikeMedia(resp.code, ct, head)) {
+                        val fallbackContainer = if (u.substringBefore('?').endsWith(".mp4", true) || ct.contains("mp4", true)) "MP4" else "MKV"
+                        ProbedMirror(url = u, container = fallbackContainer, isTbox = isTboxCandidate)
+                    } else {
+                        null
+                    }
+                }
+            }.getOrNull()
+        }.filterNotNull()
+        if (results.isEmpty() && sawQuotaFailure.get() && quotaKey != null) {
             quotaExceededKeys += quotaKey
         } else if (results.isNotEmpty() && quotaKey != null) {
             quotaExceededKeys.remove(quotaKey)
@@ -722,22 +715,16 @@ internal object FourKHubClient {
             .take(8)
             .ifEmpty { catalog.take(6) }
 
-        val pool = Executors.newFixedThreadPool(topPicks.size.coerceAtMost(6)) { r ->
-            Thread(r, "aktv-4khub").apply { isDaemon = true }
-        }
         val out = ArrayList<FrostSource>()
-        try {
-            val cs = ExecutorCompletionService<List<FrostSource>>(pool)
-            for (item in topPicks) cs.submit(Callable { resolveItem(item, tKey) })
-            val deadline = System.currentTimeMillis() + 10_500L
-            for (i in topPicks.indices) {
-                val remain = (deadline - System.currentTimeMillis()).coerceAtLeast(50L)
-                val f = cs.poll(remain, TimeUnit.MILLISECONDS) ?: break
-                out += runCatching { f.get() }.getOrDefault(emptyList())
-            }
-        } catch (_: Throwable) {
-        } finally {
-            pool.shutdownNow()
+        val perPick = VodIoPool.mapParallel(
+            items = topPicks,
+            timeoutMs = 10_500L,
+            maxConcurrency = 4
+        ) { item ->
+            resolveItem(item, tKey)
+        }
+        for (list in perPick) {
+            if (!list.isNullOrEmpty()) out.addAll(list)
         }
         if (out.isNotEmpty()) {
             quotaExceededKeys.remove(tKey)

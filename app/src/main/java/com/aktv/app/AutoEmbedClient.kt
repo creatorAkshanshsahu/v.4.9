@@ -678,10 +678,9 @@ internal object AutoEmbedClient {
     }
 
     fun resolve(title: FrostTitle): List<FrostSource> {
-        val pool = Executors.newFixedThreadPool(7) { r -> Thread(r, "aktv-nx-resolve").apply { isDaemon = true } }
         val out = ArrayList<FrostSource>()
         val seenUrls = HashSet<String>()
-        // Icemango (fast Hindi/Multi HLS), Mahalala (2160p 4K & Hindi 1080p direct MP4s), CastVid, AwsPly, StremFx, and Nitro run in parallel.
+        // Icemango (fast Hindi/Multi HLS), Mahalala (2160p 4K & Hindi 1080p direct MP4s), CastVid, AwsPly, StremFx, and Nitro run on shared VodIoPool.
         val primaryEntries = listOf(
             DEFAULT_NXSHA_SERVERS[6], // Icemango (Hindi / IN fast HLS)
             DEFAULT_NXSHA_SERVERS[0], // Mahalala - [Multi-Lang] (2160p 4K + Hindi MP4)
@@ -691,18 +690,19 @@ internal object AutoEmbedClient {
             DEFAULT_NXSHA_SERVERS[3]  // Nitro - [Multi-Lang]
         )
         var resolvedSubs: List<FrostSubtitle> = emptyList()
+        val submitted = ArrayList<Future<*>>(primaryEntries.size + 2)
         try {
             val cachedImdb = TmdbMeta.cached(title)?.imdbId
             val imdbFuture = if (cachedImdb == null) {
-                pool.submit(Callable { runCatching { TmdbMeta.lookup(title)?.imdbId }.getOrNull() })
+                VodIoPool.workers.submit(Callable { runCatching { TmdbMeta.lookup(title)?.imdbId }.getOrNull() }).also { submitted += it }
             } else null
-            val subFuture = pool.submit(Callable {
+            val subFuture = VodIoPool.workers.submit(Callable {
                 runCatching { fetchNxshaSubtitles(title) }.getOrDefault(emptyList())
-            })
+            }).also { submitted += it }
             val sharedImdb = cachedImdb ?: runCatching { imdbFuture?.get(650, TimeUnit.MILLISECONDS) }.getOrNull()
-            val cs = ExecutorCompletionService<Pair<String, List<FrostSource>>>(pool)
+            val cs = ExecutorCompletionService<Pair<String, List<FrostSource>>>(VodIoPool.workers)
             for (entry in primaryEntries) {
-                cs.submit {
+                submitted += cs.submit {
                     entry.scraper to resolveNxshaServer(
                         title,
                         entry,
@@ -714,7 +714,7 @@ internal object AutoEmbedClient {
                 }
             }
             val startMs = System.currentTimeMillis()
-            val hardDeadlineMs = startMs + 11_500L
+            val hardDeadlineMs = startMs + 10_500L
             var graceDeadlineMs = hardDeadlineMs
             var completed = 0
             var mahalalaFinished = false
@@ -741,14 +741,14 @@ internal object AutoEmbedClient {
                 }
             }
             if (!mahalalaFinished) {
-                // Keep cold Mahalala 2160p scrape warming asynchronously so Quality/Server menus find it ready.
                 warmMahalalaInBackground(title, preferHindi = true)
             }
             resolvedSubs = runCatching { subFuture.get(300, TimeUnit.MILLISECONDS) }.getOrDefault(emptyList())
         } catch (_: Throwable) {
-            // Bounded timeout or DNS/network failure — return whatever resolved so far.
         } finally {
-            pool.shutdownNow()
+            for (f in submitted) {
+                if (!f.isDone) f.cancel(true)
+            }
         }
         val finalList = if (resolvedSubs.isNotEmpty()) {
             out.map { s ->

@@ -68,8 +68,8 @@ class MobileHomeActivity : AppCompatActivity() {
         }
     }
 
-    // Live state: each provider loads once, on demand.
-    private var providerTabs = listOf("All", "Sony & Sports", "ZEE5", "TG", "Jio", "TATA", "Portal", "Portal 2", "Xtream")
+    // Live state: each provider loads once, on demand — Jtv+ (gikotv.amitbala1993.workers.dev) rides first.
+    private var providerTabs = listOf("All", "Jtv+", "Sony & Sports", "ZEE5", "Jio", "Portal", "Portal 2", "Xtream", "TG", "TATA")
     private val liveCache = HashMap<String, List<LiveItem>>()
     private val liveLoading = HashSet<String>()
     private val liveErrors = HashMap<String, String>()
@@ -133,7 +133,10 @@ class MobileHomeActivity : AppCompatActivity() {
             typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.sora_semibold) ?: Typeface.DEFAULT
             includeFontPadding = false
         })
-        header.addView(wordLockup)
+        header.addView(wordLockup, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(pillButton("Cinema UI") {
+            startActivity(Intent(this@MobileHomeActivity, MainActivity::class.java))
+        })
         root.addView(header, LinearLayout.LayoutParams(-1, dp(58)))
         val body = ScrollView(this).apply { isFillViewport = true }
         this.body = body
@@ -665,8 +668,73 @@ class MobileHomeActivity : AppCompatActivity() {
             listBox.addView(hint("Nothing matches."))
             return
         }
-        filtered.take(400).forEach { item -> listBox.addView(liveRow(item)) }
-        if (filtered.size > 400) listBox.addView(hint("…showing the first 400 of ${filtered.size}. Search to narrow."))
+        val shownItems = filtered.take(600)
+        val rv = RecyclerView(this).apply {
+            layoutManager = LinearLayoutManager(this@MobileHomeActivity)
+            isNestedScrollingEnabled = true
+            itemAnimator = null
+            setItemViewCacheSize(4)
+            val rowH = dp(72)
+            val targetH = (resources.displayMetrics.heightPixels * 0.62f).toInt().coerceAtLeast(dp(340))
+            layoutParams = LinearLayout.LayoutParams(-1, minOf(targetH, (shownItems.size * rowH).coerceAtLeast(dp(160))))
+        }
+        rv.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            inner class LiveVH(v: View, val logo: ImageView, val title: TextView, val sub: TextView, val playBtn: View, val castBtn: View) : RecyclerView.ViewHolder(v)
+            override fun getItemCount() = shownItems.size
+            override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+                val row = LinearLayout(this@MobileHomeActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = Glass.card(16, 0x1E)
+                    setPadding(dp(10), dp(8), dp(6), dp(8))
+                    layoutParams = RecyclerView.LayoutParams(-1, -2).apply {
+                        leftMargin = dp(12); rightMargin = dp(12); topMargin = dp(4); bottomMargin = dp(4)
+                    }
+                    isClickable = true
+                    isFocusable = true
+                }
+                val logo = ImageView(this@MobileHomeActivity).apply {
+                    layoutParams = ViewGroup.LayoutParams(dp(48), dp(48))
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    setPadding(dp(4), dp(4), dp(4), dp(4))
+                }
+                Glass.round(logo, 12)
+                val texts = LinearLayout(this@MobileHomeActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(10) }
+                }
+                val titleTv = TextView(this@MobileHomeActivity).apply {
+                    setTextColor(Color.parseColor(Glass.TEXT))
+                    textSize = 14.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    maxLines = 1
+                }
+                val subTv = TextView(this@MobileHomeActivity).apply {
+                    setTextColor(Color.parseColor(Glass.SUB))
+                    textSize = 12f
+                    maxLines = 1
+                }
+                texts.addView(titleTv); texts.addView(subTv)
+                val playBtn = pillButton("▶") {}
+                val castBtn = pillButton("📺") {}
+                row.addView(logo); row.addView(texts); row.addView(playBtn); row.addView(castBtn)
+                return LiveVH(row, logo, titleTv, subTv, playBtn, castBtn)
+            }
+            override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+                val item = shownItems[position]
+                val h = holder as LiveVH
+                h.title.text = item.name
+                h.sub.text = listOf(item.provider, item.category).filter { it.isNotBlank() }.joinToString(" · ")
+                val resolvedLogo = ChannelBranding.resolveLogo(item.logo, item.id, item.name)
+                image.load(resolvedLogo, h.logo)
+                h.playBtn.setOnClickListener { playLive(item) }
+                h.castBtn.setOnClickListener { castLive(item) }
+                h.itemView.setOnClickListener { playLive(item) }
+                h.itemView.setOnLongClickListener { castLive(item); true }
+            }
+        }
+        listBox.addView(rv)
+        if (filtered.size > shownItems.size) listBox.addView(hint("…showing the first ${shownItems.size} of ${filtered.size}. Search to narrow."))
     }
 
     private fun liveRow(item: LiveItem): View {
@@ -716,6 +784,23 @@ class MobileHomeActivity : AppCompatActivity() {
 
     private fun loadProvider(name: String): List<LiveItem> {
         return when (name) {
+            "Jtv+" -> {
+                val raw = tgGet("${JjtvResolver.SITE}/jstr4web.json", "giotv_jstr4web.json")
+                if (raw.isNotBlank()) TgServers.seedJjtvCatalog(raw)
+                val body = raw.trim().removePrefix("\uFEFF")
+                if (body.isBlank()) emptyList() else {
+                    val arr = org.json.JSONArray(if (body.startsWith('[')) body else "[$body]")
+                    buildList {
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val id = o.opt("id")?.takeUnless { it == org.json.JSONObject.NULL }?.toString().orEmpty().trim()
+                            val chName = o.optString("name").trim()
+                            if (id.isEmpty() || chName.isEmpty() || !id.matches(Regex("[0-9]{1,10}")) || chName.contains("join telegram", true)) continue
+                            add(LiveItem("Jtv+", id, chName, o.optString("logo"), o.optString("category").ifBlank { "Live" }))
+                        }
+                    }
+                }
+            }
             "TG" -> buildList {
                 MobileCatalog.parseV1(tgGet("${TgServers.SITE}/api/public/channels", "mobile-v1.json"))
                     .forEach { add(LiveItem("TG", it.id, it.name, it.logo, it.category)) }
@@ -815,6 +900,14 @@ class MobileHomeActivity : AppCompatActivity() {
                 MobilePlayerActivity.LiveCommand(item.name,
                     listOf(MobilePlayerActivity.StreamRef(url, MobilePlayerActivity.guessType(url))))
             }
+            "Jtv+" -> {
+                val streams = runCatching { TgServers.fetchFrom(LiveProvider.JJTV, item.id) }.getOrDefault(emptyList())
+                    .ifEmpty { runCatching { TgServers.fetchFrom(LiveProvider.JIOM3U, item.id) }.getOrDefault(emptyList()) }
+                    .ifEmpty { runCatching { TgServers.fetch(item.id, v2 = false) }.getOrDefault(emptyList()) }
+                if (streams.isEmpty()) return null
+                MobilePlayerActivity.LiveCommand(item.name,
+                    streams.map { MobilePlayerActivity.StreamRef(it.url, it.type, MobilePlayerActivity.extraOf(it)) })
+            }
             "Jio" -> {
                 val streams = TgServers.fetchFrom(LiveProvider.JIOM3U, item.id)
                 if (streams.isEmpty()) return null
@@ -830,17 +923,30 @@ class MobileHomeActivity : AppCompatActivity() {
         }
     }.getOrNull()
 
-    /** Network first, the last good list when offline — the Live tab opens either way. */
+    private val mobileHttp by lazy {
+        okhttp3.OkHttpClient.Builder()
+            .dns(CatalogDns(fallbackDns = GoogleDohDns()))
+            .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(26, java.util.concurrent.TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
+
+    /** Network first via DoH + IPv4-first OkHttp, the last good list when offline — the Live tab opens either way. */
     private fun tgGet(url: String, cacheName: String): String {
         val cache = java.io.File(filesDir, cacheName)
         val fresh = runCatching {
-            val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 20_000
-            connection.setRequestProperty("User-Agent", TgHttp.USER_AGENT)
-            connection.setRequestProperty("Accept", "application/json")
-            connection.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-                .takeIf { it.length in 100..8_000_000 }
+            val req = okhttp3.Request.Builder()
+                .url(url)
+                .header("User-Agent", TgHttp.USER_AGENT)
+                .header("Accept", "application/json")
+                .build()
+            mobileHttp.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) null
+                else resp.body?.string()?.takeIf { it.length in 50..8_000_000 }
+            }
         }.getOrNull()
         if (fresh != null) {
             runCatching { cache.writeText(fresh) }
@@ -1105,41 +1211,19 @@ class MobileHomeActivity : AppCompatActivity() {
     }
 
     private fun playTitle(title: Movies.Title, season: Int, episode: Int, preloaded: List<Movies.Episode> = emptyList()) {
-        // Series-level Play starts at S01E01 — resolving a series without an episode is invalid.
-        if (title.isSeries && season <= 0) {
-            Toast.makeText(this, "Finding ${title.name}…", Toast.LENGTH_SHORT).show()
-            io.submit {
-                val episodes = runCatching { Movies.details(title.type, title.tmdb).second }.getOrElse { emptyList() }
-                val first = episodes.minWithOrNull(compareBy({ it.season }, { it.episode }))
-                runOnUiThread {
-                    if (first == null) {
-                        Toast.makeText(this, "Episode list didn't load for ${title.name}", Toast.LENGTH_SHORT).show()
-                        return@runOnUiThread
-                    }
-                    playTitle(title, first.season, first.episode, episodes)
-                }
-            }
-            return
-        }
-        Toast.makeText(this, "Finding ${title.name}…", Toast.LENGTH_SHORT).show()
-        io.submit {
-            val (sources, reason) = frostSources(title, season, episode)
-            // The player needs the full episode list for its in-player episode menu.
-            val eps = if (preloaded.isNotEmpty()) preloaded
-                else if (title.isSeries) runCatching { Movies.details(title.type, title.tmdb).second }.getOrElse { emptyList() }
-                else emptyList()
-            runOnUiThread {
-                if (sources.isEmpty()) {
-                    Toast.makeText(this, "No playable source for ${title.name}" +
-                        (if (reason != null) " ($reason)" else ""), Toast.LENGTH_LONG).show()
-                    return@runOnUiThread
-                }
-                Movies.saveTitle(prefs, title)
-                val type = if (title.isSeries) "tv" else "movie"
-                MobilePlayerActivity.playVod(this, title.name, sources, title.tmdb, type, season, episode,
-                    MobileVod.encodeEpisodes(eps.map { MobileVod.Episode(it.season, it.episode, it.name) }))
-            }
-        }
+        val targetSeason = if (title.isSeries) season.coerceAtLeast(1) else 0
+        val targetEpisode = if (title.isSeries) episode.coerceAtLeast(1) else 0
+        Movies.saveTitle(getSharedPreferences("aktv", Context.MODE_PRIVATE), title)
+        Movies.saveTitle(prefs, title)
+        // Open full Cinema MoviePlayerActivity immediately in sensorLandscape (all servers, VidRift, 4k-Hub, VidGold, Quality, Audio, Dolby Vision & Atmos).
+        MoviePlayerActivity.open(
+            this,
+            title,
+            season = targetSeason,
+            episode = targetEpisode,
+            episodes = preloaded,
+            provider = FrostProvider.OG.id
+        )
     }
 
     /** One shared VOD chain for the home and the player overlay — see [MobileVod]. */

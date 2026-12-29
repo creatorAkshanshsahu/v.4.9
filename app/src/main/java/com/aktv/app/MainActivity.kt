@@ -43,6 +43,7 @@ import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.TrackSelectionDialogBuilder
+import coil.dispose
 import androidx.recyclerview.widget.*
 import java.lang.ref.WeakReference
 import java.util.Locale
@@ -392,6 +393,9 @@ class MainActivity : AppCompatActivity() {
     private val lowEnd by lazy {
         (getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice || android.os.Build.SUPPORTED_64_BIT_ABIS.isEmpty()
     }
+    private val constrainedDevice by lazy {
+        lowEnd || NativePlaybackPolicy.isConstrainedTv(this) || StreamrApp.isMemoryConstrained(this)
+    }
     private fun startCap(): Int {
         val ch = shown.getOrNull(current)
         val saved = if (ch != null) prefs.getInt("q_${ch.key}", 0) else 0
@@ -538,25 +542,38 @@ class MainActivity : AppCompatActivity() {
             findViewById(R.id.phoneStar)
         ).toMutableList()
         phoneSearchBtn = findViewById(R.id.phoneSearch)
+        findViewById<View>(R.id.phoneBrand)?.apply {
+            isClickable = true
+            setOnClickListener { showAboutSheet() }
+        }
         (basePhoneSegs.lastOrNull()?.parent as? LinearLayout)?.let { strip ->
             val template = basePhoneSegs.last()
-            val sonyPill = TextView(this).apply {
+            fun extraPhonePill(label: String) = TextView(this).apply {
                 id = View.generateViewId()
-                text = "Sony & Sports"
-                textSize = 13f
+                text = label
+                textSize = 12f
                 typeface = template.typeface
                 gravity = template.gravity
                 isFocusable = true
                 isClickable = true
                 setPadding(template.paddingLeft, template.paddingTop, template.paddingRight, template.paddingBottom)
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, template.layoutParams?.height ?: LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    template.layoutParams?.height ?: LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
                     marginEnd = (6 * dp).toInt()
                 }
             }
+            val sonyPill = extraPhonePill("Sony & Sports")
+            val zee5Pill = extraPhonePill("ZEE5")
+            val myListPill = extraPhonePill("My List")
             val searchIdx = strip.indexOfChild(phoneSearchBtn)
-            if (searchIdx >= 0) strip.addView(sonyPill, searchIdx) else strip.addView(sonyPill)
-            basePhoneSegs += sonyPill
-            phoneTabIds = intArrayOf(0, 2, 6, 10, 3, 4, 9, 11)
+            for (extra in listOf(sonyPill, zee5Pill, myListPill)) {
+                val idx = strip.indexOfChild(phoneSearchBtn)
+                if (idx >= 0) strip.addView(extra, idx) else strip.addView(extra)
+                basePhoneSegs += extra
+            }
+            phoneTabIds = intArrayOf(0, 2, 6, 10, 3, 4, 9, 11, 12, 8)
         }
         phoneSegs = basePhoneSegs
         heroText = findViewById(R.id.heroText); heroDot = findViewById(R.id.heroDot); heroBadge = findViewById(R.id.heroBadge)
@@ -784,20 +801,30 @@ class MainActivity : AppCompatActivity() {
 
         favs = prefs.getStringSet("favs", emptySet())!!.toSet()
         rowsView.layoutManager = SnapLayoutManager(this, RecyclerView.VERTICAL); rowsView.adapter = rowAdapter
-        rowsView.itemAnimator = null; rowsView.setItemViewCacheSize(8)
-        (rowsView.layoutManager as LinearLayoutManager).initialPrefetchItemCount = 4
+        rowsView.itemAnimator = null; rowsView.setItemViewCacheSize(if (constrainedDevice) 2 else 3)
+        (rowsView.layoutManager as LinearLayoutManager).initialPrefetchItemCount = 2
         rowsView.overScrollMode = View.OVER_SCROLL_NEVER
         rowsView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
                 val idle = newState == RecyclerView.SCROLL_STATE_IDLE
                 findViewById<AuroraView>(R.id.aurora)?.animate = false
                 if (!idle) {
-                    // Eliminate scroll jank: pause hero trailer/EPG/warmup background churn while D-pad flinging shelves
+                    // Eliminate scroll jank: pause hero trailer/EPG/warmup background churn while flinging shelves
                     ui.removeCallbacks(previewRunnable)
                     ui.removeCallbacks(heroGuideRunnable)
                     ui.removeCallbacks(sourceWarmupRunnable)
-                } else if (vodTab) {
-                    (heroTile as? Tile.Mv)?.m?.let { scheduleMoviePreview(it) }
+                } else {
+                    if (BuildConfig.MOBILE) {
+                        val firstPos = (recyclerView.layoutManager as? LinearLayoutManager)?.findFirstVisibleItemPosition() ?: 0
+                        if (firstPos >= 1 && !heroCollapsed) {
+                            scheduleHeroCollapsed(true)
+                        } else if (!recyclerView.canScrollVertically(-1) && heroCollapsed) {
+                            scheduleHeroCollapsed(false)
+                        }
+                    }
+                    if (vodTab && !heroCollapsed) {
+                        (heroTile as? Tile.Mv)?.m?.let { scheduleMoviePreview(it) }
+                    }
                 }
             }
         })
@@ -805,14 +832,9 @@ class MainActivity : AppCompatActivity() {
             dimRows()
             if (new != null && isInside(new, rowsView)) {
                 lastRowsFocus = new
-                // first row = full hero; any row below it = hero folds away, so the list is the whole page and you can see where you are
+                // Defer hero collapse until scrolling settles so mid-scroll layout jumps never occur
                 val pos = rowsView.findContainingItemView(new)?.let { rowsView.getChildAdapterPosition(it) } ?: 0
-                val collapse = pos >= 1
-                if (rowsView.isComputingLayout) {
-                    rowsView.post { if (!isFinishing && !isDestroyed) setHeroCollapsed(collapse) }
-                } else {
-                    setHeroCollapsed(collapse)
-                }
+                scheduleHeroCollapsed(pos >= 1)
             }
             val ni = segs.indexOfFirst { it === new }
             if (ni >= 0) {
@@ -1235,8 +1257,27 @@ class MainActivity : AppCompatActivity() {
     private fun layoutHero() {
         val dm = resources.displayMetrics
         HomeChrome.apply(findViewById(R.id.home), dm.widthPixels, dm.heightPixels, dp, vodTab)
-        val searchWidth = minOf(340f, dm.widthPixels / dp * 0.43f)
-        findViewById<View>(R.id.searchInputColumn).layoutParams.width = (searchWidth * dp).toInt()
+        if (!BuildConfig.MOBILE) {
+            // Preserve spatial top bar clearance and symmetric 20dp margins across tab switches
+            findViewById<View>(R.id.heroArea)?.let { ha ->
+                ha.layoutParams = ha.layoutParams.apply {
+                    height = (dm.heightPixels * 0.53f).toInt().coerceAtLeast((260f * dp).toInt())
+                }
+                (ha.layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
+                    marginStart = (20f * dp).toInt()
+                    marginEnd = (20f * dp).toInt()
+                    topMargin = (62f * dp).toInt()
+                }
+            }
+            (rowsView.layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
+                marginStart = (18f * dp).toInt()
+                marginEnd = 0
+            }
+            val searchWidth = minOf(340f, dm.widthPixels / dp * 0.43f)
+            findViewById<View>(R.id.searchInputColumn)?.layoutParams?.width = (searchWidth * dp).toInt()
+        } else {
+            applyMobileLayoutGeometry(dm.widthPixels, dm.heightPixels)
+        }
         findViewById<View>(R.id.home).requestLayout()
     }
 
@@ -1403,26 +1444,231 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.librarySummary).text = if (count > 0) "$count ${if (channelsTab) "channels" else "titles"}  ·  Native playback" else "LIVE + ON DEMAND"
         styleFlixView()
         styleLumaSidebar()
-        findViewById<View>(R.id.heroMedia)?.nextFocusUpId = segs[posOf(tab)].id
-        heroCard2.nextFocusUpId = segs[posOf(tab)].id
+        styleMobileChrome()
+        if (BuildConfig.MOBILE || lumaTopPills.isEmpty()) {
+            findViewById<View>(R.id.heroMedia)?.nextFocusUpId = segs[posOf(tab)].id
+            heroCard2.nextFocusUpId = segs[posOf(tab)].id
+        }
     }
 
     private data class SidebarEntry(val row: LinearLayout, val label: TextView, val indicator: View, val tabId: Int?)
     private data class TopSpatialPill(val view: TextView, val tabId: Int?)
+    private data class MobileBottomItem(val container: LinearLayout, val iconTv: TextView, val labelTv: TextView, val tabId: Int)
     private val lumaSidebarEntries = mutableListOf<SidebarEntry>()
     private val lumaTopPills = mutableListOf<TopSpatialPill>()
+    private val mobileBottomItems = mutableListOf<MobileBottomItem>()
+    private var mobileChromeReady = false
+    private var syncingMobileSearch = false
     private var lumaSideBrandText: View? = null
     private var lumaHeroExpanded = true
 
     private fun setLumaHeroExpanded(expanded: Boolean) {
-        if (BuildConfig.MOBILE || lumaHeroExpanded == expanded) return
+        if (BuildConfig.MOBILE) return
         lumaHeroExpanded = expanded
-        val heroArea = findViewById<View>(R.id.heroArea) ?: return
-        val fullH = (resources.displayMetrics.heightPixels * 0.72f).toInt().coerceAtLeast((310f * dp).toInt())
-        val compactH = (165f * dp).toInt()
-        val lp = heroArea.layoutParams
-        lp.height = if (expanded) fullH else compactH
-        heroArea.layoutParams = lp
+        if (expanded && heroCollapsed) {
+            scheduleHeroCollapsed(false, immediate = true)
+        }
+    }
+
+    private fun setupMobileChrome() {
+        if (!BuildConfig.MOBILE || mobileChromeReady) return
+        mobileChromeReady = true
+        findViewById<View>(R.id.home)?.background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(0xFF141B29.toInt(), 0xFF0C1018.toInt(), 0xFF080A0F.toInt())
+        )
+        findViewById<View>(R.id.heroMedia)?.apply {
+            Ui.clipRounded(this, 22f)
+            background = GradientDrawable().apply {
+                cornerRadius = 22f * dp
+                setColor(0xFF131926.toInt())
+                setStroke((1 * dp).toInt().coerceAtLeast(1), 0x36FFFFFF)
+            }
+        }
+        findViewById<TextView>(R.id.heroMyListBtn)?.apply {
+            visibility = View.VISIBLE
+            setBackgroundResource(R.drawable.monolith_glass_pill)
+            setOnClickListener {
+                heroTile?.let { t ->
+                    when (t) {
+                        is Tile.Ch -> { toggleFav(t.c); Toast.makeText(this@MainActivity, "Updated My List", Toast.LENGTH_SHORT).show() }
+                        is Tile.Mv -> { Movies.saveTitle(prefs, t.m); Toast.makeText(this@MainActivity, "Saved ${t.m.name}", Toast.LENGTH_SHORT).show() }
+                        else -> Unit
+                    }
+                }
+            }
+        }
+        // Build floating spatial-glass bottom navigation dock for Mobile
+        findViewById<LinearLayout>(R.id.mobileBottomNav)?.apply {
+            visibility = View.VISIBLE
+            removeAllViews()
+            background = GradientDrawable().apply {
+                cornerRadius = 28f * dp
+                setColor(0xE60D111A.toInt())
+                setStroke((1 * dp).toInt().coerceAtLeast(1), 0x33FFFFFF)
+            }
+            mobileBottomItems.clear()
+            val tabs = listOf(
+                Triple("◉", "Live TV", 0),
+                Triple("▶", "Movies", 3),
+                Triple("▣", "Series", 4),
+                Triple("⚡", "Sports", 11),
+                Triple("★", "My List", 8)
+            )
+            for ((glyph, label, targetTab) in tabs) {
+                val iconTv = TextView(this@MainActivity).apply {
+                    text = glyph
+                    textSize = 14f
+                    gravity = Gravity.CENTER
+                    includeFontPadding = false
+                    typeface = fBold
+                }
+                val labelTv = TextView(this@MainActivity).apply {
+                    text = label
+                    textSize = 10.5f
+                    gravity = Gravity.CENTER
+                    includeFontPadding = false
+                    typeface = fSemi
+                }
+                val box = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    isClickable = true
+                    isFocusable = false
+                    setPadding((6 * dp).toInt(), (5 * dp).toInt(), (6 * dp).toInt(), (5 * dp).toInt())
+                    addView(iconTv, LinearLayout.LayoutParams(-2, -2))
+                    addView(labelTv, LinearLayout.LayoutParams(-2, -2).apply { topMargin = (2 * dp).toInt() })
+                    setOnClickListener {
+                        if (tab == targetTab) {
+                            rowsView.stopScroll()
+                            rowsView.scrollToPosition(0)
+                            scheduleHeroCollapsed(false, immediate = true)
+                        } else {
+                            switchTab(targetTab)
+                        }
+                    }
+                }
+                mobileBottomItems += MobileBottomItem(box, iconTv, labelTv, targetTab)
+                addView(box, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+            }
+        }
+        // Wire soft-keyboard touch search input
+        val mobileInput = findViewById<EditText>(R.id.mobileSearchInput)
+        val mobileClear = findViewById<TextView>(R.id.mobileSearchClear)
+        val mobileClose = findViewById<TextView>(R.id.mobileSearchClose)
+        findViewById<View>(R.id.mobileSearchRow)?.visibility = View.VISIBLE
+        mobileClose?.apply {
+            visibility = View.VISIBLE
+            setOnClickListener { closeSearch() }
+        }
+        mobileClear?.setOnClickListener {
+            mobileInput?.setText("")
+        }
+        mobileInput?.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                if (syncingMobileSearch) return
+                val text = s?.toString().orEmpty().take(60)
+                mobileClear?.visibility = if (text.isNotEmpty()) View.VISIBLE else View.GONE
+                searchBuf.setLength(0)
+                searchBuf.append(text)
+                renderQuery()
+                updateResults()
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+        applyMobileLayoutGeometry(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+        styleMobileChrome()
+    }
+
+    private fun applyMobileLayoutGeometry(wPx: Int, hPx: Int) {
+        if (!BuildConfig.MOBILE) return
+        val portrait = hPx > wPx
+        findViewById<View>(R.id.phoneNavScroll)?.visibility = View.VISIBLE
+        findViewById<View>(R.id.phoneNav)?.apply {
+            background = GradientDrawable().apply {
+                cornerRadius = 100f * dp
+                setColor(0xB80E131D.toInt())
+                setStroke((1 * dp).toInt().coerceAtLeast(1), 0x2AFFFFFF)
+            }
+            setPadding((8 * dp).toInt(), (4 * dp).toInt(), (8 * dp).toInt(), (4 * dp).toInt())
+        }
+        findViewById<View>(R.id.heroArea)?.let { ha ->
+            val ratio = if (portrait) 0.34f else 0.42f
+            ha.layoutParams = ha.layoutParams.apply {
+                height = (hPx * ratio).toInt().coerceAtLeast((185f * dp).toInt())
+            }
+            (ha.layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
+                marginStart = 0
+                marginEnd = 0
+                topMargin = (6 * dp).toInt()
+            }
+        }
+        findViewById<TextView>(R.id.heroDesc)?.apply {
+            layoutParams?.width = ViewGroup.LayoutParams.MATCH_PARENT
+            maxLines = if (portrait) 2 else 2
+        }
+        rowsView.setPadding(0, (6 * dp).toInt(), 0, (82 * dp).toInt())
+        // Responsive vertical mobile search layout (hiding TV D-pad A-Z button grid)
+        findViewById<LinearLayout>(R.id.searchBody)?.apply {
+            orientation = LinearLayout.VERTICAL
+            (layoutParams as? ViewGroup.MarginLayoutParams)?.setMargins(
+                (16 * dp).toInt(), (16 * dp).toInt(), (16 * dp).toInt(), (16 * dp).toInt()
+            )
+        }
+        findViewById<View>(R.id.searchInputColumn)?.layoutParams?.apply {
+            width = ViewGroup.LayoutParams.MATCH_PARENT
+            height = ViewGroup.LayoutParams.WRAP_CONTENT
+        }
+        findViewById<View>(R.id.searchQuery)?.visibility = View.GONE
+        findViewById<View>(R.id.searchKeys)?.visibility = View.GONE
+        findViewById<View>(R.id.searchResultsColumn)?.apply {
+            (layoutParams as? LinearLayout.LayoutParams)?.apply {
+                width = ViewGroup.LayoutParams.MATCH_PARENT
+                height = 0
+                weight = 1f
+                marginStart = 0
+                topMargin = (8 * dp).toInt()
+            }
+        }
+        if (movieSearchList.parent != null) {
+            val cols = if (portrait) 3 else 5
+            val curLm = movieSearchList.layoutManager
+            if (curLm !is androidx.recyclerview.widget.GridLayoutManager || curLm.spanCount != cols) {
+                movieSearchList.layoutManager = androidx.recyclerview.widget.GridLayoutManager(this, cols)
+                movieSearchList.layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    0,
+                    1f
+                )
+            }
+        }
+    }
+
+    private fun styleMobileChrome() {
+        if (!BuildConfig.MOBILE) return
+        phoneSegs.forEachIndexed { i, tv ->
+            val active = phoneTabIds.getOrNull(i) == tab
+            val bg = phoneSegBgs[i]
+            bg.cornerRadius = 100f * dp
+            bg.setColor(if (active) 0xFFF8FAFC.toInt() else Color.TRANSPARENT)
+            bg.setStroke(if (active) (1 * dp).toInt().coerceAtLeast(1) else 0, if (active) 0xFFF5B942.toInt() else Color.TRANSPARENT)
+            tv.setTextColor(if (active) 0xFF0A0D14.toInt() else 0xFFE2E8F0.toInt())
+        }
+        phoneSegBgs[phoneSegs.size].apply {
+            cornerRadius = 100f * dp
+            setColor(0x26FFFFFF)
+            setStroke((1 * dp).toInt().coerceAtLeast(1), 0x38FFFFFF)
+        }
+        phoneSearchBtn.setTextColor(0xFFFFFFFF.toInt())
+        for (item in mobileBottomItems) {
+            val active = item.tabId == tab || (item.tabId == 11 && tab in setOf(2, 6, 9, 10, 11, 12))
+            val bg = (item.container.background as? GradientDrawable)
+                ?: GradientDrawable().apply { cornerRadius = 22f * dp }.also { item.container.background = it }
+            bg.setColor(if (active) 0x26F5B942 else Color.TRANSPARENT)
+            item.iconTv.setTextColor(if (active) 0xFFF5B942.toInt() else 0xFF94A3B8.toInt())
+            item.labelTv.setTextColor(if (active) 0xFFFFFFFF.toInt() else 0xFF94A3B8.toInt())
+        }
     }
 
     private fun setupLumaTvChrome() {
@@ -1437,6 +1683,7 @@ class MainActivity : AppCompatActivity() {
         if (BuildConfig.MOBILE) {
             sideNav.visibility = View.GONE
             findViewById<View>(R.id.lumaHeroTopOverlay)?.visibility = View.GONE
+            setupMobileChrome()
             return
         }
         findViewById<View>(R.id.navRail)?.visibility = View.GONE
@@ -1456,10 +1703,10 @@ class MainActivity : AppCompatActivity() {
         // Full-width symmetric spatial rounded hero card sitting cleanly BELOW the single top section bar
         findViewById<View>(R.id.heroArea)?.let { ha ->
             ha.layoutParams = ha.layoutParams.apply {
-                height = (resources.displayMetrics.heightPixels * 0.62f).toInt().coerceAtLeast((290f * dp).toInt())
+                height = (resources.displayMetrics.heightPixels * 0.53f).toInt().coerceAtLeast((260f * dp).toInt())
             }
             (ha.layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
-                marginStart = (20f * dp).toInt(); marginEnd = (20f * dp).toInt(); topMargin = (64f * dp).toInt()
+                marginStart = (20f * dp).toInt(); marginEnd = (20f * dp).toInt(); topMargin = (62f * dp).toInt()
             }
         }
         findViewById<View>(R.id.heroMedia)?.apply {
@@ -1801,18 +2048,35 @@ class MainActivity : AppCompatActivity() {
      * GET with quick retries: the API answers 502 now and then when its upstream blinks, and
      * that used to surface straight away as a failed channel.
      */
+    private val mainHttpClient by lazy {
+        okhttp3.OkHttpClient.Builder()
+            .dns(CatalogDns(fallbackDns = GoogleDohDns()))
+            .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(18, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(24, java.util.concurrent.TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
+
     private fun get(u: String, tries: Int = 3, ua: String = UA, accept: String = "application/json"): String {
         var last: Exception? = null
         for (n in 1..tries) {
             try {
-                val c = URL(u).openConnection() as HttpURLConnection
-                c.connectTimeout = 15000; c.readTimeout = 15000
-                c.setRequestProperty("User-Agent", ua); c.setRequestProperty("Accept", accept)
-                val code = c.responseCode
-                if (code in 200..299) return c.inputStream.bufferedReader().use { it.readText() }
-                c.disconnect()
-                last = ApiException(code)
-                if (code in 400..499 && code != 408 && code != 429) break      // asking again won't change a 4xx
+                val req = okhttp3.Request.Builder()
+                    .url(u)
+                    .header("User-Agent", ua)
+                    .header("Accept", accept)
+                    .build()
+                mainHttpClient.newCall(req).execute().use { resp ->
+                    val code = resp.code
+                    if (code in 200..299) return resp.body?.string().orEmpty()
+                    last = ApiException(code)
+                    if (code in 400..499 && code != 408 && code != 429) return@use
+                }
+                if (last is ApiException && (last as ApiException).code in 400..499 &&
+                    (last as ApiException).code != 408 && (last as ApiException).code != 429
+                ) break
             } catch (e: IOException) { last = e }
             if (n < tries) Thread.sleep(600L * n)
         }
@@ -1973,7 +2237,9 @@ class MainActivity : AppCompatActivity() {
         lastRefresh = System.currentTimeMillis()
         v1Msg = "Loading channels…"; updateStatus()
         submit(io) {
-            val cachedGio = readCache("giotv_jstr4web.json")?.let { runCatching { parseGioJson(it) }.getOrNull() }.orEmpty()
+            val cachedGioRaw = readCache("giotv_jstr4web.json")
+            if (!cachedGioRaw.isNullOrBlank()) TgServers.seedJjtvCatalog(cachedGioRaw)
+            val cachedGio = cachedGioRaw?.let { runCatching { parseGioJson(it) }.getOrNull() }.orEmpty()
             val cachedV1 = readCache("v1.json")?.let { runCatching { parseV1(it) }.getOrNull() }.orEmpty()
             val cachedM3u = if (cachedV1.isEmpty()) {
                 readCache("playlist_m3u.txt")?.let { body ->
@@ -2002,6 +2268,7 @@ class MainActivity : AppCompatActivity() {
                 val parsed = parseGioJson(gioJson)
                 if (parsed.isNotEmpty()) {
                     writeCache("giotv_jstr4web.json", gioJson)
+                    TgServers.seedJjtvCatalog(gioJson)
                     gioList = parsed
                     val mergedNow = mergeLiveCatalogs(gioList, v1List)
                     runOnUiThread { if (!isFinishing && !isDestroyed) applyV1(mergedNow) }
@@ -3998,7 +4265,7 @@ class MainActivity : AppCompatActivity() {
     private fun loadOgCatalog(force: Boolean = false) {
         if (ogLoading || (!force && ogRows.isNotEmpty())) return
         ogLoading = true; ogError = null; updateStatus()
-        Thread {
+        VodIoPool.coordinator.execute {
             val platformShelves = Movies.PLATFORM_SHELVES
             val platformResults = arrayOfNulls<List<Movies.Title>>(platformShelves.size)
             var elfuraCat: ElfuraClient.Catalog? = null
@@ -4044,12 +4311,9 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            val pool = Executors.newFixedThreadPool(3) { r ->
-                Thread(r, "aktv-og-shelf").apply { isDaemon = true }
-            }
             try {
-                val tasks = ArrayList<java.util.concurrent.Future<*>>(platformShelves.size + 1)
-                tasks += pool.submit {
+                val tasks = ArrayList<() -> Unit>(platformShelves.size + 1)
+                tasks.add {
                     try {
                         val cat = ElfuraClient.catalog(Movies.diskDir, force = force)
                         synchronized(lock) { elfuraCat = cat }
@@ -4059,7 +4323,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 platformShelves.forEachIndexed { idx, shelf ->
-                    tasks += pool.submit {
+                    tasks.add {
                         try {
                             val items = Movies.shelf(shelf)
                             synchronized(lock) { platformResults[idx] = items }
@@ -4069,14 +4333,11 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
-                for (task in tasks) {
-                    try { task.get(20, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) { task.cancel(true) }
-                }
+                VodIoPool.mapParallel(tasks, timeoutMs = 20_000L, maxConcurrency = 3) { fn -> fn() }
             } finally {
-                pool.shutdownNow()
                 publishSnapshot(finished = true)
             }
-        }.apply { isDaemon = true; name = "aktv-og-loader"; start() }
+        }
     }
 
     private fun loadVod(t: Int) {
@@ -4086,12 +4347,9 @@ class MainActivity : AppCompatActivity() {
         if (idx !in 0..1 || vodLoading[idx] || vodRows[idx].isNotEmpty()) return
         vodLoading[idx] = true; vodError[idx] = null; updateStatus()
         val shelves = Movies.shelves(if (idx == 1) "series" else "movie")
-        Thread {
+        VodIoPool.coordinator.execute {
             val n = shelves.size
             val res = arrayOfNulls<List<Movies.Title>>(n); val done = BooleanArray(n)
-            // TMDB's public API is contacted by many shelves. Keep TV/mobile network pressure
-            // bounded so Android TV hotspots don't starve the first visible catalogue rows.
-            val pool = Executors.newFixedThreadPool(2)
             val firstError = java.util.concurrent.atomic.AtomicReference<String?>(null)
             var published = 0
             val publish = {
@@ -4116,21 +4374,19 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-            shelves.forEachIndexed { i, sh ->
-                pool.execute {
-                    try { val l = Movies.shelf(sh); if (l.isNotEmpty()) synchronized(res) { res[i] = l } }
-                    catch (error: Exception) { firstError.compareAndSet(null, catalogFailureLabel(error)) }
-                    synchronized(res) { done[i] = true }
-                    publish()
-                }
+            VodIoPool.mapParallel(shelves.indices.toList(), timeoutMs = 35_000L, maxConcurrency = 3) { i ->
+                val sh = shelves[i]
+                try { val l = Movies.shelf(sh); if (l.isNotEmpty()) synchronized(res) { res[i] = l } }
+                catch (error: Exception) { firstError.compareAndSet(null, catalogFailureLabel(error)) }
+                synchronized(res) { done[i] = true }
+                publish()
             }
-            pool.shutdown(); pool.awaitTermination(40, java.util.concurrent.TimeUnit.SECONDS)
             runOnUiThread {
                 vodLoading[idx] = false
                 if (vodRows[idx].isEmpty()) vodError[idx] = firstError.get() ?: "empty"
                 updateStatus()
             }
-        }.start()
+        }
     }
 
     /** Builds balanced shelves (16-24 items) for the first [upTo] shelves: unique unseen titles first, then topped up so rows never shrink to 2-3 items. */
@@ -4635,19 +4891,60 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    /** Folds the hero (preview + text) away once you go below the first row, and brings it back on the first row. */
+    private var pendingHeroCollapseTarget: Boolean? = null
+    private val settledHeroCollapseRunnable = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed) return
+            val target = pendingHeroCollapseTarget ?: return
+            if (rowsView.scrollState != RecyclerView.SCROLL_STATE_IDLE || rowsView.isComputingLayout) {
+                ui.postDelayed(this, 130L)
+                return
+            }
+            pendingHeroCollapseTarget = null
+            setHeroCollapsed(target)
+        }
+    }
+
+    private fun scheduleHeroCollapsed(collapse: Boolean, immediate: Boolean = false) {
+        if (collapse) {
+            // Stop preview/timer CPU work immediately when scrolling down, before layout settles.
+            stopPreview(destroyWebView = false)
+            ui.removeCallbacks(heroRunnable)
+            ui.removeCallbacks(heroGuideRunnable)
+            ui.removeCallbacks(heroRotate)
+        }
+        if (collapse == heroCollapsed) {
+            pendingHeroCollapseTarget = null
+            ui.removeCallbacks(settledHeroCollapseRunnable)
+            return
+        }
+        if (immediate && !rowsView.isComputingLayout && rowsView.scrollState == RecyclerView.SCROLL_STATE_IDLE) {
+            pendingHeroCollapseTarget = null
+            ui.removeCallbacks(settledHeroCollapseRunnable)
+            setHeroCollapsed(collapse)
+            return
+        }
+        pendingHeroCollapseTarget = collapse
+        ui.removeCallbacks(settledHeroCollapseRunnable)
+        ui.postDelayed(settledHeroCollapseRunnable, if (collapse) 190L else 120L)
+    }
+
+    /** Folds the hero away once scrolling has completely settled, preventing mid-scroll layout jumps. */
     private fun setHeroCollapsed(c: Boolean) {
         if (c == heroCollapsed) return
         heroCollapsed = c
         val media = findViewById<View>(R.id.heroMedia); val area = findViewById<View>(R.id.heroArea)
         media.animate().cancel(); area.animate().cancel()
+        rowsView.stopScroll()
         if (c) {
-            stopPreview(); ui.removeCallbacks(heroRunnable); ui.removeCallbacks(heroGuideRunnable); ui.removeCallbacks(heroRotate)
-            media.animate().alpha(0f).setDuration(140).start()
-            area.animate().alpha(0f).setDuration(140).withEndAction { if (heroCollapsed) area.visibility = View.GONE }.start()
+            stopPreview(destroyWebView = false); ui.removeCallbacks(heroRunnable); ui.removeCallbacks(heroGuideRunnable); ui.removeCallbacks(heroRotate)
+            area.alpha = 0f
+            media.alpha = 0f
+            area.visibility = View.GONE
         } else {
             area.visibility = View.VISIBLE
-            area.animate().alpha(1f).setDuration(220).start(); media.animate().alpha(1f).setDuration(220).start()
+            area.alpha = 1f
+            media.alpha = 1f
             fillHero(heroTile)
             fillHero2(hero2Tile)
             scheduleHeroRotation()
@@ -5254,6 +5551,9 @@ class MainActivity : AppCompatActivity() {
         tuneOrigin = origin
         if (!deferResolve) chainTried.add(ch.key)
         playerSession = true
+        if (BuildConfig.MOBILE) {
+            runCatching { requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
+        }
         home.visibility = View.INVISIBLE
         heroText.animate().cancel(); heroBackdrop.animate().cancel(); rowsView.animate().cancel()
         ui.removeCallbacks(heroRunnable); ui.removeCallbacks(heroGuideRunnable); ui.removeCallbacks(heroRotate)
@@ -7054,6 +7354,9 @@ class MainActivity : AppCompatActivity() {
         endNativeSession(); playToken++; resolveJob?.cancel(true); playMsg(null); playerSession = false
         releasePlayer(); nativeSources = emptyList(); ui.removeCallbacks(hideInfo); resetGuide(); resetProgrammeGuide()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); layer.keepScreenOn = false
+        if (BuildConfig.MOBILE) {
+            runCatching { requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+        }
         layer.animate().cancel(); layer.visibility = View.GONE; home.visibility = View.VISIBLE
         findViewById<AuroraView>(R.id.aurora)?.animate = false
         ImmersiveUi.show(window)
@@ -7264,7 +7567,8 @@ class MainActivity : AppCompatActivity() {
                 val rowList = rowView?.findViewById<RecyclerView>(R.id.rowList)
                 val card = rowList?.findContainingItemView(focus)
                 if (e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && card != null && rowList.getChildAdapterPosition(card) == 0) {
-                    if (lumaSideNavVisible()) focusLumaSidebar() else segs[posOf(tab)].requestFocus()
+                    if (lumaSideNavVisible()) focusLumaSidebar()
+                    else if (findViewById<View>(R.id.navRail)?.visibility == View.VISIBLE) segs[posOf(tab)].requestFocus()
                     return true
                 }
                 if (e.keyCode == KeyEvent.KEYCODE_DPAD_UP && rowIndex == 0) {
@@ -7311,6 +7615,12 @@ class MainActivity : AppCompatActivity() {
             ui.postDelayed(this, 5 * 60_000L)
         }
     }
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (crashScreen || !::rowsView.isInitialized) return
+        runCatching { layoutHero() }
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus && ::layer.isInitialized) {
@@ -7438,7 +7748,7 @@ class MainActivity : AppCompatActivity() {
             val primary = filterPool(visibleXtreamChannels())
             return if (primary.isNotEmpty()) primary else filterPool(allXtream)
         }
-        return filterPool(all + allV2 + allPortal + allPortal2 + allPlaylist + visibleXtreamChannels())
+        return filterPool(all + allV2 + allJio + allSonySports + allZee5 + allPortal + allPortal2 + allPlaylist + visibleXtreamChannels())
     }
     private var movieResults = listOf<Tile>(); private var movieSearchToken = 0; private var movieSearching = false
     private var searchScope = SearchScope.CHANNELS   // what the search looks in, from SearchScope.of(tab)
@@ -7456,7 +7766,7 @@ class MainActivity : AppCompatActivity() {
     }
     private val movieSearchRunnable = Runnable {
         val q = searchBuf.toString().trim(); val tok = ++movieSearchToken
-        Thread {
+        VodIoPool.workers.execute {
             val r = try {
                 when (searchScope) {
                     SearchScope.STARSHARE_VOD -> {
@@ -7487,7 +7797,7 @@ class MainActivity : AppCompatActivity() {
                 movieSearchList.visibility = if (movieResults.isEmpty()) View.GONE else View.VISIBLE
                 renderCounts(q)
             }
-        }.start()
+        }
     }
     private fun renderCounts(q: String) {
         val m = movieResults.size
@@ -7759,18 +8069,41 @@ class MainActivity : AppCompatActivity() {
         searchScope = if (tab == 9 && xtreamMode != 0) SearchScope.STARSHARE_VOD else SearchScope.of(tab)
         ui.removeCallbacks(heroRotate)
         searchBuf.setLength(0); renderQuery(); updateResults()
+        if (BuildConfig.MOBILE) {
+            syncingMobileSearch = true
+            findViewById<EditText>(R.id.mobileSearchInput)?.setText("")
+            findViewById<View>(R.id.mobileSearchClear)?.visibility = View.GONE
+            syncingMobileSearch = false
+        }
         if (home.descendantFocusability != ViewGroup.FOCUS_BLOCK_DESCENDANTS) {
             lastHomeFocus = currentFocus; home.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         }
         searchLayer.animate().cancel()
         searchLayer.visibility = View.VISIBLE; searchLayer.alpha = 0f
         searchLayer.animate().alpha(1f).setDuration(220).start()
-        searchKeys.getChildAt(0)?.let { (it as ViewGroup).getChildAt(0)?.requestFocus() }
+        if (BuildConfig.MOBILE) {
+            applyMobileLayoutGeometry(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+            findViewById<EditText>(R.id.mobileSearchInput)?.let { input ->
+                input.requestFocus()
+                input.post {
+                    val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+                    imm?.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                }
+            }
+        } else {
+            searchKeys.getChildAt(0)?.let { (it as ViewGroup).getChildAt(0)?.requestFocus() }
+        }
     }
     private fun closeSearch() { hideSearch(true) }
     private fun hideSearch(animate: Boolean) {
         if (!searchShown) return
         searchShown = false
+        if (BuildConfig.MOBILE) {
+            findViewById<EditText>(R.id.mobileSearchInput)?.let { input ->
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+                imm?.hideSoftInputFromWindow(input.windowToken, 0)
+            }
+        }
         searchLayer.animate().cancel()
         if (animate) searchLayer.animate().alpha(0f).setDuration(180).withEndAction { if (!searchShown) searchLayer.visibility = View.GONE }.start()
         else searchLayer.visibility = View.GONE
@@ -8056,7 +8389,7 @@ class MainActivity : AppCompatActivity() {
     }
     private fun scheduleMoviePreview(m: Movies.Title) {
         stopPreview(destroyWebView = false)
-        if (lowEnd || safeMode || heroCollapsed || searchShown || layer.visibility == View.VISIBLE || m.tmdb <= 0) return
+        if (constrainedDevice || safeMode || heroCollapsed || searchShown || layer.visibility == View.VISIBLE || m.tmdb <= 0) return
         if (m.imdb.startsWith("dl:") || m.imdb.startsWith("xtream_")) return
         if (tab !in setOf(0, 3, 4, 8)) return
         ui.postDelayed(previewRunnable, 1_550L)
@@ -8257,7 +8590,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun startPreview() {
         val m = (heroTile as? Tile.Mv)?.m ?: return
-        if (lowEnd || safeMode || m.tmdb <= 0 || layer.visibility == View.VISIBLE || searchShown || heroCollapsed) return
+        if (constrainedDevice || safeMode || m.tmdb <= 0 || layer.visibility == View.VISIBLE || searchShown || heroCollapsed) return
         if (rowsView.scrollState != RecyclerView.SCROLL_STATE_IDLE) {
             ui.removeCallbacks(previewRunnable)
             ui.postDelayed(previewRunnable, 900L)
@@ -8411,6 +8744,24 @@ class MainActivity : AppCompatActivity() {
         var pulse: ObjectAnimator? = null
         fun startPulse() { pulse?.cancel(); pulse = startDotPulse(dot) }
         fun stopPulse() { pulse?.cancel(); pulse = null; dot.alpha = 1f }
+        fun recycleImage() { logo.dispose(); logo.setImageDrawable(null) }
+    }
+    private inner class PosterVH(v: View) : VH(v) {
+        val poster: ImageView = v.findViewById(R.id.poster)
+        val posterName: TextView = v.findViewById(R.id.posterName)
+        val posterTitle: TextView = v.findViewById(R.id.posterTitle)
+        val posterMeta: TextView = v.findViewById(R.id.posterMeta)
+        val posterRank: TextView = v.findViewById(R.id.posterRank)
+        val progressTrack: View? = v.findViewById(R.id.posterProgressTrack)
+        val progressFill: View? = v.findViewById(R.id.posterProgressFill)
+        fun recycleImage() { poster.dispose(); poster.setImageDrawable(null) }
+    }
+    private inner class TrendingVH(v: View) : VH(v) {
+        val image: ImageView = v.findViewById(R.id.trendingImage)
+        val title: TextView = v.findViewById(R.id.trendingTitle)
+        val meta: TextView = v.findViewById(R.id.trendingMeta)
+        val rank: TextView = v.findViewById(R.id.trendingRank)
+        fun recycleImage() { image.dispose(); image.setImageDrawable(null) }
     }
     /** A skeleton tile's breathing animator, cancelled on recycle so idle shelves never leak one. */
     private inner class SkelVH(v: View) : VH(v) {
@@ -8426,9 +8777,8 @@ class MainActivity : AppCompatActivity() {
         fun stopBreath() { breath?.cancel(); breath = null; glow.alpha = 1f }
     }
     /** Continue-watching posters carry their resume fraction as a cyan bar under the artwork. */
-    private fun bindRailProgress(v: View, continuing: Boolean, m: Movies.Title) {
-        val track = v.findViewById<View>(R.id.posterProgressTrack) ?: return
-        val fill = v.findViewById<View>(R.id.posterProgressFill) ?: return
+    private fun bindRailProgress(track: View?, fill: View?, continuing: Boolean, m: Movies.Title) {
+        if (track == null || fill == null) return
         val fraction = if (!continuing || m.tmdb <= 0) 0f else try {
             val type = if (m.isSeries) "tv" else "movie"
             val season = if (m.isSeries) prefs.getInt("last_season_${m.imdb}", 1) else 0
@@ -8472,9 +8822,23 @@ class MainActivity : AppCompatActivity() {
             HomeChrome.styleTile(v, poster = t == 1 || t == 5, landscape = t == 3, compact = compact, dp = dp)
             if (t == 0) { Ui.clipRounded(v, 18f) }
             else if (t != 1 && t != 3 && t != 5) { v.background = Ui.pill(dp, FlixColors.CARD, 18f); Ui.clipRounded(v, 18f) }
-            return when (t) { 0 -> ChVH(v); 5 -> SkelVH(v); else -> VH(v) }
+            return when (t) {
+                0 -> ChVH(v)
+                1 -> PosterVH(v)
+                3 -> TrendingVH(v)
+                5 -> SkelVH(v)
+                else -> VH(v)
+            }
         }
-        override fun onViewRecycled(h: VH) { (h as? ChVH)?.stopPulse(); (h as? SkelVH)?.stopBreath(); super.onViewRecycled(h) }
+        override fun onViewRecycled(h: VH) {
+            when (h) {
+                is ChVH -> { h.stopPulse(); h.recycleImage() }
+                is PosterVH -> h.recycleImage()
+                is TrendingVH -> h.recycleImage()
+                is SkelVH -> h.stopBreath()
+            }
+            super.onViewRecycled(h)
+        }
         override fun onBindViewHolder(h: VH, i: Int, payloads: MutableList<Any>) {
             val t = row.tiles.getOrNull(i) ?: return
             val chh0 = h as? ChVH
@@ -8522,6 +8886,14 @@ class MainActivity : AppCompatActivity() {
                             else if (t.c.xtream) "StarShare · ${t.c.category}"
                             else if (t.c.portal) "${portalName(t.c.portalId)} · ${t.c.category}"
                             else "Programme guide on focus"
+                    }
+                    if (captionLive.size > 400) {
+                        val it = captionLive.entries.iterator()
+                        while (it.hasNext()) {
+                            val list = it.next().value
+                            list.removeAll { ref -> ref.get() == null }
+                            if (list.isEmpty()) it.remove()
+                        }
                     }
                     val watchers = captionLive.getOrPut(t.c.key) { mutableListOf() }
                     watchers.removeAll { it.get() == null || it.get() == nowCaption }
@@ -8590,37 +8962,44 @@ class MainActivity : AppCompatActivity() {
                     v.setOnLongClickListener { toggleFav(t.c); true }
                 }
                 is Tile.Mv -> {
+                    val ph = h as? PosterVH
                     if (row.landscape) {
-                        val scrolling = rowsView.scrollState != RecyclerView.SCROLL_STATE_IDLE
-                        v.findViewById<ImageView>(R.id.trendingImage).load(t.m.background.ifEmpty { t.m.poster }) {
-                            crossfade(!scrolling); size(528, 296); placeholder(null)
+                        val th = h as? TrendingVH
+                        val rawUrl = t.m.background.ifEmpty { t.m.poster }
+                        val fastUrl = StreamrApp.fastLandscapeCardUrl(rawUrl)
+                        (th?.image ?: v.findViewById(R.id.trendingImage)).load(fastUrl) {
+                            crossfade(false); size(528, 296); placeholder(null)
                         }
-                        v.findViewById<TextView>(R.id.trendingTitle).text = t.m.name
-                        v.findViewById<TextView>(R.id.trendingMeta).text =
+                        (th?.title ?: v.findViewById(R.id.trendingTitle)).text = t.m.name
+                        (th?.meta ?: v.findViewById(R.id.trendingMeta)).text =
                             (listOf(t.m.year.takeIf { it.isNotEmpty() }, t.m.rating.takeIf { it.isNotEmpty() }?.let { "★ $it" })
                                 .filterNotNull()).joinToString("  ·  ")
-                        v.findViewById<TextView>(R.id.trendingRank).text = "${(i + 1).toString().padStart(2, '0')}  TRENDING"
+                        (th?.rank ?: v.findViewById(R.id.trendingRank)).text = "${(i + 1).toString().padStart(2, '0')}  TRENDING"
                     } else {
-                        val scrolling = rowsView.scrollState != RecyclerView.SCROLL_STATE_IDLE
-                        val img = v.findViewById<ImageView>(R.id.poster)
-                        v.findViewById<TextView>(R.id.posterName).text = t.m.name
-                        img.load(t.m.poster) { crossfade(!scrolling); size(304, 440); placeholder(null) }
-                        v.findViewById<TextView>(R.id.posterTitle).text = t.m.name
-                        v.findViewById<TextView>(R.id.posterTitle).isSelected = false
-                        // The counters sit under the artwork now: rating star, then the year.
-                        v.findViewById<TextView>(R.id.posterMeta).text = posterMetaText(t.m)
-                        bindRailProgress(v, row.title == CONTINUE, t.m)
+                        val img = ph?.poster ?: v.findViewById(R.id.poster)
+                        val titleTv = ph?.posterTitle ?: v.findViewById(R.id.posterTitle)
+                        (ph?.posterName ?: v.findViewById(R.id.posterName)).text = t.m.name
+                        val fastPoster = StreamrApp.fastPosterUrl(t.m.poster, constrainedDevice)
+                        img.load(fastPoster) {
+                            crossfade(false)
+                            size(if (constrainedDevice) 220 else 304, if (constrainedDevice) 318 else 440)
+                            placeholder(null)
+                        }
+                        titleTv.text = t.m.name
+                        titleTv.isSelected = false
+                        (ph?.posterMeta ?: v.findViewById(R.id.posterMeta)).text = posterMetaText(t.m)
+                        bindRailProgress(ph?.progressTrack, ph?.progressFill, row.title == CONTINUE, t.m)
                         v.contentDescription =
                             (listOf(t.m.name, t.m.year.takeIf { it.isNotEmpty() }, t.m.rating.takeIf { it.isNotEmpty() }?.let { "★ $it" })
                                 .filterNotNull()).joinToString(" · ")
-                        v.findViewById<TextView>(R.id.posterRank).apply {
+                        (ph?.posterRank ?: v.findViewById(R.id.posterRank)).apply {
                             visibility = if (i < 10 && row.title.startsWith("Trending", true)) View.VISIBLE else View.GONE
                             text = "#${i + 1}"
                         }
                     }
                     v.setOnFocusChangeListener { x, f ->
                         focusAnim(x, f)
-                        v.findViewById<TextView>(R.id.posterTitle)?.isSelected = f
+                        (ph?.posterTitle ?: v.findViewById<TextView>(R.id.posterTitle))?.isSelected = f
                         if (f) {
                             heroFilmFocus = true
                             val p = h.bindingAdapterPosition
@@ -8728,39 +9107,44 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val tilePool = RecyclerView.RecycledViewPool().apply {
-        setMaxRecycledViews(0, 48); setMaxRecycledViews(1, 48); setMaxRecycledViews(3, 24); setMaxRecycledViews(4, 16); setMaxRecycledViews(5, 16)
+        setMaxRecycledViews(0, 18); setMaxRecycledViews(1, 20); setMaxRecycledViews(3, 10); setMaxRecycledViews(4, 8); setMaxRecycledViews(5, 8)
+    }
+    private inner class RowVH(v: View) : VH(v) {
+        val title: TextView = v.findViewById(R.id.rowTitle)
+        val count: TextView = v.findViewById(R.id.rowCount)
+        val rv: RecyclerView = v.findViewById(R.id.rowList)
     }
     private val rowAdapter = object : RecyclerView.Adapter<VH>() {
         override fun getItemCount() = adapterRows.size
         override fun onCreateViewHolder(p: ViewGroup, t: Int): VH {
             val v = LayoutInflater.from(p.context).inflate(R.layout.item_row, p, false)
             HomeChrome.styleRow(v, compact, dp)
-            return VH(v)
+            val holder = RowVH(v)
+            holder.rv.apply {
+                layoutManager = SnapLayoutManager(this@MainActivity, RecyclerView.HORIZONTAL)
+                itemAnimator = null
+                overScrollMode = View.OVER_SCROLL_NEVER
+                isNestedScrollingEnabled = false
+                setItemViewCacheSize(if (constrainedDevice) 2 else 4)
+                (layoutManager as LinearLayoutManager).initialPrefetchItemCount = if (constrainedDevice) 3 else 5
+                setRecycledViewPool(tilePool)
+            }
+            return holder
         }
         override fun onBindViewHolder(h: VH, i: Int) {
             val row = adapterRows.getOrNull(i) ?: return
+            val rh = h as? RowVH ?: return
             val v = h.itemView
-            val title = v.findViewById<TextView>(R.id.rowTitle); val count = v.findViewById<TextView>(R.id.rowCount)
-            title.text = row.title
+            rh.title.text = row.title
             val n = row.tiles.count { it is Tile.Ch || it is Tile.Mv }
-            count.text = if (n > 0) n.toString() else ""
-            count.visibility = if (n > 0) View.VISIBLE else View.GONE
-            val rv = v.findViewById<RecyclerView>(R.id.rowList)
-            if (rv.layoutManager == null) {
-                rv.layoutManager = SnapLayoutManager(this@MainActivity, RecyclerView.HORIZONTAL)
-                rv.itemAnimator = null
-                rv.overScrollMode = View.OVER_SCROLL_NEVER
-                rv.isNestedScrollingEnabled = false
-                rv.setItemViewCacheSize(10)
-                (rv.layoutManager as LinearLayoutManager).initialPrefetchItemCount = 8
-            }
-            rv.setRecycledViewPool(tilePool)
-            val cur = rv.adapter as? TileAdapter
-            val ad = if (cur != null && cur.row === row) cur else TileAdapter(row).also { rv.swapAdapter(it, true) }
+            rh.count.text = if (n > 0) n.toString() else ""
+            rh.count.visibility = if (n > 0) View.VISIBLE else View.GONE
+            val cur = rh.rv.adapter as? TileAdapter
+            val ad = if (cur != null && cur.row === row) cur else TileAdapter(row).also { rh.rv.swapAdapter(it, true) }
             inner[i] = ad
             v.animate().cancel(); v.translationY = 0f; v.alpha = 1f
             val a = if (rowsView.hasFocus()) 0.45f else 1f
-            title.alpha = a; count.alpha = a
+            rh.title.alpha = a; rh.count.alpha = a
         }
     }
 }

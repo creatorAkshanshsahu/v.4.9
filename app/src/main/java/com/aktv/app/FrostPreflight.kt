@@ -141,31 +141,27 @@ internal object FrostPreflight {
         else -> Verdict.UNKNOWN
     }
 
-    /** Everything but the addresses that answered "this does not exist" (bounded fast parallel preflight). */
+    /** Everything but the addresses that answered "this does not exist" (bounded deadlock-free parallel preflight). */
     fun keep(sources: List<FrostSource>, maxWaitSeconds: Long = 3L): List<FrostSource> {
         if (sources.isEmpty()) return sources
         if (sources.size == 1) return if (check(sources[0]) != Verdict.DEAD) sources else emptyList()
-        val pool = Executors.newFixedThreadPool(sources.size.coerceAtMost(6)) { r ->
-            Thread(r, "aktv-vod-preflight").apply { isDaemon = true }
+        val verdicts = VodIoPool.mapParallel(
+            items = sources,
+            timeoutMs = maxWaitSeconds.coerceAtLeast(1L) * 1_000L,
+            maxConcurrency = 5
+        ) { source ->
+            check(source)
         }
-        return try {
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(maxWaitSeconds)
-            val jobs = sources.map { source -> pool.submit(Callable { check(source) }) }
-            val confirmedAlive = ArrayList<FrostSource>(sources.size)
-            val unknown = ArrayList<FrostSource>(sources.size)
-            for ((index, job) in jobs.withIndex()) {
-                val remainNs = (deadline - System.nanoTime()).coerceAtLeast(10_000_000L)
-                val verdict = try { job.get(remainNs, TimeUnit.NANOSECONDS) } catch (_: Exception) { job.cancel(true); Verdict.UNKNOWN }
-                when (verdict) {
-                    Verdict.ALIVE -> confirmedAlive += sources[index]
-                    Verdict.UNKNOWN -> unknown += sources[index]
-                    Verdict.DEAD -> Unit
-                }
+        val confirmedAlive = ArrayList<FrostSource>(sources.size)
+        val unknown = ArrayList<FrostSource>(sources.size)
+        for (index in sources.indices) {
+            when (verdicts.getOrNull(index) ?: Verdict.UNKNOWN) {
+                Verdict.ALIVE -> confirmedAlive += sources[index]
+                Verdict.UNKNOWN -> unknown += sources[index]
+                Verdict.DEAD -> Unit
             }
-            val combined = confirmedAlive + unknown
-            if (combined.isEmpty()) emptyList() else combined
-        } finally {
-            pool.shutdownNow()
         }
+        val combined = confirmedAlive + unknown
+        return if (combined.isEmpty()) emptyList() else combined
     }
 }

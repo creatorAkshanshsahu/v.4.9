@@ -1,15 +1,17 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <application>
-        <!-- The mobile edition launches into its own touch home; the TV shelf stays out. -->
+        <!-- Mobile edition launches into the dedicated touch-first MobileHomeActivity (with Cast, Downloads, Jtv+, and Cinema Shelf toggle). -->
         <activity
-            android:name="com.aktv.app.MainActivity"
-            android:enabled="false"
-            tools:node="merge" />
+            android:name=".MainActivity"
+            android:exported="false"
+            android:screenOrientation="unspecified"
+            tools:node="replace"
+            android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|density|uiMode" />
         <activity
-            android:name="com.aktv.app.MobileHomeActivity"
+            android:name=".MobileHomeActivity"
             android:exported="true"
-            android:screenOrientation="portrait"
+            android:screenOrientation="unspecified"
             android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|density|uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -17,7 +19,15 @@
             </intent-filter>
         </activity>
         <activity
-            android:name="com.aktv.app.MobilePlayerActivity"
+            android:name=".DetailActivity"
+            android:screenOrientation="unspecified"
+            tools:replace="android:screenOrientation" />
+        <activity
+            android:name=".MoviePlayerActivity"
+            android:screenOrientation="sensorLandscape"
+            tools:replace="android:screenOrientation" />
+        <activity
+            android:name=".MobilePlayerActivity"
             android:exported="false"
             android:supportsPictureInPicture="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|density|uiMode" />

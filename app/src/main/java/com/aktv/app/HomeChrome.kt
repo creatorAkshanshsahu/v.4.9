@@ -111,12 +111,14 @@ internal object HomeChrome {
         root.findViewById<View>(R.id.topBar).visibility = View.GONE
         root.findViewById<View>(R.id.librarySummary).visibility = View.GONE
 
-        // Single full edge-to-edge hero banner on both TV and phone (no second hero card, no box).
+        // Single full edge-to-edge hero banner on both TV and phone (balanced so two shelf rows peek cleanly below).
+        val portraitPhone = m.phone && screenHeight > screenWidth
         val heroHeight = (screenHeight * when {
+            portraitPhone -> 0.34f
             m.phone && m.compact -> 0.37f
-            m.phone -> 0.33f
-            m.compact -> 0.56f
-            else -> 0.66f
+            m.phone -> 0.35f
+            m.compact -> 0.50f
+            else -> 0.53f
         }).toInt().coerceAtLeast(px(160))
         root.findViewById<View>(R.id.heroArea).apply {
             layoutParams.height = heroHeight
@@ -142,7 +144,7 @@ internal object HomeChrome {
         if (!m.phone) {
             root.findViewById<View>(R.id.sectionHeader)?.visibility = View.GONE
             root.findViewById<View>(R.id.flixChipScroll)?.visibility = View.GONE
-            (root.findViewById<View>(R.id.rows)?.layoutParams as? ViewGroup.MarginLayoutParams)?.marginStart = px(88)
+            (root.findViewById<View>(R.id.rows)?.layoutParams as? ViewGroup.MarginLayoutParams)?.marginStart = px(18)
         }
         // The hero logo sits prominently on the right side of the card.
         root.findViewById<View>(R.id.heroLogo).apply {

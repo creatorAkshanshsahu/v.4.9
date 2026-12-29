@@ -97,10 +97,8 @@ internal object OgNative {
         cached(title).takeIf { !fresh && it.isNotEmpty() }?.let { return it }
         val found = LinkedHashSet<FrostSource>()
         val notes = mutableListOf<String>()
-        // Run active verified resolvers in parallel: VidRift (Orion Hindi/Original MP4 + Atlas/Titan/BigBang HLS),
-        // VidLink (fast Multi-Audio DASH/MP4), AutoEmbed (Nitro/Castle/StreamFlix), and ArchiveHD.
-        val pool = Executors.newFixedThreadPool(7) { r -> Thread(r, "aktv-og-resolve").apply { isDaemon = true } }
-        val cs = ExecutorCompletionService<Pair<String, List<FrostSource>>>(pool)
+        // Run active verified resolvers on the shared bounded coordinator pool (zero per-click thread burst).
+        val cs = VodIoPool.newCoordinatorCompletionService<Pair<String, List<FrostSource>>>()
         fun keepAliveHosts(candidates: List<FrostSource>, waitSeconds: Long = 2L): List<FrostSource> {
             if (candidates.isEmpty()) return emptyList()
             val reps = candidates.distinctBy { src ->
@@ -151,8 +149,9 @@ internal object OgNative {
                 FrostPreflight.keep(raw, maxWaitSeconds = 2L)
             }
         )
+        val submitted = ArrayList<Future<Pair<String, List<FrostSource>>>>(resolvers.size)
         for ((key, fn) in resolvers) {
-            cs.submit { key to fn() }
+            submitted += cs.submit { key to fn() }
         }
         val collected = LinkedHashMap<String, List<FrostSource>>()
         val startMs = System.currentTimeMillis()
@@ -178,7 +177,9 @@ internal object OgNative {
             }
         } catch (_: Exception) {
         } finally {
-            pool.shutdownNow()
+            for (f in submitted) {
+                if (!f.isDone) f.cancel(true)
+            }
         }
         val vidgolf = collected["vidgolf"].orEmpty()
         val vidembed = collected["vidembed"].orEmpty()

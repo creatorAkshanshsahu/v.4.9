@@ -288,40 +288,25 @@ internal object VidRiftClient {
         }
         if (activeServers.isEmpty()) return emptyList()
 
-        val pool = Executors.newFixedThreadPool(activeServers.size.coerceAtMost(6)) { r ->
-            Thread(r, "aktv-vidrift").apply { isDaemon = true }
-        }
-        val cs = ExecutorCompletionService<Pair<String, List<FrostSource>>>(pool)
-        for (def in activeServers) {
-            cs.submit(Callable {
-                val cacheKey = "${titleKey(title)}:${def.id}"
-                val now = System.currentTimeMillis()
-                val cached = if (!forceFresh) {
-                    serverSourceCache[cacheKey]?.takeIf { it.expiresAtMs > now && it.sources.isNotEmpty() }?.sources
-                } else null
-                val list = cached ?: resolveFromSession(session, title, def.id).also { resolved ->
-                    if (resolved.isNotEmpty()) {
-                        serverSourceCache[cacheKey] = CachedSources(System.currentTimeMillis() + SERVER_CACHE_TTL_MS, resolved)
-                    }
-                }
-                def.id to list
-            })
-        }
         val out = ArrayList<FrostSource>()
-        val deadlineMs = System.currentTimeMillis() + 5_500L
-        var finished = 0
-        try {
-            while (finished < activeServers.size) {
-                val remMs = deadlineMs - System.currentTimeMillis()
-                if (remMs <= 0L) break
-                val f = cs.poll(remMs, TimeUnit.MILLISECONDS) ?: break
-                finished++
-                val (_, list) = runCatching { f.get() }.getOrNull() ?: continue
-                if (list.isNotEmpty()) out.addAll(list)
+        val perServer = VodIoPool.mapParallel(
+            items = activeServers,
+            timeoutMs = 5_500L,
+            maxConcurrency = 5
+        ) { def ->
+            val cacheKey = "${titleKey(title)}:${def.id}"
+            val now = System.currentTimeMillis()
+            val cached = if (!forceFresh) {
+                serverSourceCache[cacheKey]?.takeIf { it.expiresAtMs > now && it.sources.isNotEmpty() }?.sources
+            } else null
+            cached ?: resolveFromSession(session, title, def.id).also { resolved ->
+                if (resolved.isNotEmpty()) {
+                    serverSourceCache[cacheKey] = CachedSources(System.currentTimeMillis() + SERVER_CACHE_TTL_MS, resolved)
+                }
             }
-        } catch (_: Exception) {
-        } finally {
-            pool.shutdownNow()
+        }
+        for (list in perServer) {
+            if (!list.isNullOrEmpty()) out.addAll(list)
         }
         return orderServerSources(out.distinctBy { "${it.scraperName}|${it.url}" }, preferHindi)
     }
