@@ -47,7 +47,18 @@ class DetailActivity : Activity() {
     private lateinit var title: Movies.Title
     private var episodes = listOf<Movies.Episode>(); private var seasons = listOf<Int>(); private var season = 1
     private lateinit var backdrop: ImageView; private lateinit var logo: ImageView; private lateinit var nameTv: TextView
-    private lateinit var facts: TextView; private lateinit var desc: TextView; private lateinit var playBtn: TextView
+    private lateinit var facts: TextView; private lateinit var genreLine: TextView; private lateinit var castLine: TextView
+    private lateinit var desc: TextView; private lateinit var playBtn: TextView
+    private lateinit var myListBtn: TextView; private lateinit var trailerBtn: TextView
+    private lateinit var trailerHost: FrameLayout; private lateinit var trailerBadge: TextView; private lateinit var trailerMuteBtn: TextView
+    private var trailerWebView: android.webkit.WebView? = null
+    private var fullscreenTrailerDialog: Dialog? = null
+    private var trailerMuted = true
+    private var trailerActive = false
+    private var trailerToken = 0
+    private var activityResumed = false
+    private val trailerPolicy = TrailerFallbackPolicy()
+    private val startTrailerRunnable = Runnable { maybeStartDetailTrailer() }
     private lateinit var metadataChips: LinearLayout
     private lateinit var seasonRow: LinearLayout; private lateinit var epList: RecyclerView; private lateinit var body: LinearLayout
     private lateinit var recHeader: TextView; private lateinit var recList: RecyclerView
@@ -114,51 +125,68 @@ class DetailActivity : Activity() {
         val root = FrameLayout(this); root.setBackgroundColor(Accent.ABYSS)
         // Gradients fade to the ground colour itself, so a palette change cannot leave an old navy behind.
         val gr = Color.red(Accent.ABYSS); val gg = Color.green(Accent.ABYSS); val gb = Color.blue(Accent.ABYSS)
-        // Obsidian cinema ground: lightweight with zero continuous CPU aurora texture uploads.
+        // Obsidian cinema ground + JioHotstar full-bleed auto-playing trailer backdrop.
         backdrop = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0f }
         root.addView(backdrop, FrameLayout.LayoutParams(-1, -1))
+        trailerHost = FrameLayout(this).apply {
+            alpha = 0f
+            visibility = View.GONE
+        }
+        root.addView(trailerHost, FrameLayout.LayoutParams(-1, -1))
         root.addView(View(this).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.argb(250, gr, gg, gb), Color.argb(190, gr, gg, gb), Color.argb(30, gr, gg, gb)))
+            background = getDrawable(R.drawable.jio_hero_scrim)
         }, FrameLayout.LayoutParams(-1, -1))
-        root.addView(View(this).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
-                intArrayOf(Color.argb(255, gr, gg, gb), Color.argb(0, gr, gg, gb)))
-        }, FrameLayout.LayoutParams(-1, (300 * dp).toInt(), Gravity.BOTTOM))
 
         val compact = resources.configuration.screenHeightDp < 420
         val portrait = resources.displayMetrics.widthPixels < resources.displayMetrics.heightPixels
         val inset = (if (portrait) 20 else if (compact) 28 else 48) * dp
         val textWidth = (resources.displayMetrics.widthPixels * if (portrait) 0.88f else if (compact) 0.73f else 0.62f).toInt()
-        body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(inset.toInt(), ((if (portrait) 84 else if (compact) 96 else 112) * dp).toInt(), inset.toInt(), (32 * dp).toInt()) }
+        body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(inset.toInt(), ((if (portrait) 84 else if (compact) 92 else 108) * dp).toInt(), inset.toInt(), (32 * dp).toInt()) }
         body.addView(tv(if (compact) 9f else 11f, Accent.BRAND_LIGHT, fSemi).apply {
-            text = if (title.isSeries) "SERIES" else "ORIGINAL FILM"; letterSpacing = 0.28f
+            text = JioHotstarFormat.heroEyebrow(title); letterSpacing = 0.24f
         },
-            LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = (12 * dp).toInt() })
+            LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = (10 * dp).toInt() })
         logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; adjustViewBounds = true; visibility = View.GONE }
-        body.addView(logo, LinearLayout.LayoutParams(minOf(textWidth, (420 * dp).toInt()), ((if (compact) 74 else 110) * dp).toInt()))
-        nameTv = tv(if (compact) 30f else 42f, Accent.TEXT, fBold).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
+        body.addView(logo, LinearLayout.LayoutParams(minOf(textWidth, (420 * dp).toInt()), ((if (compact) 70 else 104) * dp).toInt()))
+        nameTv = tv(if (compact) 28f else 40f, Accent.TEXT, fBold).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
         body.addView(nameTv, LinearLayout.LayoutParams(textWidth, -2))
-        facts = tv(if (compact) 12f else 13f, Accent.DIM, fBody)
-        body.addView(facts, LinearLayout.LayoutParams(-2, -2).apply { topMargin = (12 * dp).toInt() })
+        facts = tv(if (compact) 12f else 13f, Accent.TEXT, fSemi)
+        body.addView(facts, LinearLayout.LayoutParams(-2, -2).apply { topMargin = (10 * dp).toInt() })
+        genreLine = tv(if (compact) 11f else 12f, Accent.BRAND_LIGHT, fSemi).apply { visibility = View.GONE }
+        body.addView(genreLine, LinearLayout.LayoutParams(-2, -2).apply { topMargin = (6 * dp).toInt() })
         metadataChips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        desc = tv(if (compact) 12f else 14f, Accent.DIM, fBody).apply {
-            maxLines = if (compact) 3 else 4; ellipsize = android.text.TextUtils.TruncateAt.END; setLineSpacing(0f, 1.3f)
+        desc = tv(if (compact) 12f else 13.5f, 0xFFDDE1E8.toInt(), fBody).apply {
+            maxLines = if (compact) 3 else 4; ellipsize = android.text.TextUtils.TruncateAt.END; setLineSpacing(0f, 1.32f)
         }
         body.addView(desc, LinearLayout.LayoutParams(textWidth, -2).apply { topMargin = (8 * dp).toInt() })
+        castLine = tv(if (compact) 10.5f else 11.5f, Accent.DIM, fBody).apply {
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; visibility = View.GONE
+        }
+        body.addView(castLine, LinearLayout.LayoutParams(textWidth, -2).apply { topMargin = (6 * dp).toInt() })
 
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        playBtn = button("▶  Play", primary = true) { playCurrent() }
+        playBtn = button("▶  Watch Now", primary = true) { stopDetailTrailer(destroy = true); playCurrent() }
         buttons.addView(playBtn)
+        myListBtn = button(if (CinemaWatchlist.contains(this, title)) "✓  My List" else "+  My List", primary = false) {
+            val added = CinemaWatchlist.toggle(this, title)
+            myListBtn.text = if (added) "✓  My List" else "+  My List"
+            Toast.makeText(this, if (added) "Added to My List" else "Removed from My List", Toast.LENGTH_SHORT).show()
+        }
+        buttons.addView(myListBtn, LinearLayout.LayoutParams(-2, -2).apply { marginStart = (10 * dp).toInt() })
+        trailerBtn = button("▶  Trailer", primary = false) { openFullscreenTrailer() }.apply {
+            visibility = if (JioHotstarFormat.isValidTrailerKey(title.trailerKey)) View.VISIBLE else View.GONE
+        }
+        buttons.addView(trailerBtn, LinearLayout.LayoutParams(-2, -2).apply { marginStart = (10 * dp).toInt() })
         val altIsOg = preferredProvider != FrostProvider.OG.id
-        val altBtn = button(if (altIsOg) "▶  Play OG" else "▶  Play TG", primary = false) {
+        val altBtn = button(if (altIsOg) "Play OG" else "Play TG", primary = false) {
+            stopDetailTrailer(destroy = true)
             playCurrent(if (altIsOg) FrostProvider.OG.id else FrostProvider.FROST.id)
         }
-        buttons.addView(altBtn, LinearLayout.LayoutParams(-2, -2).apply { marginStart = (12 * dp).toInt() })
+        buttons.addView(altBtn, LinearLayout.LayoutParams(-2, -2).apply { marginStart = (10 * dp).toInt() })
         val serverBtn = button("Servers", primary = false) { showServerPicker() }
-        buttons.addView(serverBtn, LinearLayout.LayoutParams(-2, -2).apply { marginStart = (12 * dp).toInt() })
+        buttons.addView(serverBtn, LinearLayout.LayoutParams(-2, -2).apply { marginStart = (10 * dp).toInt() })
         loading = ProgressBar(this).apply { indeterminateTintList = android.content.res.ColorStateList.valueOf(pageAccent) }
-        buttons.addView(loading, LinearLayout.LayoutParams((28 * dp).toInt(), (28 * dp).toInt()).apply { marginStart = (16 * dp).toInt() })
+        buttons.addView(loading, LinearLayout.LayoutParams((28 * dp).toInt(), (28 * dp).toInt()).apply { marginStart = (14 * dp).toInt() })
         val buttonScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false
             addView(buttons)
@@ -203,6 +231,28 @@ class DetailActivity : Activity() {
             setImageResource(R.drawable.streamr_crest_only); scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = "STREAMR"
         }, LinearLayout.LayoutParams((44 * dp).toInt(), (44 * dp).toInt()).apply { marginStart = (16 * dp).toInt() })
+        toolbar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        trailerBadge = TextView(this).apply {
+            text = "●  TRAILER"
+            textSize = 10f
+            typeface = fBold
+            letterSpacing = 0.14f
+            setTextColor(Accent.BRAND_LIGHT)
+            background = getDrawable(R.drawable.monolith_glass_pill)
+            setPadding((10 * dp).toInt(), (4 * dp).toInt(), (10 * dp).toInt(), (4 * dp).toInt())
+            visibility = View.GONE
+        }
+        toolbar.addView(trailerBadge, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = (10 * dp).toInt() })
+        trailerMuteBtn = button("🔇  Unmute", primary = false) {
+            trailerMuted = !trailerMuted
+            trailerMuteBtn.text = if (trailerMuted) "🔇  Unmute" else "🔊  Mute"
+            runCatching { trailerWebView?.evaluateJavascript(TrailerFallbackPolicy.buildMuteScript(trailerMuted), null) }
+        }.apply {
+            textSize = 11.5f
+            setPadding((14 * dp).toInt(), (7 * dp).toInt(), (14 * dp).toInt(), (7 * dp).toInt())
+            visibility = View.GONE
+        }
+        toolbar.addView(trailerMuteBtn)
         root.addView(toolbar, FrameLayout.LayoutParams(-1, (76 * dp).toInt(), Gravity.TOP))
         setContentView(root)
 
@@ -244,19 +294,132 @@ class DetailActivity : Activity() {
             listener(onSuccess = { _, _ -> logo.visibility = View.VISIBLE; nameTv.visibility = View.GONE },
                 onError = { _, _ -> logo.visibility = View.GONE; nameTv.visibility = View.VISIBLE })
         }
-        // `2026 · Sci-Fi · 2h 14m · ★ 6.6` - one muted line, as the site writes it, not a wall of chips.
-        val bits = ArrayList<String>()
-        if (title.year.isNotEmpty()) bits.add(title.year)
-        if (title.genres.isNotEmpty()) bits.add(title.genres.take(2).joinToString(", "))
-        if (title.runtime.isNotEmpty()) bits.add(title.runtime)
-        if (title.rating.isNotEmpty()) bits.add("★ ${title.rating}")
-        if (bits.isEmpty()) bits.add(if (title.isSeries) "Series" else "Movie")
-        facts.text = bits.joinToString("  ·  ")
+        // Clean JioHotstar middot metadata line + pipe-separated genres + cast
+        facts.text = JioHotstarFormat.metadataLine(
+            year = title.year,
+            runtime = title.runtime,
+            genre = "",
+            rating = title.rating,
+            isSeries = title.isSeries
+        )
+        val gLine = JioHotstarFormat.genreLine(title.genres)
+        genreLine.text = gLine
+        genreLine.visibility = if (gLine.isNotEmpty()) View.VISIBLE else View.GONE
+        if (title.cast.isNotEmpty()) {
+            castLine.text = "Starring: " + title.cast.take(4).joinToString(", ")
+            castLine.visibility = View.VISIBLE
+        } else {
+            castLine.visibility = View.GONE
+        }
         metadataChips.removeAllViews()
         desc.text = title.description
         playBtn.text = if (title.isSeries) {
-            val (s, e) = lastEpisode(); "▶   Play  S$s E$e"
-        } else "▶   Play"
+            val (s, e) = lastEpisode(); "▶   Watch  S$s E$e"
+        } else "▶   Watch Now"
+        myListBtn.text = if (CinemaWatchlist.contains(this, title)) "✓  My List" else "+  My List"
+        trailerBtn.visibility = if (JioHotstarFormat.isValidTrailerKey(title.trailerKey)) View.VISIBLE else View.GONE
+        ui.removeCallbacks(startTrailerRunnable)
+        if (JioHotstarFormat.isValidTrailerKey(title.trailerKey) && !trailerActive && !isFinishing && !isDestroyed) {
+            ui.postDelayed(startTrailerRunnable, 900L)
+        }
+    }
+
+    @android.annotation.SuppressLint("AddJavascriptInterface")
+    private fun maybeStartDetailTrailer() {
+        val key = title.trailerKey
+        if (!activityResumed || isFinishing || isDestroyed || !JioHotstarFormat.isValidTrailerKey(key) || !trailerPolicy.shouldAttempt(key)) return
+        val html = JioHotstarFormat.buildYouTubeHtml(key, muted = trailerMuted) ?: return
+        stopDetailTrailer(destroy = false)
+        val token = ++trailerToken
+        val wv = trailerWebView ?: JioHotstarFormat.createTrailerWebView(this).also { created ->
+            trailerWebView = created
+            trailerHost.addView(created, FrameLayout.LayoutParams(-1, -1))
+        }
+        val settled = java.util.concurrent.atomic.AtomicBoolean(false)
+        runCatching { wv.onResume() }
+        // Keep WebView host VISIBLE (alpha=0) while loading so Chromium lays it out at full screen dimensions.
+        trailerHost.animate().cancel()
+        trailerHost.alpha = 0f
+        trailerHost.visibility = View.VISIBLE
+        runCatching { wv.removeJavascriptInterface("AktvTrailer") }
+        wv.addJavascriptInterface(object {
+            @android.webkit.JavascriptInterface
+            fun onPlaying() {
+                ui.post {
+                    if (!activityResumed || token != trailerToken || isFinishing || isDestroyed || trailerWebView !== wv) return@post
+                    settled.set(true)
+                    trailerActive = true
+                    trailerPolicy.markSucceeded(key)
+                    trailerHost.visibility = View.VISIBLE
+                    trailerHost.animate().alpha(1f).setDuration(420).start()
+                    trailerBadge.visibility = View.VISIBLE
+                    trailerMuteBtn.text = if (trailerMuted) "🔇  Unmute" else "🔊  Mute"
+                    trailerMuteBtn.visibility = View.VISIBLE
+                }
+            }
+            @android.webkit.JavascriptInterface
+            fun onFailed() {
+                ui.post {
+                    if (token != trailerToken || trailerWebView !== wv || !settled.compareAndSet(false, true)) return@post
+                    trailerPolicy.markFailed(key)
+                    stopDetailTrailer(destroy = true)
+                }
+            }
+        }, "AktvTrailer")
+        wv.webViewClient = object : android.webkit.WebViewClient() {
+            override fun onReceivedError(view: android.webkit.WebView?, req: android.webkit.WebResourceRequest?, err: android.webkit.WebResourceError?) {
+                if (req?.isForMainFrame == true && token == trailerToken && settled.compareAndSet(false, true)) {
+                    trailerPolicy.markFailed(key)
+                    ui.post { if (token == trailerToken) stopDetailTrailer(destroy = true) }
+                }
+            }
+            override fun onReceivedHttpError(view: android.webkit.WebView?, req: android.webkit.WebResourceRequest?, resp: android.webkit.WebResourceResponse?) {
+                if (req?.isForMainFrame == true && token == trailerToken && (resp?.statusCode ?: 0) >= 400 && settled.compareAndSet(false, true)) {
+                    trailerPolicy.markFailed(key)
+                    ui.post { if (token == trailerToken) stopDetailTrailer(destroy = true) }
+                }
+            }
+        }
+        wv.loadDataWithBaseURL("https://www.youtube-nocookie.com", html, "text/html", "utf-8", null)
+    }
+
+    private fun stopDetailTrailer(destroy: Boolean = true) {
+        ui.removeCallbacks(startTrailerRunnable)
+        trailerToken++
+        trailerActive = false
+        trailerBadge.visibility = View.GONE
+        trailerMuteBtn.visibility = View.GONE
+        trailerHost.animate().cancel()
+        trailerHost.alpha = 0f
+        trailerHost.visibility = View.GONE
+        if (destroy) {
+            JioHotstarFormat.releaseWebView(trailerWebView, destroy = true)
+            trailerWebView = null
+        } else {
+            JioHotstarFormat.releaseWebView(trailerWebView, destroy = false)
+        }
+    }
+
+    private fun dismissFullscreenTrailer() {
+        val dlg = fullscreenTrailerDialog
+        fullscreenTrailerDialog = null
+        runCatching { if (dlg != null && dlg.isShowing) dlg.dismiss() }
+    }
+
+    private fun openFullscreenTrailer() {
+        val key = title.trailerKey
+        if (!JioHotstarFormat.isValidTrailerKey(key)) {
+            Toast.makeText(this, "Trailer unavailable for this title", Toast.LENGTH_SHORT).show()
+            return
+        }
+        stopDetailTrailer(destroy = true)
+        dismissFullscreenTrailer()
+        fullscreenTrailerDialog = JioHotstarFormat.showFullscreenTrailer(this, title, key) {
+            fullscreenTrailerDialog = null
+            if (activityResumed && !isFinishing && !isDestroyed && JioHotstarFormat.isValidTrailerKey(title.trailerKey)) {
+                ui.postDelayed(startTrailerRunnable, 1200L)
+            }
+        }
     }
 
     private fun metadataChip(label: String) = TextView(this).apply {
@@ -454,7 +617,24 @@ class DetailActivity : Activity() {
         if (hasFocus) ImmersiveUi.hide(window)
     }
 
-    override fun onResume() { super.onResume(); if (::playBtn.isInitialized) bind() }
-    override fun onBackPressed() { finish() }
-    override fun onDestroy() { io.shutdownNow(); ui.removeCallbacksAndMessages(null); super.onDestroy() }
+    override fun onPause() {
+        activityResumed = false
+        dismissFullscreenTrailer()
+        stopDetailTrailer(destroy = true)
+        super.onPause()
+    }
+    override fun onResume() {
+        super.onResume()
+        activityResumed = true
+        if (::playBtn.isInitialized) bind()
+    }
+    override fun onBackPressed() { dismissFullscreenTrailer(); stopDetailTrailer(destroy = true); finish() }
+    override fun onDestroy() {
+        activityResumed = false
+        dismissFullscreenTrailer()
+        stopDetailTrailer(destroy = true)
+        io.shutdownNow()
+        ui.removeCallbacksAndMessages(null)
+        super.onDestroy()
+    }
 }

@@ -135,10 +135,7 @@
                             app:shutter_background_color="@android:color/transparent"/>
                     </FrameLayout>
                     <View android:id="@+id/heroTreatment" android:layout_width="match_parent" android:layout_height="match_parent"
-                        android:background="@drawable/luma_cinema_scrim" android:importantForAccessibility="no"/>
-                    <ImageView android:id="@+id/heroLogo" android:layout_width="96dp" android:layout_height="96dp"
-                        android:layout_gravity="top|end" android:layout_marginTop="16dp" android:layout_marginEnd="20dp"
-                        android:scaleType="fitCenter"/>
+                        android:background="@drawable/jio_hero_scrim" android:importantForAccessibility="no"/>
                     <TextView android:id="@+id/heroLogoCaption" android:layout_width="170dp" android:layout_height="wrap_content"
                         android:layout_gravity="top|end" android:gravity="center" android:text="STREAMR"
                         android:visibility="gone"/>
@@ -148,52 +145,81 @@
                         android:fontFamily="@font/sora_bold" android:includeFontPadding="false" android:visibility="gone"/>
                     <TextView android:id="@+id/heroTagline" android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:layout_gravity="top|end" android:visibility="gone" android:text=""/>
+                    <!-- Top-right subtle TRAILER live indicator while hero preview video plays -->
+                    <TextView android:id="@+id/heroTrailerBadge" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:layout_gravity="top|end" android:layout_marginTop="16dp" android:layout_marginEnd="24dp"
+                        android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingTop="4dp" android:paddingBottom="4dp"
+                        android:background="@drawable/monolith_glass_pill"
+                        android:text="●  TRAILER" android:textColor="#FFF5D69B" android:textSize="10sp"
+                        android:fontFamily="@font/sora_bold" android:letterSpacing="0.14"
+                        android:includeFontPadding="false" android:visibility="gone"/>
                     <LinearLayout android:id="@+id/heroText" android:layout_width="match_parent" android:layout_height="wrap_content"
-                        android:layout_gravity="bottom" android:orientation="vertical"
-                        android:paddingStart="18dp" android:paddingEnd="18dp" android:paddingBottom="14dp">
+                        android:layout_gravity="bottom|start" android:orientation="vertical"
+                        android:paddingStart="24dp" android:paddingEnd="280dp" android:paddingBottom="16dp">
+                        <!-- Title logo sits cleanly inside the left metadata stack (JioHotstar layout) -->
+                        <ImageView android:id="@+id/heroLogo" android:layout_width="210dp" android:layout_height="68dp"
+                            android:layout_marginBottom="6dp" android:scaleType="fitStart" android:adjustViewBounds="true"
+                            android:visibility="gone"/>
                         <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
                             <TextView android:id="@+id/heroDot" android:layout_width="wrap_content" android:layout_height="wrap_content"
                                 android:layout_marginEnd="8dp"
                                 android:text="LIVE" android:textColor="@color/live" android:textSize="10sp"
                                 android:fontFamily="@font/sora_bold" android:letterSpacing="0.22" android:visibility="gone"/>
                             <TextView android:id="@+id/heroBadge" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                                android:textColor="@color/flix_caption" android:textSize="11sp" android:fontFamily="@font/manrope"/>
+                                android:textColor="@color/flix_caption" android:textSize="11.5sp" android:fontFamily="@font/manrope"/>
                         </LinearLayout>
                         <TextView android:id="@+id/heroTitle" android:layout_width="match_parent" android:layout_height="wrap_content"
                             android:layout_marginTop="4dp" android:maxLines="2" android:ellipsize="end" android:textColor="#FFFFFF"
-                            android:textSize="32sp" android:fontFamily="@font/rajdhani_bold" android:lineSpacingMultiplier="0.92" android:includeFontPadding="false"/>
+                            android:textSize="34sp" android:fontFamily="@font/rajdhani_bold" android:lineSpacingMultiplier="0.92"
+                            android:shadowColor="#CC070709" android:shadowDy="2" android:shadowRadius="8"
+                            android:includeFontPadding="false"/>
                         <TextView android:id="@+id/heroSubheading" android:layout_width="match_parent" android:layout_height="wrap_content"
                             android:visibility="gone" android:maxLines="1" android:ellipsize="end"/>
                         <TextView android:id="@+id/heroProg" android:layout_width="match_parent" android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp" android:maxLines="1" android:ellipsize="end" android:textColor="#FFFFFF" android:textSize="12sp" android:visibility="gone"/>
+                            android:layout_marginTop="5dp" android:maxLines="1" android:ellipsize="end" android:textColor="#FFFFFF" android:textSize="12sp" android:visibility="gone"/>
                         <ProgressBar android:id="@+id/heroProgress" style="?android:attr/progressBarStyleHorizontal"
-                            android:layout_width="210dp" android:layout_height="2dp" android:max="1000" android:layout_marginTop="7dp" android:visibility="gone"/>
-                        <TextView android:id="@+id/heroDesc" android:layout_width="460dp" android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp" android:maxLines="2" android:ellipsize="end" android:textColor="#CBD5E1"
-                            android:textSize="13sp" android:fontFamily="@font/manrope" android:visibility="visible"/>
+                            android:layout_width="210dp" android:layout_height="2dp" android:max="1000" android:layout_marginTop="6dp" android:visibility="gone"/>
+                        <TextView android:id="@+id/heroDesc" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                            android:maxWidth="420dp"
+                            android:layout_marginTop="6dp" android:maxLines="2" android:ellipsize="end" android:textColor="#DDE1E8"
+                            android:textSize="12.5sp" android:fontFamily="@font/manrope" android:lineSpacingExtra="2dp" android:visibility="visible"/>
                         <TextView android:id="@+id/heroNext" android:layout_width="match_parent" android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp" android:maxLines="1" android:ellipsize="end" android:textColor="@color/flix_caption" android:textSize="10sp" android:visibility="gone"/>
+                            android:layout_marginTop="5dp" android:maxLines="1" android:ellipsize="end" android:textColor="@color/flix_caption" android:textSize="10sp" android:visibility="gone"/>
                         <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
                             android:layout_marginTop="12dp" android:orientation="horizontal" android:gravity="center_vertical">
                             <TextView android:id="@+id/heroPlayLabel" android:layout_width="wrap_content" android:layout_height="40dp"
-                                android:gravity="center" android:paddingStart="24dp" android:paddingEnd="24dp"
-                                android:background="@drawable/monolith_hero_play" android:maxLines="1" android:text="▶   Watch" android:textColor="#070709"
+                                android:duplicateParentState="true"
+                                android:gravity="center" android:paddingStart="26dp" android:paddingEnd="26dp"
+                                android:background="@drawable/jio_watch_btn" android:maxLines="1" android:text="▶   Watch Now" android:textColor="#070709"
                                 android:textSize="13sp" android:fontFamily="@font/sora_bold" android:includeFontPadding="false"/>
-                            <TextView android:id="@+id/heroMyListBtn" android:layout_width="wrap_content" android:layout_height="40dp"
-                                android:layout_marginStart="10dp" android:gravity="center" android:paddingStart="20dp" android:paddingEnd="20dp"
-                                android:background="@drawable/monolith_glass_pill"
-                                android:maxLines="1" android:text="+   My List" android:textColor="#FFF7F5F0"
-                                android:textSize="13sp" android:fontFamily="@font/sora_semibold" android:includeFontPadding="false"
-                                android:focusable="true" android:clickable="true" android:visibility="gone"/>
-                            <TextView android:id="@+id/heroMuteBtn" android:layout_width="wrap_content" android:layout_height="40dp"
+                            <TextView android:id="@+id/heroMyListBtn" android:layout_width="42dp" android:layout_height="40dp"
+                                android:layout_marginStart="10dp" android:gravity="center"
+                                android:background="@drawable/jio_glass_btn"
+                                android:maxLines="1" android:text="+" android:textColor="#FFF7F5F0"
+                                android:textSize="19sp" android:fontFamily="@font/sora_semibold" android:includeFontPadding="false"
+                                android:focusable="true" android:clickable="true" android:contentDescription="Add to Watchlist" android:visibility="gone"/>
+                            <TextView android:id="@+id/heroTrailerBtn" android:layout_width="wrap_content" android:layout_height="40dp"
                                 android:layout_marginStart="10dp" android:gravity="center" android:paddingStart="16dp" android:paddingEnd="16dp"
-                                android:background="@drawable/monolith_glass_pill"
-                                android:maxLines="1" android:text="🔇  Trailer" android:textColor="#FFF7F5F0"
+                                android:background="@drawable/jio_glass_btn"
+                                android:maxLines="1" android:text="ⓘ   Trailer &amp; Info" android:textColor="#FFF7F5F0"
                                 android:textSize="12sp" android:fontFamily="@font/sora_semibold" android:includeFontPadding="false"
-                                android:focusable="true" android:clickable="true" android:visibility="gone"/>
+                                android:focusable="true" android:clickable="true" android:contentDescription="Watch trailer and view details" android:visibility="gone"/>
                         </LinearLayout>
                         <LinearLayout android:id="@+id/heroChips" android:layout_width="wrap_content" android:layout_height="wrap_content"
                             android:layout_marginTop="8dp" android:orientation="horizontal" android:visibility="gone"/>
+                    </LinearLayout>
+                    <!-- JioHotstar bottom-right dock: floating speaker mute toggle + mini hero thumbnail carousel -->
+                    <LinearLayout android:id="@+id/heroRightDock" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:layout_gravity="bottom|end" android:layout_marginEnd="24dp" android:layout_marginBottom="16dp"
+                        android:orientation="vertical" android:gravity="end">
+                        <TextView android:id="@+id/heroMuteBtn" android:layout_width="wrap_content" android:layout_height="34dp"
+                            android:layout_marginBottom="10dp" android:gravity="center" android:paddingStart="12dp" android:paddingEnd="12dp"
+                            android:background="@drawable/jio_glass_btn"
+                            android:maxLines="1" android:text="🔇  Unmute" android:textColor="#FFF7F5F0"
+                            android:textSize="11sp" android:fontFamily="@font/sora_semibold" android:includeFontPadding="false"
+                            android:focusable="true" android:clickable="true" android:visibility="gone"/>
+                        <LinearLayout android:id="@+id/heroCarouselStrip" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                            android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone"/>
                     </LinearLayout>
                 </FrameLayout>
                 <FrameLayout android:id="@+id/heroCard2" android:layout_width="0dp" android:layout_height="match_parent"
@@ -261,11 +287,11 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Floating Spatial Glass Utility Capsule Dock (Home, My List, Downloads, Search, Settings) -->
-    <LinearLayout android:id="@+id/lumaSideNav" android:layout_width="58dp" android:layout_height="wrap_content"
-        android:layout_gravity="start|center_vertical" android:layout_marginStart="16dp" android:layout_marginTop="40dp" android:layout_marginBottom="14dp"
-        android:orientation="vertical" android:gravity="center_horizontal" android:paddingTop="10dp" android:paddingBottom="10dp"
-        android:paddingStart="6dp" android:paddingEnd="6dp" android:visibility="gone" android:elevation="12dp"/>
+    <!-- JioHotstar-style Collapsible Left Vertical Icon Navigation Rail (expands on D-pad Left focus) -->
+    <LinearLayout android:id="@+id/lumaSideNav" android:layout_width="58dp" android:layout_height="match_parent"
+        android:layout_gravity="start|center_vertical" android:layout_marginStart="0dp" android:layout_marginTop="0dp" android:layout_marginBottom="0dp"
+        android:orientation="vertical" android:gravity="center_horizontal" android:paddingTop="14dp" android:paddingBottom="14dp"
+        android:paddingStart="8dp" android:paddingEnd="8dp" android:visibility="gone" android:elevation="16dp"/>
 
     <!-- Floating Spatial Glass Mobile Bottom Navigation Dock (Mobile flavor only) -->
     <LinearLayout android:id="@+id/mobileBottomNav" android:layout_width="match_parent" android:layout_height="58dp"

@@ -36,106 +36,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Pure persistence helper for STREAMR Cinema's Watchlist (shared JSON store in SharedPreferences).
- */
-object CinemaWatchlist {
-    private const val PREF_NAME = "streamr_cinema_watchlist"
-    private const val KEY_ITEMS = "items_json"
-    private const val MAX_ITEMS = 120
-
-    private fun keyOf(title: Movies.Title): String = "${title.type}:${title.tmdb}"
-
-    fun load(context: Context): List<Movies.Title> {
-        val raw = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_ITEMS, null).orEmpty()
-        if (raw.isBlank()) return emptyList()
-        return runCatching {
-            val arr = JSONArray(raw)
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val o = arr.optJSONObject(i) ?: continue
-                    val tmdb = o.optInt("tmdb", 0)
-                    val type = o.optString("type", "movie").ifBlank { "movie" }
-                    val name = o.optString("name", "").trim()
-                    if (tmdb <= 0 || name.isBlank()) continue
-                    val genresArr = o.optJSONArray("genres")
-                    val genres = buildList {
-                        if (genresArr != null) {
-                            for (g in 0 until genresArr.length()) {
-                                val label = genresArr.optString(g).trim()
-                                if (label.isNotBlank()) add(label)
-                            }
-                        }
-                    }
-                    add(
-                        Movies.Title(
-                            imdb = o.optString("imdb", ""),
-                            tmdb = tmdb,
-                            type = type,
-                            name = name,
-                            poster = o.optString("poster", ""),
-                            background = o.optString("background", ""),
-                            logo = o.optString("logo", ""),
-                            year = o.optString("year", ""),
-                            rating = o.optString("rating", ""),
-                            genres = genres,
-                            description = o.optString("description", ""),
-                            runtime = o.optString("runtime", "")
-                        )
-                    )
-                }
-            }
-        }.getOrDefault(emptyList())
-    }
-
-    fun contains(context: Context, title: Movies.Title): Boolean =
-        load(context).any { keyOf(it) == keyOf(title) }
-
-    fun toggle(context: Context, title: Movies.Title): Boolean {
-        val current = load(context).toMutableList()
-        val idx = current.indexOfFirst { keyOf(it) == keyOf(title) }
-        val added = if (idx >= 0) {
-            current.removeAt(idx)
-            false
-        } else {
-            current.add(0, title)
-            if (current.size > MAX_ITEMS) {
-                current.subList(MAX_ITEMS, current.size).clear()
-            }
-            true
-        }
-        save(context, current)
-        return added
-    }
-
-    fun clear(context: Context) {
-        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit().clear().apply()
-    }
-
-    private fun save(context: Context, items: List<Movies.Title>) {
-        val arr = JSONArray()
-        for (t in items) {
-            arr.put(JSONObject().apply {
-                put("imdb", t.imdb)
-                put("tmdb", t.tmdb)
-                put("type", t.type)
-                put("name", t.name)
-                put("poster", t.poster)
-                put("background", t.background)
-                put("logo", t.logo)
-                put("year", t.year)
-                put("rating", t.rating)
-                put("genres", JSONArray(t.genres))
-                put("description", t.description)
-                put("runtime", t.runtime)
-            })
-        }
-        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            .edit().putString(KEY_ITEMS, arr.toString()).apply()
-    }
-}
-
-/**
  * Pure filtering rules shared by CinemaHomeActivity & unit tests.
  */
 object CinemaFilters {
@@ -231,12 +131,26 @@ class CinemaHomeActivity : Activity() {
     private var activeTab: CinemaFilters.Tab = CinemaFilters.Tab.DISCOVER
     private var activeFilter: CinemaFilters.FilterChip = CinemaFilters.FilterChip.ALL
     private var heroTitle: Movies.Title? = null
+    private var heroCarouselPool: List<Movies.Title> = emptyList()
+    private val carouselCards = mutableListOf<FrameLayout>()
+    private var renderedCarouselKeys: List<String> = emptyList()
     private var activeDialog: Dialog? = null
+    private var trailerWebView: android.webkit.WebView? = null
+    private var trailerMuted = true
+    private var trailerToken = 0
+    private var activityResumed = false
+    private var heroScrolledAway = false
+    private val trailerPolicy = TrailerFallbackPolicy()
+    private val trailerRunnable = Runnable { startCinemaHeroTrailer() }
 
     private val tabButtons = LinkedHashMap<CinemaFilters.Tab, TextView>()
     private val filterButtons = LinkedHashMap<CinemaFilters.FilterChip, TextView>()
 
     private lateinit var heroBackdrop: ImageView
+    private lateinit var heroTrailerHost: FrameLayout
+    private lateinit var heroTrailerBadge: TextView
+    private lateinit var heroMuteBtn: TextView
+    private lateinit var heroCarouselStrip: LinearLayout
     private lateinit var heroTitleView: TextView
     private lateinit var heroMetaView: TextView
     private lateinit var heroDescView: TextView
@@ -268,16 +182,31 @@ class CinemaHomeActivity : Activity() {
         selectTab(CinemaFilters.Tab.DISCOVER, focusHero = false)
     }
 
+    override fun onPause() {
+        activityResumed = false
+        stopCinemaHeroTrailer(destroy = true)
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
-        heroTitle?.let { updateHeroWatchlistButton(it) }
+        activityResumed = true
+        heroTitle?.let { t ->
+            updateHeroWatchlistButton(t)
+            if (heroContainer.visibility == View.VISIBLE && !heroScrolledAway && t.tmdb > 0) {
+                ui.removeCallbacks(trailerRunnable)
+                ui.postDelayed(trailerRunnable, if (constrained) 2200L else 1400L)
+            }
+        }
         if (activeTab == CinemaFilters.Tab.WATCHLIST) {
             reloadContent()
         }
     }
 
     override fun onDestroy() {
+        activityResumed = false
         loadSeq.incrementAndGet()
+        stopCinemaHeroTrailer(destroy = true)
         runCatching { activeDialog?.dismiss() }
         executor.shutdownNow()
         ui.removeCallbacksAndMessages(null)
@@ -381,32 +310,79 @@ class CinemaHomeActivity : Activity() {
             clipToPadding = false
             setBackgroundColor(COLOR_ABYSS)
         }
+        mainScroll.viewTreeObserver.addOnScrollChangedListener {
+            val threshold = (heroContainer.height.takeIf { it > 0 } ?: px(305)) * 0.55f
+            val away = mainScroll.scrollY > threshold
+            if (away != heroScrolledAway) {
+                heroScrolledAway = away
+                if (away) {
+                    stopCinemaHeroTrailer(destroy = constrained)
+                } else if (activityResumed && heroContainer.visibility == View.VISIBLE && (heroTitle?.tmdb ?: 0) > 0) {
+                    ui.removeCallbacks(trailerRunnable)
+                    ui.postDelayed(trailerRunnable, if (constrained) 2200L else 1400L)
+                }
+            }
+        }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 0, 0, px(36))
         }
 
-        // Hero Banner (matches wireframe 03 panel 1)
+        // Full-bleed JioHotstar Hero Stage with auto-playing trailer + mini-thumbnail carousel
         heroContainer = FrameLayout(this).apply {
-            setBackgroundColor(COLOR_SURFACE)
+            setBackgroundColor(COLOR_ABYSS)
         }
         heroBackdrop = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            alpha = 0.72f
+            alpha = 0.85f
         }
         heroContainer.addView(heroBackdrop, FrameLayout.LayoutParams(-1, -1))
+        heroTrailerHost = FrameLayout(this).apply {
+            alpha = 0f
+            visibility = View.GONE
+        }
+        heroContainer.addView(heroTrailerHost, FrameLayout.LayoutParams(-1, -1))
         heroContainer.addView(View(this).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(0xFA070709.toInt(), 0xCC070709.toInt(), 0x33070709)
-            )
+            background = getDrawable(R.drawable.jio_hero_scrim)
         }, FrameLayout.LayoutParams(-1, -1))
-        heroContainer.addView(View(this).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.BOTTOM_TOP,
-                intArrayOf(COLOR_ABYSS, 0x99070709.toInt(), 0x00070709)
-            )
-        }, FrameLayout.LayoutParams(-1, -1))
+        heroTrailerBadge = TextView(this).apply {
+            text = "●  TRAILER"
+            textSize = 10f
+            typeface = soraBold
+            letterSpacing = 0.14f
+            setTextColor(COLOR_ACCENT)
+            background = getDrawable(R.drawable.monolith_glass_pill)
+            setPadding(px(10), px(4), px(10), px(4))
+            visibility = View.GONE
+        }
+        heroContainer.addView(heroTrailerBadge, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
+            topMargin = px(16); rightMargin = px(28)
+        })
+
+        // Bottom-right JioHotstar speaker mute toggle + mini-thumbnail carousel strip
+        val rightDock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.END
+        }
+        heroMuteBtn = makeActionPill("🔇  Unmute", primary = false) {
+            trailerMuted = !trailerMuted
+            heroMuteBtn.text = if (trailerMuted) "🔇  Unmute" else "🔊  Mute"
+            runCatching { trailerWebView?.evaluateJavascript(TrailerFallbackPolicy.buildMuteScript(trailerMuted), null) }
+        }.apply {
+            textSize = 11f
+            setPadding(px(12), px(6), px(12), px(6))
+            visibility = View.GONE
+        }
+        rightDock.addView(heroMuteBtn, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = px(8) })
+        heroCarouselStrip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+        }
+        rightDock.addView(heroCarouselStrip)
+        heroContainer.addView(rightDock, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply {
+            rightMargin = px(28); bottomMargin = px(18)
+        })
 
         val heroText = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -477,13 +453,15 @@ class CinemaHomeActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        heroPlayBtn = makeActionPill("▶  Play Now", primary = true) {
+        heroPlayBtn = makeActionPill("▶  Watch Now", primary = true) {
+            stopCinemaHeroTrailer(destroy = true)
             heroTitle?.let { playTitle(it) }
         }
-        heroDetailBtn = makeActionPill("Audio & Servers", primary = false) {
+        heroDetailBtn = makeActionPill("ⓘ  Trailer & Info", primary = false) {
+            stopCinemaHeroTrailer(destroy = true)
             heroTitle?.let { DetailActivity.open(this, it) }
         }
-        heroWatchlistBtn = makeActionPill("+  Watchlist", primary = false) {
+        heroWatchlistBtn = makeActionPill("+", primary = false) {
             heroTitle?.let { t ->
                 val added = CinemaWatchlist.toggle(this, t)
                 updateHeroWatchlistButton(t)
@@ -496,12 +474,12 @@ class CinemaHomeActivity : Activity() {
             }
         }
         heroActions.addView(heroPlayBtn, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = px(10) })
-        heroActions.addView(heroDetailBtn, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = px(10) })
-        heroActions.addView(heroWatchlistBtn, LinearLayout.LayoutParams(-2, -2))
+        heroActions.addView(heroWatchlistBtn, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = px(10) })
+        heroActions.addView(heroDetailBtn, LinearLayout.LayoutParams(-2, -2))
         heroText.addView(heroActions)
 
         heroContainer.addView(heroText, FrameLayout.LayoutParams(-1, -1))
-        content.addView(heroContainer, LinearLayout.LayoutParams(-1, px(285)))
+        content.addView(heroContainer, LinearLayout.LayoutParams(-1, px(305)))
 
         // Filter Chip Strip (visible on Movies & Series tabs, mirrors wireframe 03 panel 2)
         val filterRow = LinearLayout(this).apply {
@@ -672,6 +650,10 @@ class CinemaHomeActivity : Activity() {
         refreshFilterStyles()
         filterScroll.visibility = if (tab == CinemaFilters.Tab.MOVIES || tab == CinemaFilters.Tab.SERIES) View.VISIBLE else View.GONE
         heroContainer.visibility = if (tab == CinemaFilters.Tab.WATCHLIST) View.GONE else View.VISIBLE
+        if (tab == CinemaFilters.Tab.WATCHLIST) {
+            stopCinemaHeroTrailer(destroy = true)
+        }
+        heroScrolledAway = false
         mainScroll.scrollTo(0, 0)
         reloadContent()
         if (focusHero && heroContainer.visibility == View.VISIBLE) {
@@ -679,15 +661,21 @@ class CinemaHomeActivity : Activity() {
         }
     }
 
+    private fun titleIdentity(t: Movies.Title?): String = if (t == null) "" else "${t.type}:${t.tmdb}"
+
     private fun updateHero(title: Movies.Title) {
+        if (titleIdentity(heroTitle) != titleIdentity(title)) {
+            stopCinemaHeroTrailer(destroy = constrained)
+        }
         heroTitle = title
         heroTitleView.text = title.name
-        val metaParts = buildList {
-            if (title.year.isNotBlank()) add(title.year)
-            if (title.rating.isNotBlank()) add("★ ${title.rating}")
-            if (title.genres.isNotEmpty()) add(title.genres.take(3).joinToString(" · "))
-        }
-        heroMetaView.text = metaParts.joinToString("  ·  ").ifBlank { "STREAMR Cinema Feature" }
+        heroMetaView.text = JioHotstarFormat.metadataLine(
+            year = title.year,
+            runtime = title.runtime,
+            genre = title.genres.take(2).joinToString(" | "),
+            rating = title.rating,
+            isSeries = title.isSeries
+        )
         heroDescView.text = title.description.ifBlank { "Instant 4K playback with automatic Hindi & English audio sync." }
         updateHeroWatchlistButton(title)
         val bgUrl = StreamrApp.fastLandscapeCardUrl(title.background.ifBlank { title.poster })
@@ -696,11 +684,179 @@ class CinemaHomeActivity : Activity() {
                 crossfade(false)
             }
         }
+        renderCinemaCarousel(title)
+        if (activityResumed && !heroScrolledAway && title.tmdb > 0 && heroContainer.visibility == View.VISIBLE) {
+            ui.removeCallbacks(trailerRunnable)
+            ui.postDelayed(trailerRunnable, if (constrained) 2200L else 1400L)
+        }
+    }
+
+    private fun renderCinemaCarousel(active: Movies.Title) {
+        if (heroCarouselPool.size < 2) {
+            heroCarouselStrip.visibility = View.GONE
+            return
+        }
+        val pool = heroCarouselPool.take(5)
+        val keys = pool.map { titleIdentity(it) }
+        if (keys != renderedCarouselKeys) {
+            renderedCarouselKeys = keys
+            carouselCards.clear()
+            heroCarouselStrip.removeAllViews()
+            for (item in pool) {
+                val itemKey = titleIdentity(item)
+                val card = FrameLayout(this).apply {
+                    isFocusable = true
+                    isClickable = true
+                    clipToOutline = true
+                    contentDescription = item.name
+                    Ui.clipRounded(this, 6f)
+                    setOnClickListener { updateHero(item) }
+                    setOnFocusChangeListener { v, f ->
+                        if (f && titleIdentity(heroTitle) != itemKey) {
+                            updateHero(item)
+                        }
+                        styleCinemaCarousel(titleIdentity(heroTitle), focusedCard = if (f) v else null)
+                    }
+                }
+                val thumb = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+                val url = StreamrApp.fastLandscapeCardUrl(item.background.ifBlank { item.poster })
+                if (url.isNotBlank()) thumb.load(url) { crossfade(false); size(160, 92) }
+                card.addView(thumb, FrameLayout.LayoutParams(-1, -1))
+                val bar = View(this).apply {
+                    tag = "progressBar"
+                    setBackgroundColor(COLOR_ACCENT)
+                    visibility = View.INVISIBLE
+                }
+                card.addView(bar, FrameLayout.LayoutParams(-1, px(2).coerceAtLeast(2), Gravity.BOTTOM))
+                carouselCards += card
+                heroCarouselStrip.addView(card, LinearLayout.LayoutParams(px(62), px(35)).apply { marginStart = px(6) })
+            }
+        }
+        heroCarouselStrip.visibility = View.VISIBLE
+        styleCinemaCarousel(titleIdentity(active))
+    }
+
+    private fun styleCinemaCarousel(activeKey: String, focusedCard: View? = null) {
+        val pool = heroCarouselPool.take(5)
+        for (i in carouselCards.indices) {
+            val card = carouselCards[i]
+            val item = pool.getOrNull(i) ?: continue
+            val selected = titleIdentity(item) == activeKey
+            val focused = focusedCard === card || card.isFocused
+            card.foreground = GradientDrawable().apply {
+                cornerRadius = 6f * dp
+                setColor(Color.TRANSPARENT)
+                setStroke(
+                    px(if (focused || selected) 2 else 1).coerceAtLeast(1),
+                    when {
+                        focused -> COLOR_TEXT
+                        selected -> COLOR_ACCENT
+                        else -> 0x55FFFFFF
+                    }
+                )
+            }
+            card.alpha = if (selected || focused) 1f else 0.6f
+            card.findViewWithTag<View>("progressBar")?.visibility = if (selected) View.VISIBLE else View.INVISIBLE
+        }
+    }
+
+    @android.annotation.SuppressLint("AddJavascriptInterface")
+    private fun startCinemaHeroTrailer() {
+        val m = heroTitle ?: return
+        if (!activityResumed || heroScrolledAway || isFinishing || isDestroyed || heroContainer.visibility != View.VISIBLE || m.tmdb <= 0) return
+        val mKey = titleIdentity(m)
+        val token = ++trailerToken
+        val immediateKey = m.trailerKey.takeIf { JioHotstarFormat.isValidTrailerKey(it) }
+        if (immediateKey != null) {
+            playCinemaTrailerKey(immediateKey, token)
+            return
+        }
+        executor.execute {
+            val ytKey = runCatching { Movies.trailerKey(m.type, m.tmdb) }.getOrNull()
+                ?.takeIf { JioHotstarFormat.isValidTrailerKey(it) }
+            ui.post {
+                if (token == trailerToken && titleIdentity(heroTitle) == mKey && ytKey != null) {
+                    playCinemaTrailerKey(ytKey, token)
+                }
+            }
+        }
+    }
+
+    @android.annotation.SuppressLint("AddJavascriptInterface")
+    private fun playCinemaTrailerKey(key: String, token: Int) {
+        if (!activityResumed || heroScrolledAway || isFinishing || isDestroyed || !trailerPolicy.shouldAttempt(key)) return
+        val html = JioHotstarFormat.buildYouTubeHtml(key, muted = trailerMuted) ?: return
+        val wv = trailerWebView ?: JioHotstarFormat.createTrailerWebView(this).also { created ->
+            trailerWebView = created
+            heroTrailerHost.addView(created, FrameLayout.LayoutParams(-1, -1))
+        }
+        val settled = java.util.concurrent.atomic.AtomicBoolean(false)
+        runCatching { wv.onResume() }
+        // Keep WebView host VISIBLE (alpha=0) while loading so Chromium lays it out at full hero dimensions.
+        heroTrailerHost.animate().cancel()
+        heroTrailerHost.alpha = 0f
+        heroTrailerHost.visibility = View.VISIBLE
+        runCatching { wv.removeJavascriptInterface("AktvTrailer") }
+        wv.addJavascriptInterface(object {
+            @android.webkit.JavascriptInterface
+            fun onPlaying() {
+                ui.post {
+                    if (!activityResumed || heroScrolledAway || token != trailerToken || trailerWebView !== wv) return@post
+                    settled.set(true)
+                    trailerPolicy.markSucceeded(key)
+                    heroTrailerHost.visibility = View.VISIBLE
+                    heroTrailerHost.animate().alpha(1f).setDuration(420).start()
+                    heroTrailerBadge.visibility = View.VISIBLE
+                    heroMuteBtn.text = if (trailerMuted) "🔇  Unmute" else "🔊  Mute"
+                    heroMuteBtn.visibility = View.VISIBLE
+                }
+            }
+            @android.webkit.JavascriptInterface
+            fun onFailed() {
+                ui.post {
+                    if (token != trailerToken || trailerWebView !== wv || !settled.compareAndSet(false, true)) return@post
+                    trailerPolicy.markFailed(key)
+                    stopCinemaHeroTrailer(destroy = true)
+                }
+            }
+        }, "AktvTrailer")
+        wv.webViewClient = object : android.webkit.WebViewClient() {
+            override fun onReceivedError(view: android.webkit.WebView?, req: android.webkit.WebResourceRequest?, err: android.webkit.WebResourceError?) {
+                if (req?.isForMainFrame == true && token == trailerToken && settled.compareAndSet(false, true)) {
+                    trailerPolicy.markFailed(key)
+                    ui.post { if (token == trailerToken) stopCinemaHeroTrailer(destroy = true) }
+                }
+            }
+            override fun onReceivedHttpError(view: android.webkit.WebView?, req: android.webkit.WebResourceRequest?, resp: android.webkit.WebResourceResponse?) {
+                if (req?.isForMainFrame == true && token == trailerToken && (resp?.statusCode ?: 0) >= 400 && settled.compareAndSet(false, true)) {
+                    trailerPolicy.markFailed(key)
+                    ui.post { if (token == trailerToken) stopCinemaHeroTrailer(destroy = true) }
+                }
+            }
+        }
+        wv.loadDataWithBaseURL("https://www.youtube-nocookie.com", html, "text/html", "utf-8", null)
+    }
+
+    private fun stopCinemaHeroTrailer(destroy: Boolean = true) {
+        ui.removeCallbacks(trailerRunnable)
+        trailerToken++
+        heroTrailerBadge.visibility = View.GONE
+        heroMuteBtn.visibility = View.GONE
+        heroTrailerHost.animate().cancel()
+        heroTrailerHost.alpha = 0f
+        heroTrailerHost.visibility = View.GONE
+        if (destroy) {
+            JioHotstarFormat.releaseWebView(trailerWebView, destroy = true)
+            trailerWebView = null
+        } else {
+            JioHotstarFormat.releaseWebView(trailerWebView, destroy = false)
+        }
     }
 
     private fun updateHeroWatchlistButton(title: Movies.Title) {
         val saved = CinemaWatchlist.contains(this, title)
-        heroWatchlistBtn.text = if (saved) "✓  In Watchlist" else "+  Watchlist"
+        heroWatchlistBtn.text = if (saved) "✓" else "+"
+        heroWatchlistBtn.contentDescription = if (saved) "Remove from Watchlist" else "Add to Watchlist"
     }
 
     private fun reloadContent() {
@@ -760,8 +916,9 @@ class CinemaHomeActivity : Activity() {
                     }
                     return@post
                 }
-                val firstHero = loaded.first().second.firstOrNull { it.background.isNotBlank() }
-                    ?: loaded.first().second.firstOrNull()
+                val firstRowItems = loaded.first().second
+                heroCarouselPool = firstRowItems.filter { it.background.isNotBlank() }.ifEmpty { firstRowItems }.take(5)
+                val firstHero = heroCarouselPool.firstOrNull()
                 if (firstHero != null) updateHero(firstHero)
                 for ((rowTitle, items) in loaded) {
                     addShelfRow(rowTitle, items)

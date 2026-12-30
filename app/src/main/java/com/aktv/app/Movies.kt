@@ -151,9 +151,11 @@ object Movies {
         val videos = o.optJSONObject("videos")?.optJSONArray("results") ?: return ""
         val candidates = (0 until videos.length()).mapNotNull { videos.optJSONObject(it) }
             .filter { s(it, "site").equals("YouTube", true) && s(it, "key").matches(Regex("[A-Za-z0-9_-]{6,64}")) }
-        return candidates.firstOrNull { s(it, "type") == "Trailer" && it.optBoolean("official") }?.optString("key")
-            ?: candidates.firstOrNull { s(it, "type") == "Trailer" }?.optString("key")
-            ?: candidates.firstOrNull { s(it, "type") == "Teaser" }?.optString("key").orEmpty()
+        return candidates.firstOrNull { s(it, "type").equals("Trailer", true) && it.optBoolean("official") }?.optString("key")
+            ?: candidates.firstOrNull { s(it, "type").equals("Trailer", true) }?.optString("key")
+            ?: candidates.firstOrNull { s(it, "type").equals("Teaser", true) && it.optBoolean("official") }?.optString("key")
+            ?: candidates.firstOrNull { s(it, "type").equals("Teaser", true) }?.optString("key")
+            ?: candidates.firstOrNull { s(it, "type").equals("Clip", true) }?.optString("key").orEmpty()
     }
 
     /** One TMDB movie / TV object (list item or full details) as a Title. [imdb] is just our unique id: "mv123" / "tv123". */

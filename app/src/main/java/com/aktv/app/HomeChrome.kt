@@ -146,14 +146,37 @@ internal object HomeChrome {
             root.findViewById<View>(R.id.flixChipScroll)?.visibility = View.GONE
             (root.findViewById<View>(R.id.rows)?.layoutParams as? ViewGroup.MarginLayoutParams)?.marginStart = px(18)
         }
-        // The hero logo sits prominently on the right side of the card.
+        // The hero logo sits cleanly above the metadata stack (JioHotstar layout).
         root.findViewById<View>(R.id.heroLogo).apply {
-            (layoutParams as FrameLayout.LayoutParams).apply {
-                val s = px(when { m.compact -> 84; m.phone -> 92; else -> 108 })
-                width = s; height = s
-                gravity = Gravity.CENTER_VERTICAL or Gravity.END
-                topMargin = 0; marginEnd = px(if (m.compact) 18 else 24)
+            layoutParams?.apply {
+                val h = px(when { m.compact -> 32; m.phone -> 46; else -> 64 })
+                width = px(when { m.compact -> 110; m.phone -> 160; else -> 215 })
+                height = h
+                when (this) {
+                    is FrameLayout.LayoutParams -> {
+                        gravity = Gravity.CENTER_VERTICAL or Gravity.END
+                        topMargin = 0; marginEnd = px(if (m.compact) 18 else 24)
+                    }
+                    is LinearLayout.LayoutParams -> {
+                        gravity = Gravity.START
+                        bottomMargin = px(if (m.compact) 2 else 6)
+                    }
+                }
             }
+        }
+        root.findViewById<View>(R.id.heroPlayLabel)?.let { btn ->
+            btn.layoutParams?.height = px(if (m.compact) 34 else 40)
+            (btn.parent as? ViewGroup)?.let { row ->
+                (row.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = px(if (m.compact) 6 else 12)
+            }
+        }
+        root.findViewById<View>(R.id.heroText)?.let { ht ->
+            ht.setPadding(
+                px(if (m.compact) 16 else 24),
+                px(if (m.compact) 4 else 12),
+                px(if (m.phone) 16 else 280),
+                px(if (m.compact) 8 else 16)
+            )
         }
         root.findViewById<TextView>(R.id.heroTitle).apply {
             textSize = when { m.compact -> 19f; m.phone -> 24f; else -> 28f }
@@ -222,27 +245,27 @@ internal object HomeChrome {
         if (landscape) {
             lp.width = ((if (compact) 176 else 200) * dp).toInt()
             lp.height = ((if (compact) 99 else 113) * dp).toInt()
-            Ui.clipRounded(tile, 18f)
-            tile.findViewById<View>(R.id.trendingImage)?.let { Ui.clipRounded(it, 18f) }
+            Ui.clipRounded(tile, 12f)
+            tile.findViewById<View>(R.id.trendingImage)?.let { Ui.clipRounded(it, 12f) }
         } else if (!poster) {
-            // 16:9 artwork with crisp rounded glass card clipping.
+            // 16:9 artwork with crisp JioHotstar 12dp rounded glass card clipping.
             lp.width = ((if (compact) 168 else 216) * dp).toInt()
             lp.height = ((if (compact) 95 else 122) * dp).toInt()
-            Ui.clipRounded(tile, 18f)
+            Ui.clipRounded(tile, 12f)
             tile.findViewById<ImageView>(R.id.logo)?.layoutParams?.apply { width = ((if (compact) 46 else 62) * dp).toInt(); height = width }
             tile.findViewById<TextView>(R.id.name)?.textSize = if (compact) 11f else 13f
         } else {
-            // 7:10 artwork clipped to exact 18dp rounded rect matching the focus selection overlay.
+            // 7:10 artwork clipped to crisp JioHotstar 12dp rounded rect matching the focus selection overlay.
             val width = ((if (compact) 104 else 116) * dp).toInt()
             lp.width = width
             lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
             tile.findViewById<View>(R.id.posterArt)?.let { art ->
                 art.layoutParams?.apply { this.width = width; height = posterArtHeight(width) }
-                Ui.clipRounded(art, 18f)
+                Ui.clipRounded(art, 12f)
             }
-            tile.findViewById<View>(R.id.poster)?.let { img -> Ui.clipRounded(img, 18f) }
+            tile.findViewById<View>(R.id.poster)?.let { img -> Ui.clipRounded(img, 12f) }
             tile.findViewById<TextView>(R.id.posterRank)?.apply {
-                textSize = if (compact) 10f else 10.5f
+                textSize = if (compact) 36f else 42f
             }
             tile.findViewById<TextView>(R.id.posterTitle)?.textSize = if (compact) 11f else 12f
             tile.findViewById<TextView>(R.id.posterMeta)?.textSize = if (compact) 9f else 10f

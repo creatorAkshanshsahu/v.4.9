@@ -46,7 +46,7 @@ internal class TrailerFallbackPolicy(private val maxFailed: Int = 64) {
 
     companion object {
         fun buildMuteScript(muted: Boolean): String =
-            if (muted) "try{if(window._ytp){window._ytp.mute();}}catch(e){}"
-            else "try{if(window._ytp){window._ytp.unMute();window._ytp.setVolume(100);}}catch(e){}"
+            if (muted) "try{window._aktvMuted=true;if(window._ytp){window._ytp.mute();}}catch(e){}"
+            else "try{window._aktvMuted=false;if(window._ytp){window._ytp.unMute();window._ytp.setVolume(100);}}catch(e){}"
     }
 }

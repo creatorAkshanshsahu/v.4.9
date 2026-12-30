@@ -157,7 +157,7 @@ class HomePreviewTest {
                                 tile.findViewById<TextView>(R.id.posterMeta).text = ratings[index % 4]
                                 tile.findViewById<TextView>(R.id.posterRank).apply {
                                     visibility = if (position == 0) View.VISIBLE else View.GONE
-                                    text = "#${index + 1}"
+                                    text = "${index + 1}"
                                 }
                             } else {
                                 val cardColor = colors[index % 5]

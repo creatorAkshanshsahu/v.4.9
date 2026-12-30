@@ -54,6 +54,7 @@ class MobileHomeActivity : AppCompatActivity() {
     private var heroTitles: List<Movies.Title> = emptyList()
     private var heroIndex = 0
     private var heroFrame: FrameLayout? = null
+    private var fullscreenTrailerDialog: android.app.Dialog? = null
     private var homeBox: LinearLayout? = null
     private var homeRails: List<Pair<String, List<Movies.Title>>> = emptyList()
     private var homeStarted = false
@@ -61,7 +62,8 @@ class MobileHomeActivity : AppCompatActivity() {
         override fun run() {
             ui.removeCallbacks(this)
             if (tab == 0 && heroTitles.size > 1 && !isFinishing) {
-                heroIndex = (heroIndex + 1) % heroTitles.size
+                val count = minOf(heroTitles.size, 7)
+                heroIndex = (heroIndex + 1) % count
                 heroFrame?.let { fillHero(it) }
                 ui.postDelayed(this, 8_000)
             }
@@ -188,10 +190,14 @@ class MobileHomeActivity : AppCompatActivity() {
 
     override fun onPause() {
         ui.removeCallbacks(heroRotate)
+        runCatching { fullscreenTrailerDialog?.dismiss() }
+        fullscreenTrailerDialog = null
         super.onPause()
     }
 
     override fun onDestroy() {
+        runCatching { fullscreenTrailerDialog?.dismiss() }
+        fullscreenTrailerDialog = null
         ui.removeCallbacksAndMessages(null)
         runCatching { unregisterReceiver(downloadReceiver) }
         discovery?.stop()
@@ -428,49 +434,142 @@ class MobileHomeActivity : AppCompatActivity() {
         frame.addView(art)
         image.load(title.background.ifBlank { title.poster }, art)
         frame.addView(View(this).apply {
-            background = Glass.scrim()
+            background = getDrawable(R.drawable.jio_hero_scrim)
             layoutParams = FrameLayout.LayoutParams(-1, -1)
         })
         val info = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(12), dp(16), dp(12))
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(18), dp(16), dp(18), dp(14))
         }
         info.addView(TextView(this).apply {
+            text = JioHotstarFormat.heroEyebrow(title)
+            setTextColor(Accent.BRAND_LIGHT)
+            textSize = 10f
+            letterSpacing = 0.22f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(4))
+        })
+        info.addView(TextView(this).apply {
             text = title.name
-            setTextColor(Color.parseColor(Glass.TEXT)); textSize = 22f
+            setTextColor(Color.parseColor(Glass.TEXT))
+            textSize = 24f
+            gravity = Gravity.CENTER
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 2
+            setShadowLayer(8f, 0f, 2f, 0xE6070709.toInt())
         })
-        val meta = listOf(title.year, title.rating, title.genres.take(3).joinToString(" · "))
-            .filter { it.isNotBlank() }.joinToString(" · ")
-        if (meta.isNotBlank()) info.addView(TextView(this).apply {
+        val meta = JioHotstarFormat.metadataLine(
+            year = title.year,
+            runtime = title.runtime,
+            genre = title.genres.take(2).joinToString(" | "),
+            rating = title.rating,
+            isSeries = title.isSeries
+        )
+        info.addView(TextView(this).apply {
             text = meta
-            setTextColor(Color.parseColor(Glass.SUB)); textSize = 13f
-            setPadding(0, dp(2), 0, dp(8))
+            setTextColor(0xFFDDE1E8.toInt())
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, dp(12))
         })
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val play = pillButton("▶ Play", primary = true) { playTitle(title, 0, 0) }
-        play.layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(8) }
-        val save = pillButton("⬇") { downloadTitle(title, 0, 0) }
-        val tv = pillButton("📺") { castTitle(title, 0, 0) }
-        val more = pillButton("ⓘ") { openDetail(title) }
-        buttons.addView(play); buttons.addView(save); buttons.addView(tv); buttons.addView(more)
-        info.addView(buttons)
-        frame.addView(Glass.frostPanel(info, 20, 0x30), FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
-            leftMargin = dp(12); rightMargin = dp(12); bottomMargin = dp(12)
-        })
-        if (heroTitles.size > 1) {
-            val dots = TextView(this).apply {
-                text = heroTitles.indices.joinToString(" ") { if (it == heroIndex) "●" else "○" }
-                setTextColor(Color.parseColor(Glass.ACCENT)); textSize = 9f
-                gravity = Gravity.CENTER
-                layoutParams = FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { topMargin = dp(8) }
-            }
-            frame.addView(dots)
+        val play = pillButton("▶  Watch Now", primary = true) { playTitle(title, 0, 0) }.apply {
+            isAllCaps = false
+            textSize = 13f
+            maxLines = 1
+            setPadding(dp(14), dp(9), dp(14), dp(9))
+            minWidth = 0; minimumWidth = 0
         }
+        play.layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6) }
+        val inList = CinemaWatchlist.contains(this, title)
+        lateinit var listBtn: Button
+        listBtn = pillButton(if (inList) "✓" else "+") {
+            val added = CinemaWatchlist.toggle(this, title)
+            listBtn.text = if (added) "✓" else "+"
+            listBtn.contentDescription = if (added) "Remove from My List" else "Add to My List"
+            Toast.makeText(this, if (added) "Added to My List" else "Removed from My List", Toast.LENGTH_SHORT).show()
+        }.apply {
+            isAllCaps = false
+            textSize = 16f
+            minWidth = 0; minimumWidth = 0
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            contentDescription = if (inList) "Remove from My List" else "Add to My List"
+        }
+        val trailerBtn = pillButton("Trailer") {
+            val key = title.trailerKey.takeIf { JioHotstarFormat.isValidTrailerKey(it) }
+            if (key != null) {
+                runCatching { fullscreenTrailerDialog?.dismiss() }
+                fullscreenTrailerDialog = JioHotstarFormat.showFullscreenTrailer(this, title, key) {
+                    fullscreenTrailerDialog = null
+                }
+            } else {
+                Toast.makeText(this, "Loading trailer…", Toast.LENGTH_SHORT).show()
+                io.execute {
+                    val fetched = runCatching { Movies.trailerKey(title.type, title.tmdb) }.getOrNull()
+                    ui.post {
+                        if (!isFinishing && !isDestroyed && fetched != null && JioHotstarFormat.isValidTrailerKey(fetched)) {
+                            runCatching { fullscreenTrailerDialog?.dismiss() }
+                            fullscreenTrailerDialog = JioHotstarFormat.showFullscreenTrailer(this, title, fetched) {
+                                fullscreenTrailerDialog = null
+                            }
+                        } else if (!isFinishing && !isDestroyed) {
+                            openDetail(title)
+                        }
+                    }
+                }
+            }
+        }.apply {
+            isAllCaps = false
+            textSize = 12.5f
+            maxLines = 1
+            minWidth = 0; minimumWidth = 0
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+        }
+        val more = pillButton("ⓘ") { openDetail(title) }.apply {
+            isAllCaps = false
+            textSize = 15f
+            minWidth = 0; minimumWidth = 0
+            setPadding(dp(11), dp(8), dp(11), dp(8))
+            contentDescription = "Details"
+        }
+        buttons.addView(play)
+        buttons.addView(listBtn, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) })
+        buttons.addView(trailerBtn, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) })
+        buttons.addView(more)
+        info.addView(buttons, LinearLayout.LayoutParams(-1, -2))
+        if (heroTitles.size > 1) {
+            val dotsRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                setPadding(0, dp(10), 0, 0)
+            }
+            val count = minOf(heroTitles.size, 7)
+            val activeIdx = heroIndex.coerceIn(0, count - 1)
+            for (i in 0 until count) {
+                val active = i == activeIdx
+                val dot = View(this).apply {
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = 100f * resources.displayMetrics.density
+                        setColor(if (active) Accent.BRAND_LIGHT else 0x55FFFFFF)
+                    }
+                    setOnClickListener {
+                        heroIndex = i
+                        ui.removeCallbacks(heroRotate)
+                        fillHero(frame)
+                        if (tab == 0 && heroTitles.size > 1) ui.postDelayed(heroRotate, 8_000)
+                    }
+                }
+                dotsRow.addView(dot, LinearLayout.LayoutParams(dp(if (active) 18 else 6), dp(5)).apply {
+                    leftMargin = dp(3); rightMargin = dp(3)
+                })
+            }
+            info.addView(dotsRow)
+        }
+        frame.addView(info, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
     }
 
     private fun top10Rail(titles: List<Movies.Title>): RecyclerView {
