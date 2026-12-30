@@ -1334,7 +1334,8 @@ class MainActivity : AppCompatActivity() {
             marginStart = railInsetPx - (6f * dp).toInt()
             marginEnd = 0
         }
-        rowsView.setPadding(0, (4f * dp).toInt(), (20f * dp).toInt(), rowsView.paddingBottom)
+        rowsView.setPadding(0, (2f * dp).toInt(), (20f * dp).toInt(), 0)
+        rowsView.clipToPadding = false
         // Keep the top chrome hidden on TV so HomeChrome.apply() never brings back legacy bars.
         findViewById<View>(R.id.navRail)?.visibility = View.GONE
         findViewById<View>(R.id.phoneNavScroll)?.visibility = View.GONE
@@ -7929,7 +7930,7 @@ class MainActivity : AppCompatActivity() {
             if (focus != null && lumaSideNavVisible() && e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                 val heroBtn = findViewById<View>(R.id.heroMedia)
                 val flixChip0 = findViewById<ViewGroup>(R.id.flixChips)?.takeIf { it.childCount > 0 }?.getChildAt(0)
-                val heroChip0 = heroChips.takeIf { it.childCount > 0 }?.getChildAt(0)
+                val heroChip0 = heroChips.takeIf { it.visibility == View.VISIBLE && it.childCount > 0 }?.getChildAt(0)
                 if (focus === heroBtn || focus === flixChip0 || focus === heroChip0) {
                     if (focusLumaSidebar()) return true
                 }
@@ -7965,7 +7966,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (e.keyCode == KeyEvent.KEYCODE_DPAD_UP && rowIndex == 0) {
                     val heroBtn = findViewById<View>(R.id.heroMedia)
-                    if (!heroCollapsed && heroChips.childCount > 0) heroChips.getChildAt(0).requestFocus()
+                    if (!heroCollapsed && heroChips.visibility == View.VISIBLE && heroChips.childCount > 0) heroChips.getChildAt(0).requestFocus()
                     else if (!heroCollapsed && heroBtn != null && heroBtn.visibility == View.VISIBLE && heroBtn.isFocusable) heroBtn.requestFocus()
                     else if (lumaTopPills.isNotEmpty()) (lumaTopPills.firstOrNull { it.tabId == tab }?.view ?: lumaTopPills.first().view).requestFocus()
                     else if (lumaSideNavVisible()) focusLumaSidebar()

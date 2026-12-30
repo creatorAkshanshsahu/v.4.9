@@ -184,4 +184,61 @@ class JioHotstarUiTest {
         assertFalse(CinemaWatchlist.toggle(ctx, movie))
         assertTrue(CinemaWatchlist.load(ctx).isEmpty())
     }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land-xhdpi")
+    fun `1080p TV first poster row fits unclipped inside rowsView under 53pct hero`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        ctx.setTheme(R.style.Theme_AKTV)
+        val dm = ctx.resources.displayMetrics
+        val dp = dm.density
+        val heroHeight = (dm.heightPixels * 0.53f).toInt().coerceIn((250f * dp).toInt(), (310f * dp).toInt())
+        val rowsHeight = dm.heightPixels - heroHeight
+        // Matches MainActivity.applyJioTvHeroInsets(): paddingTop=2dp, paddingBottom=0dp, clipToPadding=false
+        val rowsPaddingTop = (2f * dp).toInt()
+        val rowsPaddingBottom = 0
+
+        val row = android.view.LayoutInflater.from(ctx).inflate(R.layout.item_row, null)
+        HomeChrome.styleRow(row, compact = false, dp = dp)
+        row.findViewById<android.widget.TextView>(R.id.rowTitle).text = "Trending movies"
+        val tile = android.view.LayoutInflater.from(ctx).inflate(R.layout.item_poster, null).apply {
+            layoutParams = android.view.ViewGroup.MarginLayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        HomeChrome.styleTile(tile, poster = true, compact = false, dp = dp, landscape = false)
+        tile.findViewById<android.widget.TextView>(R.id.posterTitle).text = "The Last Horizon"
+        tile.findViewById<android.widget.TextView>(R.id.posterMeta).text = "★ 8.1  |  2026"
+        val rowList = row.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rowList)
+        rowList.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(ctx, androidx.recyclerview.widget.RecyclerView.HORIZONTAL, false)
+        rowList.adapter = object : androidx.recyclerview.widget.RecyclerView.Adapter<androidx.recyclerview.widget.RecyclerView.ViewHolder>() {
+            override fun getItemCount() = 1
+            override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int) =
+                object : androidx.recyclerview.widget.RecyclerView.ViewHolder(tile) {}
+            override fun onBindViewHolder(holder: androidx.recyclerview.widget.RecyclerView.ViewHolder, position: Int) {}
+        }
+        row.measure(
+            android.view.View.MeasureSpec.makeMeasureSpec(dm.widthPixels, android.view.View.MeasureSpec.EXACTLY),
+            android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED)
+        )
+        row.layout(0, 0, dm.widthPixels, row.measuredHeight)
+        val meta = tile.findViewById<android.widget.TextView>(R.id.posterMeta)
+        var metaTopInRow = meta.top
+        var cur: android.view.ViewParent? = meta.parent
+        while (cur is android.view.View && cur !== row) {
+            metaTopInRow += cur.top
+            cur = (cur as android.view.View).parent
+        }
+        val posterMetaBottomInRows = rowsPaddingTop + metaTopInRow + meta.height
+        val visibleLimit = rowsHeight - rowsPaddingBottom
+        println("1080p metrics: h=${dm.heightPixels}px dp=$dp hero=${heroHeight / dp}dp rows=${rowsHeight / dp}dp visibleLimit=${visibleLimit / dp}dp rowMeasured=${row.measuredHeight / dp}dp metaTop=${metaTopInRow / dp}dp metaBottom=${posterMetaBottomInRows / dp}dp")
+        assertTrue(
+            "posterMeta bottom (${posterMetaBottomInRows / dp}dp) must fit inside rowsView (${visibleLimit / dp}dp)",
+            posterMetaBottomInRows <= visibleLimit
+        )
+        // Verify home_content keeps heroChips GONE so DPAD_UP focus logic must check visibility.
+        val home = android.view.LayoutInflater.from(ctx).inflate(R.layout.home_content, null)
+        assertEquals(android.view.View.GONE, home.findViewById<android.view.View>(R.id.heroChips).visibility)
+    }
 }

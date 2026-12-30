@@ -380,9 +380,6 @@ class CinemaHomeActivity : Activity() {
             visibility = View.GONE
         }
         rightDock.addView(heroCarouselStrip)
-        heroContainer.addView(rightDock, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply {
-            rightMargin = px(28); bottomMargin = px(18)
-        })
 
         val heroText = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -447,7 +444,7 @@ class CinemaHomeActivity : Activity() {
             maxLines = 2
             setPadding(0, px(6), 0, px(16))
         }
-        heroText.addView(heroDescView, LinearLayout.LayoutParams(px(560), -2))
+        heroText.addView(heroDescView, LinearLayout.LayoutParams(px(480), -2))
 
         val heroActions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -479,6 +476,10 @@ class CinemaHomeActivity : Activity() {
         heroText.addView(heroActions)
 
         heroContainer.addView(heroText, FrameLayout.LayoutParams(-1, -1))
+        // Add rightDock above heroText so mute & carousel strip stay clickable and clear of the text layer.
+        heroContainer.addView(rightDock, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply {
+            rightMargin = px(28); bottomMargin = px(18)
+        })
         content.addView(heroContainer, LinearLayout.LayoutParams(-1, px(305)))
 
         // Filter Chip Strip (visible on Movies & Series tabs, mirrors wireframe 03 panel 2)
