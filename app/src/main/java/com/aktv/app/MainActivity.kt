@@ -138,6 +138,19 @@ class MainActivity : AppCompatActivity() {
     private var trailerWebView: android.webkit.WebView? = null
     private var trailerMuted = true
     private var trailerActive = false
+    private val trailerFallbackPolicy = TrailerFallbackPolicy()
+    private val voiceSearchLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val spoken = VoiceSearchHelper.extractBestQuery(result.data)
+            if (!spoken.isNullOrBlank()) {
+                applyVoiceSearchQuery(spoken)
+            } else {
+                Toast.makeText(this, VoiceSearchHelper.emptyResultMessage(), Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
     private var previewJob: Future<*>? = null
     private var previewStall: Runnable? = null
     private val previewIo = Executors.newSingleThreadExecutor { r -> Thread(r, "aktv-hero-preview").apply { isDaemon = true } }
@@ -448,8 +461,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var infoMono: TextView; private lateinit var infoNow: TextView; private lateinit var infoProgress: ProgressBar
     private lateinit var infoProgressRow: View; private lateinit var infoStart: TextView; private lateinit var infoEnd: TextView
     private lateinit var infoDesc: TextView; private lateinit var infoScheduleNext: TextView; private lateinit var infoNext: TextView
-    private lateinit var infoActions: View; private lateinit var infoSourceAction: TextView; private lateinit var infoAudioAction: TextView; private lateinit var infoAtmosAction: TextView; private lateinit var infoQualityAction: TextView; private lateinit var infoRetryAction: TextView
+    private lateinit var infoActions: View; private lateinit var infoSourceAction: TextView; private lateinit var infoAudioAction: TextView; private lateinit var infoAtmosAction: TextView; private lateinit var infoQualityAction: TextView; private lateinit var infoMuteAction: TextView; private lateinit var infoAspectAction: TextView; private lateinit var infoRetryAction: TextView
     private lateinit var infoGuideAction: TextView
+    private var playerMuted = false
     private lateinit var playStatus: TextView; private var currentGuideNow: Programme? = null
     private var currentGuideData: Guide? = null
     private lateinit var programmeGuidePanel: ViewGroup; private lateinit var programmeGuideScrim: View
@@ -601,7 +615,7 @@ class MainActivity : AppCompatActivity() {
         infoProgressRow = findViewById(R.id.infoProgressRow); infoStart = findViewById(R.id.infoStart); infoEnd = findViewById(R.id.infoEnd)
         infoDesc = findViewById(R.id.infoDesc); infoScheduleNext = findViewById(R.id.infoScheduleNext)
         infoNext = findViewById(R.id.infoNext); playStatus = findViewById(R.id.playStatus); infoActions = findViewById(R.id.infoActions)
-        infoSourceAction = findViewById(R.id.infoSourceAction); infoAudioAction = findViewById(R.id.infoAudioAction); infoAtmosAction = findViewById(R.id.infoAtmosAction); infoQualityAction = findViewById(R.id.infoQualityAction); infoRetryAction = findViewById(R.id.infoRetryAction)
+        infoSourceAction = findViewById(R.id.infoSourceAction); infoAudioAction = findViewById(R.id.infoAudioAction); infoAtmosAction = findViewById(R.id.infoAtmosAction); infoQualityAction = findViewById(R.id.infoQualityAction); infoMuteAction = findViewById(R.id.infoMuteAction); infoAspectAction = findViewById(R.id.infoAspectAction); infoRetryAction = findViewById(R.id.infoRetryAction)
         infoGuideAction = findViewById(R.id.infoGuideAction)
         infoSourceAction.setOnClickListener { showNativeSourceMenu() }
         infoAudioAction.setOnClickListener { showAudioMenu() }
@@ -613,10 +627,29 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, spatialAudio.statusLabel(player), Toast.LENGTH_SHORT).show()
         }
         infoQualityAction.setOnClickListener { showPictureMenu() }
+        updateMuteActionLabel()
+        infoMuteAction.setOnClickListener {
+            playerMuted = !playerMuted
+            player?.volume = if (playerMuted) 0f else 1f
+            updateMuteActionLabel()
+            if (infoActions.visibility == View.VISIBLE && !healthScanActive) {
+                ui.removeCallbacks(hideInfo)
+                ui.postDelayed(hideInfo, 8000)
+            }
+            Toast.makeText(this, if (playerMuted) "Sound muted" else "Sound on", Toast.LENGTH_SHORT).show()
+        }
+        infoAspectAction.text = channelAspectShortLabel()
+        infoAspectAction.setOnClickListener {
+            cycleChannelAspect()
+            if (infoActions.visibility == View.VISIBLE && !healthScanActive) {
+                ui.removeCallbacks(hideInfo)
+                ui.postDelayed(hideInfo, 8000)
+            }
+        }
         infoRetryAction.setOnClickListener { reloadStream() }
         infoGuideAction.setOnClickListener { showProgrammeGuide() }
         // Liquid-glass player controls: frosted ink at rest, STREAMR aurora + white rim on focus, springy lift.
-        listOf(infoGuideAction, infoSourceAction, infoAudioAction, infoAtmosAction, infoQualityAction, infoRetryAction).forEach { action ->
+        listOf(infoGuideAction, infoSourceAction, infoAudioAction, infoAtmosAction, infoQualityAction, infoMuteAction, infoAspectAction, infoRetryAction).forEach { action ->
             action.background = getDrawable(R.drawable.player_action)
             action.setTextColor(Accent.TEXT)
             action.setOnFocusChangeListener { v, focused ->
@@ -715,7 +748,7 @@ class MainActivity : AppCompatActivity() {
                 card.getChildAt(1).layoutParams = lp
             }
             infoName.maxWidth = dockLp.width - (28 * dp).toInt()
-            listOf(infoGuideAction, infoSourceAction, infoAudioAction, infoAtmosAction, infoQualityAction, infoRetryAction).forEach { action ->
+            listOf(infoGuideAction, infoSourceAction, infoAudioAction, infoAtmosAction, infoQualityAction, infoMuteAction, infoAspectAction, infoRetryAction).forEach { action ->
                 action.textSize = 9f; action.setPadding((8 * dp).toInt(), 0, (8 * dp).toInt(), 0)
                 (action.layoutParams as? LinearLayout.LayoutParams)?.let { lp -> lp.marginEnd = (4 * dp).toInt(); action.layoutParams = lp }
             }
@@ -744,6 +777,14 @@ class MainActivity : AppCompatActivity() {
         searchBtn.background = searchBg
         searchBtn.setOnFocusChangeListener { _, _ -> styleSegs() }
         searchBtn.setOnClickListener { openSearch() }
+        findViewById<TextView>(R.id.searchVoiceBtn)?.apply {
+            setOnClickListener { launchVoiceSearch() }
+            setOnFocusChangeListener { v, f -> focusAnim(v, f) }
+        }
+        findViewById<ImageView>(R.id.mobileSearchVoice)?.apply {
+            setOnClickListener { launchVoiceSearch() }
+            setOnFocusChangeListener { v, f -> focusAnim(v, f) }
+        }
         // Flix home: bell removed per UX polish; updates available inside About/Profile sheet.
         findViewById<View>(R.id.flixBellBox)?.visibility = View.GONE
         findViewById<View>(R.id.flixBell)?.visibility = View.GONE
@@ -1454,7 +1495,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private data class SidebarEntry(val row: LinearLayout, val label: TextView, val indicator: View, val tabId: Int?)
-    private data class TopSpatialPill(val view: TextView, val tabId: Int?)
+    private data class TopSpatialPill(val view: View, val tabId: Int?)
     private data class MobileBottomItem(val container: LinearLayout, val iconTv: TextView, val labelTv: TextView, val tabId: Int)
     private val lumaSidebarEntries = mutableListOf<SidebarEntry>()
     private val lumaTopPills = mutableListOf<TopSpatialPill>()
@@ -1554,7 +1595,8 @@ class MainActivity : AppCompatActivity() {
                 addView(box, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
             }
         }
-        // Wire soft-keyboard touch search input
+        // Wire soft-keyboard touch search input (hide duplicate TV header voice pill when mobile search bar is active)
+        findViewById<View>(R.id.searchVoiceBtn)?.visibility = View.GONE
         val mobileInput = findViewById<EditText>(R.id.mobileSearchInput)
         val mobileClear = findViewById<TextView>(R.id.mobileSearchClear)
         val mobileClose = findViewById<TextView>(R.id.mobileSearchClose)
@@ -1750,14 +1792,14 @@ class MainActivity : AppCompatActivity() {
             visibility = View.VISIBLE
             removeAllViews()
             gravity = Gravity.CENTER_VERTICAL
-            setPadding((18f * dp).toInt(), (14f * dp).toInt(), (18f * dp).toInt(), (8f * dp).toInt())
+            setPadding((14f * dp).toInt(), (14f * dp).toInt(), (14f * dp).toInt(), (8f * dp).toInt())
 
             // Realistic 3D 'S' Crest
             addView(ImageView(this@MainActivity).apply {
                 setImageResource(R.drawable.streamr_crest_only)
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 contentDescription = "STREAMR"
-            }, LinearLayout.LayoutParams((32f * dp).toInt(), (32f * dp).toInt()).apply { marginEnd = (10f * dp).toInt() })
+            }, LinearLayout.LayoutParams((30f * dp).toInt(), (30f * dp).toInt()).apply { marginEnd = (8f * dp).toInt() })
 
             // Frosted Search Pill on top-left (compact so all 10 section pills fit on 960dp TV screens)
             val topSearchPill = TextView(this@MainActivity).apply {
@@ -1767,13 +1809,29 @@ class MainActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER_VERTICAL
                 isFocusable = true; isClickable = true
                 typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MainActivity, R.font.sora_semibold)
-                setPadding((10f * dp).toInt(), (6f * dp).toInt(), (11f * dp).toInt(), (6f * dp).toInt())
+                setPadding((10f * dp).toInt(), (6f * dp).toInt(), (10f * dp).toInt(), (6f * dp).toInt())
                 setOnClickListener { openSearch() }
                 setOnFocusChangeListener { _, _ -> styleLumaSidebar() }
                 nextFocusDownId = R.id.heroMedia
             }
             lumaTopPills += TopSpatialPill(topSearchPill, null)
-            addView(topSearchPill, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = (8f * dp).toInt() })
+            addView(topSearchPill, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = (5f * dp).toInt() })
+
+            // Compact Voice Search icon pill beside Search so all 10 section pills still fit on 960dp TV screens
+            val topVoicePill = ImageView(this@MainActivity).apply {
+                id = View.generateViewId()
+                setImageResource(R.drawable.ic_mic)
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                isFocusable = true; isClickable = true
+                contentDescription = "Voice search"
+                val pad = (6f * dp).toInt()
+                setPadding(pad, pad, pad, pad)
+                setOnClickListener { launchVoiceSearch() }
+                setOnFocusChangeListener { _, _ -> styleLumaSidebar() }
+                nextFocusDownId = R.id.heroMedia
+            }
+            lumaTopPills += TopSpatialPill(topVoicePill, null)
+            addView(topVoicePill, LinearLayout.LayoutParams((28f * dp).toInt(), (28f * dp).toInt()).apply { marginEnd = (6f * dp).toInt() })
 
             // Horizontal section pills bar: all 10 tabs fit on 960dp TV screens with zero clipping
             val pillScroll = HorizontalScrollView(this@MainActivity).apply {
@@ -1813,7 +1871,7 @@ class MainActivity : AppCompatActivity() {
                     isFocusable = true; isClickable = true
                     maxLines = 1
                     typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MainActivity, R.font.sora_semibold)
-                    setPadding((9f * dp).toInt(), (5f * dp).toInt(), (9f * dp).toInt(), (5f * dp).toInt())
+                    setPadding((8f * dp).toInt(), (5f * dp).toInt(), (8f * dp).toInt(), (5f * dp).toInt())
                     setOnClickListener { switchTab(tId) }
                     setOnFocusChangeListener { _, hasFocus ->
                         if (hasFocus) setLumaHeroExpanded(true)
@@ -1825,7 +1883,7 @@ class MainActivity : AppCompatActivity() {
                 pillRow.addView(p, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = (1f * dp).toInt() })
             }
             pillScroll.addView(pillRow)
-            addView(pillScroll, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = (8f * dp).toInt() })
+            addView(pillScroll, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = (6f * dp).toInt() })
 
             // Top-Right Frosted Profile Pill
             val topProfilePill = TextView(this@MainActivity).apply {
@@ -1836,7 +1894,7 @@ class MainActivity : AppCompatActivity() {
                 isFocusable = true; isClickable = true
                 maxLines = 1
                 typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MainActivity, R.font.sora_semibold)
-                setPadding((10f * dp).toInt(), (6f * dp).toInt(), (10f * dp).toInt(), (6f * dp).toInt())
+                setPadding((9f * dp).toInt(), (6f * dp).toInt(), (9f * dp).toInt(), (6f * dp).toInt())
                 setOnClickListener { showAboutSheet() }
                 setOnFocusChangeListener { _, _ -> styleLumaSidebar() }
                 nextFocusDownId = R.id.heroMedia
@@ -1948,11 +2006,15 @@ class MainActivity : AppCompatActivity() {
                     else -> Color.TRANSPARENT
                 }
             )
-            pill.view.setTextColor(when {
+            val fgColor = when {
                 focused -> Accent.ABYSS
                 active -> 0xFFFFFFFF.toInt()
                 else -> 0xFFCBD5E1.toInt()
-            })
+            }
+            when (val v = pill.view) {
+                is TextView -> v.setTextColor(fgColor)
+                is ImageView -> v.setColorFilter(fgColor)
+            }
         }
     }
 
@@ -2985,10 +3047,9 @@ class MainActivity : AppCompatActivity() {
         nativeProviders = TgPlaylist.fallbackProviders(ch.tvg); nextNativeProvider = 0; nativePassFresh = fresh
         currentNativeProvider = LiveProvider.TG
         providerWindow.enter(SystemClock.elapsedRealtime())
-        releasePlayer(); spinner.visibility = View.GONE
+        releasePlayer(); applyTuningIndicator()
         infoNext.text = "TG TV · opening the playlist stream"
         infoNext.visibility = View.VISIBLE
-        playMsg(null)
         nativeSources = listOf(
             TgPlaylist.toStream(
                 M3uChannel(
@@ -3166,7 +3227,7 @@ class MainActivity : AppCompatActivity() {
         serverIdx = if (rememberedIdx in streams.indices) rememberedIdx else 0
         infoNext.text = "Sony & Sports · ${streams[serverIdx].label}"
         infoNext.visibility = View.VISIBLE
-        playMsg(null)
+        if (activeSwitchNotice == null) playMsg(null)
         startNative()
     }
 
@@ -3542,10 +3603,9 @@ class MainActivity : AppCompatActivity() {
         nativeProviders = emptyList(); nextNativeProvider = 0
         currentNativeProvider = LiveProvider.JIOM3U
         providerWindow.enter(SystemClock.elapsedRealtime())
-        releasePlayer(); spinner.visibility = View.GONE
+        releasePlayer(); applyTuningIndicator()
         infoNext.text = "StarShare · opening native stream"
         infoNext.visibility = View.VISIBLE
-        playMsg(null)
         val prefLang = prefs.getString("preferred_audio_lang", "hi").orEmpty().ifBlank { "hi" }
         val preferHindi = prefLang.startsWith("hi", true) || ch.name.contains("Hindi", true)
         val siblingsPool = allXtream.map { XtreamClient.SiblingCandidate(it.id, it.name, it.qualityTag) }
@@ -5522,6 +5582,19 @@ class MainActivity : AppCompatActivity() {
         }
         return false
     }
+    private var activeSwitchNotice: String? = null
+
+    private fun applyTuningIndicator() {
+        val notice = activeSwitchNotice
+        if (notice != null) {
+            spinner.visibility = View.VISIBLE
+            playMsg(notice)
+        } else {
+            spinner.visibility = View.GONE
+            playMsg(null)
+        }
+    }
+
     private fun playMsg(msg: String?) {
         if (msg == null) playStatus.visibility = View.GONE else { playStatus.text = msg; playStatus.visibility = View.VISIBLE }
     }
@@ -5565,6 +5638,7 @@ class MainActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); layer.keepScreenOn = true
         if (layer.visibility != View.VISIBLE) { layer.animate().cancel(); layer.alpha = 1f; layer.visibility = View.VISIBLE }
         ImmersiveUi.hide(window)
+        activeSwitchNotice = null
         playMsg(null); bindInfo(ch)
         if (deferResolve) waitForPortalFirst(ch) else resolveAndStart(ch)
         if (healthScanActive) {
@@ -5590,10 +5664,9 @@ class MainActivity : AppCompatActivity() {
         nativeProviders = providerOrder(ch); nextNativeProvider = 1; nativePassFresh = fresh
         val provider = nativeProviders.first()
         enterNativeProvider(ch, provider)
-        releasePlayer(); spinner.visibility = View.GONE
+        releasePlayer(); applyTuningIndicator()
         infoNext.text = "${providerMode(ch)} · ${providerName(provider)}"
         infoNext.visibility = View.VISIBLE
-        playMsg(null)
         resolveJob = playbackIo.submit {
             try {
                 val sources = LiveMetadataRequests.fetch(provider, ch.id, fresh = fresh, v2 = ch.v2)
@@ -5636,10 +5709,9 @@ class MainActivity : AppCompatActivity() {
         nativeProviders = emptyList(); nextNativeProvider = 0
         currentNativeProvider = LiveProvider.JIOM3U
         providerWindow.enter(SystemClock.elapsedRealtime())
-        releasePlayer(); spinner.visibility = View.GONE
+        releasePlayer(); applyTuningIndicator()
         infoNext.text = "${portalName(ch.portalId)} · asking the portal for this channel"
         infoNext.visibility = View.VISIBLE
-        playMsg(null)
         resolveJob = playbackIo.submit {
             try {
                 val portal = newPortal(account, endpointKey)
@@ -5976,12 +6048,13 @@ class MainActivity : AppCompatActivity() {
         val health = PlaybackHealth(SystemClock.elapsedRealtime(), expectsVideo())
         playbackHealth = health
         p.setVideoFrameMetadataListener { _, _, _, _ -> health.videoProgress(SystemClock.elapsedRealtime()) }
-        p.setMediaSource(ms); p.playWhenReady = true; p.addListener(listenerFor(p, trace))
+        p.setMediaSource(ms); p.playWhenReady = true; p.volume = if (playerMuted) 0f else 1f; p.addListener(listenerFor(p, trace))
         pv.player = p; player = p
         spatialAudio.attach(p)
         NativePlaybackPolicy.applyWindowHdrMode(this, NativePlaybackPolicy.isDolbyVisionEnabled(this))
         DolbyVisionEngine.applyToPlayerView(this, pv)
         applyChannelAspect()
+        updateMuteActionLabel()
         prepareOnSurface(p)
         showInfo()
         // A silent picture is otherwise indistinguishable from a working one: if video is playing a
@@ -6005,7 +6078,7 @@ class MainActivity : AppCompatActivity() {
     private fun prepareOnSurface(owner: ExoPlayer) {
         val view = pv.videoSurfaceView as? SurfaceView
         if (view == null || view.holder.surface.isValid) { activeAttempt?.surfaceReady(); owner.prepare(); return }
-        playMsg(null)
+        if (activeSwitchNotice == null) playMsg(null)
         val holder = view.holder
         val callback = object : SurfaceHolder.Callback {
             private val gate = SurfaceStartGate(
@@ -6083,6 +6156,7 @@ class MainActivity : AppCompatActivity() {
                 Player.STATE_READY -> {
                     edgeResyncs = 0
                     if (renderedFrame || !expectsVideo()) {
+                        activeSwitchNotice = null
                         spinner.visibility = View.GONE; playMsg(null)
                         if (!expectsVideo()) { startupBudget.rendered(); providerWindow.rendered() }
                     }
@@ -6091,7 +6165,7 @@ class MainActivity : AppCompatActivity() {
                 // and status only appear after the first frame, so initial tuning still shows the
                 // CONNECTING banner alone.
                 Player.STATE_BUFFERING -> if (renderedFrame) { spinner.visibility = View.VISIBLE; playMsg("Buffering…") }
-                else spinner.visibility = View.GONE
+                else if (activeSwitchNotice == null) spinner.visibility = View.GONE
                 Player.STATE_ENDED -> {
                     trace.failed(PlaybackDiagnostics.Problem(PlaybackDiagnostics.Family.PLAYER, detail = "StreamEnded"))
                     val endedCh = shown.getOrNull(current)
@@ -6107,7 +6181,7 @@ class MainActivity : AppCompatActivity() {
             trace.frameRendered()
             playbackHealth?.firstFrame(SystemClock.elapsedRealtime())
             startupBudget.rendered(); providerWindow.rendered()
-            if (owner.playbackState == Player.STATE_READY) { spinner.visibility = View.GONE; playMsg(null) }
+            if (owner.playbackState == Player.STATE_READY) { activeSwitchNotice = null; spinner.visibility = View.GONE; playMsg(null) }
             val ch = shown.getOrNull(current) ?: return
             val source = nativeSources.getOrNull(serverIdx)
             if (!ch.xtream || nativeSources.size <= 1) {
@@ -6628,6 +6702,17 @@ class MainActivity : AppCompatActivity() {
         relink.reset(); subscriptionPlayed = false
         tunePortal = null; ui.removeCallbacks(portalWatchdog)
         compatiblePlayback = providerOrder(next).firstOrNull()?.let { savedCompatibility(next, it) } ?: false
+        val nextSourceLabel = when {
+            next.xtream -> "StarShare"
+            next.portal -> portalName(next.portalId)
+            next.sonySports -> "Sports"
+            next.jio -> "JioTV"
+            next.m3u -> "IPTV"
+            else -> "backup source"
+        }
+        activeSwitchNotice = "Switching ${next.name} to $nextSourceLabel…"
+        applyTuningIndicator()
+        diagnostics.metadataStatus("Auto-fallback -> $nextSourceLabel (${next.key})")
         // A new subscription means a new tuning budget; the provider window stays clear the way a
         // portal tune leaves it, since portals are not site providers.
         startupBudget.start(SystemClock.elapsedRealtime())
@@ -6945,6 +7030,19 @@ class MainActivity : AppCompatActivity() {
         else -> "Fit (exact ratio)"
     }
 
+    private fun channelAspectShortLabel(): String = when (channelAspectMode()) {
+        1 -> "ZOOM"
+        2 -> "FILL"
+        else -> "FIT"
+    }
+
+    private fun updateMuteActionLabel() {
+        if (::infoMuteAction.isInitialized) {
+            infoMuteAction.text = if (playerMuted) "UNMUTE" else "MUTE"
+            infoMuteAction.contentDescription = if (playerMuted) "Unmute live playback" else "Mute live playback"
+        }
+    }
+
     private fun cycleChannelAspect() {
         val ch = shown.getOrNull(current) ?: return
         val next = (channelAspectMode() + 1) % 3
@@ -6958,6 +7056,10 @@ class MainActivity : AppCompatActivity() {
             1 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
             2 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
             else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+        }
+        if (::infoAspectAction.isInitialized) {
+            infoAspectAction.text = channelAspectShortLabel()
+            infoAspectAction.contentDescription = "Screen ratio: ${channelAspectLabel()}"
         }
     }
 
@@ -7306,10 +7408,12 @@ class MainActivity : AppCompatActivity() {
     private fun fail(message: String) {
         val failed = shown.getOrNull(current)
         if (!healthScanActive && failed != null && pageFallbackFor != failed.key && failed.page != null) {
-            // A Live TV Sony tile refused its native sources. It is still this site's channel, so its own
-            // player page plays it inside the app: the tile never ends on a black screen.
-            recordChannelPlayback(failed, ChannelPlaybackOutcome.FAILED, "$message · opening the source page",
+            // A Live TV Sony tile refused its native sources. Stop any active player/job/spinner cleanly
+            // before showing the fallback notice so the player never freezes with a lingering spinner.
+            recordChannelPlayback(failed, ChannelPlaybackOutcome.FAILED, "$message · no native source available",
                 providerName(currentNativeProvider), serverIdx + 1)
+            activeSwitchNotice = null
+            endNativeSession(); playToken++; resolveJob?.cancel(true); releasePlayer(); spinner.visibility = View.GONE
             playOnSourcePage(failed, failed.page)
             return
         }
@@ -7326,6 +7430,7 @@ class MainActivity : AppCompatActivity() {
             recordChannelPlayback(channel, ChannelPlaybackOutcome.FAILED, "$message · ${diagnostics.summary()}",
                 providerName(currentNativeProvider), serverIdx + 1)
         }
+        activeSwitchNotice = null
         endNativeSession(); playToken++; resolveJob?.cancel(true); releasePlayer(); spinner.visibility = View.GONE
         playMsg("$message\n${diagnostics.summary()}\nSTREAMR $appVersion · Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT} · ${Build.MODEL.take(48)}\nMENU: choose JJTV / TG · OK: details · Hold OK: retry")
         ui.removeCallbacks(hideInfo); hideInfo.run()
@@ -7355,6 +7460,7 @@ class MainActivity : AppCompatActivity() {
     }
     private fun closePlayer() {
         runCatching { sourceMenu?.dismiss() }; runCatching { diagnosticsDialog?.dismiss() }
+        activeSwitchNotice = null
         endNativeSession(); playToken++; resolveJob?.cancel(true); playMsg(null); playerSession = false
         releasePlayer(); nativeSources = emptyList(); ui.removeCallbacks(hideInfo); resetGuide(); resetProgrammeGuide()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); layer.keepScreenOn = false
@@ -7387,7 +7493,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun playerActionFocused(): Boolean = ::infoGuideAction.isInitialized &&
-        listOf(infoGuideAction, infoSourceAction, infoAudioAction, infoAtmosAction, infoQualityAction, infoRetryAction).any { it.isFocused && it.isShown }
+        listOf(infoGuideAction, infoSourceAction, infoAudioAction, infoAtmosAction, infoQualityAction, infoMuteAction, infoAspectAction, infoRetryAction).any { it.isFocused && it.isShown }
 
     override fun onUserInteraction() { super.onUserInteraction(); launchInteraction = true }
 
@@ -8067,6 +8173,43 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun launchVoiceSearch() {
+        if (layer.visibility == View.VISIBLE || intro.visibility == View.VISIBLE) return
+        if (!VoiceSearchHelper.isAvailable(this)) {
+            Toast.makeText(this, VoiceSearchHelper.unavailableMessage(), Toast.LENGTH_LONG).show()
+            return
+        }
+        runCatching {
+            voiceSearchLauncher.launch(VoiceSearchHelper.buildIntent())
+        }.onFailure {
+            Toast.makeText(this, VoiceSearchHelper.unavailableMessage(), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun applyVoiceSearchQuery(query: String) {
+        if (!searchShown) openSearch()
+        val cleaned = query.trim().take(60)
+        if (cleaned.isEmpty()) return
+        searchBuf.setLength(0)
+        searchBuf.append(cleaned)
+        if (BuildConfig.MOBILE) {
+            syncingMobileSearch = true
+            findViewById<EditText>(R.id.mobileSearchInput)?.apply {
+                setText(cleaned)
+                setSelection(cleaned.length)
+            }
+            findViewById<View>(R.id.mobileSearchClear)?.visibility = View.VISIBLE
+            syncingMobileSearch = false
+        }
+        renderQuery()
+        updateResults()
+        if (results.isNotEmpty() && !BuildConfig.MOBILE) {
+            findViewById<RecyclerView>(R.id.searchResults)?.post {
+                findViewById<RecyclerView>(R.id.searchResults)?.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
+            }
+        }
+    }
+
     private fun openSearch() {
         if (searchShown || layer.visibility == View.VISIBLE || intro.visibility == View.VISIBLE) return
         searchShown = true
@@ -8453,12 +8596,17 @@ class MainActivity : AppCompatActivity() {
     private fun updateTrailerMuteButton() {
         findViewById<TextView>(R.id.heroMuteBtn)?.apply {
             text = if (trailerMuted) "🔇  Unmute" else "🔊  Mute"
+            contentDescription = if (trailerMuted) "Unmute trailer" else "Mute trailer"
         }
     }
 
     @android.annotation.SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
     private fun playYouTubeTrailerPreview(trailerKey: String, m: Movies.Title, token: Int) {
         if (!previewMovieIsCurrent(m, token)) return
+        if (!trailerFallbackPolicy.shouldAttempt(trailerKey)) {
+            fallbackToStreamPreview(m, token)
+            return
+        }
         releasePreviewPlayer(destroyWebView = false)
         previewPv.visibility = View.GONE
         val parent = heroPreview as? FrameLayout ?: return
@@ -8493,6 +8641,7 @@ class MainActivity : AppCompatActivity() {
                     ui.post {
                         if (trailerWebView !== wv || !previewMovieIsCurrent(m, token)) return@post
                         settled = true
+                        trailerFallbackPolicy.markSucceeded(trailerKey)
                         trailerActive = true
                         heroPreview.animate().cancel()
                         heroPreview.visibility = View.VISIBLE
@@ -8503,8 +8652,7 @@ class MainActivity : AppCompatActivity() {
                             setOnClickListener {
                                 trailerMuted = !trailerMuted
                                 updateTrailerMuteButton()
-                                val js = if (trailerMuted) "try{window._ytp&&window._ytp.mute();}catch(e){}"
-                                else "try{window._ytp&&window._ytp.unMute()&&window._ytp.setVolume(100);}catch(e){}"
+                                val js = TrailerFallbackPolicy.buildMuteScript(trailerMuted)
                                 runCatching { trailerWebView?.evaluateJavascript(js, null) }
                             }
                             setOnFocusChangeListener { v, f -> focusAnim(v, f) }
@@ -8516,6 +8664,7 @@ class MainActivity : AppCompatActivity() {
                     ui.post {
                         if (trailerWebView !== wv || settled) return@post
                         settled = true
+                        trailerFallbackPolicy.markFailed(trailerKey)
                         fallbackToStreamPreview(m, token)
                     }
                 }
@@ -8524,6 +8673,14 @@ class MainActivity : AppCompatActivity() {
                 override fun onReceivedError(view: android.webkit.WebView?, req: android.webkit.WebResourceRequest?, err: android.webkit.WebResourceError?) {
                     if (req?.isForMainFrame == true && !settled) {
                         settled = true
+                        trailerFallbackPolicy.markFailed(trailerKey)
+                        ui.post { if (trailerWebView === wv) fallbackToStreamPreview(m, token) }
+                    }
+                }
+                override fun onReceivedHttpError(view: android.webkit.WebView?, req: android.webkit.WebResourceRequest?, resp: android.webkit.WebResourceResponse?) {
+                    if (req?.isForMainFrame == true && !settled && (resp?.statusCode ?: 0) >= 400) {
+                        settled = true
+                        trailerFallbackPolicy.markFailed(trailerKey)
                         ui.post { if (trailerWebView === wv) fallbackToStreamPreview(m, token) }
                     }
                 }
@@ -8573,8 +8730,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun fallbackToStreamPreview(m: Movies.Title, token: Int) {
         if (!previewMovieIsCurrent(m, token)) return
+        // Keep the static hero backdrop cleanly visible and hide the mute button if preview is unavailable.
         releasePreviewPlayer()
-        previewPv.visibility = View.VISIBLE
+        findViewById<TextView>(R.id.heroMuteBtn)?.visibility = View.GONE
+        if (constrainedDevice || safeMode) {
+            stopPreview()
+            return
+        }
+        previewPv.visibility = View.GONE
         val cacheKey = "${m.type}:${m.tmdb}"
         val cached = synchronized(previewUrlCache) { previewUrlCache[cacheKey] }
         if (cached != null) {
@@ -8587,7 +8750,8 @@ class MainActivity : AppCompatActivity() {
                 ?: runCatching { pickLightweightPreview(VidGolfClient.resolve(ft)) }.getOrNull()
             synchronized(previewUrlCache) { previewUrlCache[cacheKey] = found }
             runOnUiThread {
-                if (found != null && previewMovieIsCurrent(m, token)) playMoviePreview(found, m, token)
+                if (!previewMovieIsCurrent(m, token)) return@runOnUiThread
+                if (found != null) playMoviePreview(found, m, token) else stopPreview()
             }
         }
     }
@@ -8671,6 +8835,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 override fun onRenderedFirstFrame() {
                     if (previewPlayer !== p || !previewMovieIsCurrent(m, token)) return
+                    previewPv.visibility = View.VISIBLE
                     heroPreview.animate().cancel()
                     heroPreview.visibility = View.VISIBLE
                     heroPreview.animate().alpha(1f).setDuration(360).start()

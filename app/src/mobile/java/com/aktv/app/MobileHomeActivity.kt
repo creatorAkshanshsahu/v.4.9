@@ -89,6 +89,18 @@ class MobileHomeActivity : AppCompatActivity() {
     private val searchHandler = Handler(Looper.getMainLooper())
     private var searchBox: LinearLayout? = null
     private val searchRun = Runnable { runCatalogSearch() }
+    private var pendingVoiceInput: ((String) -> Unit)? = null
+    private val voiceSearchLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val target = pendingVoiceInput
+        pendingVoiceInput = null
+        if (result.resultCode == RESULT_OK) {
+            val spoken = VoiceSearchHelper.extractBestQuery(result.data)
+            if (!spoken.isNullOrBlank()) target?.invoke(spoken)
+            else Toast.makeText(this, VoiceSearchHelper.emptyResultMessage(), Toast.LENGTH_SHORT).show()
+        }
+    }
 
     private val downloadReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -271,24 +283,67 @@ class MobileHomeActivity : AppCompatActivity() {
             setOnClickListener { onTap() }
         }
 
-    private fun searchField(hintText: String, initial: String, onQuery: (String) -> Unit): EditText =
-        EditText(this).apply {
-            hint = hintText
-            setHintTextColor(Color.parseColor("#5E5A6B"))
-            setTextColor(Color.parseColor(Glass.TEXT))
-            textSize = 15f
-            setText(initial)
+    private fun launchVoiceSearch(onText: (String) -> Unit) {
+        if (!VoiceSearchHelper.isAvailable(this)) {
+            Toast.makeText(this, VoiceSearchHelper.unavailableMessage(), Toast.LENGTH_LONG).show()
+            return
+        }
+        pendingVoiceInput = onText
+        runCatching {
+            voiceSearchLauncher.launch(VoiceSearchHelper.buildIntent())
+        }.onFailure {
+            pendingVoiceInput = null
+            Toast.makeText(this, VoiceSearchHelper.unavailableMessage(), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun searchField(hintText: String, initial: String, onQuery: (String) -> Unit): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             background = Glass.card(24, 0x22)
-            setPadding(dp(18), dp(12), dp(18), dp(12))
+            setPadding(dp(16), dp(4), dp(8), dp(4))
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
                 leftMargin = dp(16); rightMargin = dp(16); topMargin = dp(4)
             }
+        }
+        val input = EditText(this).apply {
+            hint = hintText
+            setHintTextColor(Color.parseColor("#A8B2C5"))
+            setTextColor(Color.parseColor(Glass.TEXT))
+            textSize = 15f
+            background = null
+            setSingleLine(true)
+            setText(initial)
+            setPadding(dp(2), dp(10), dp(8), dp(10))
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            contentDescription = hintText
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
                 override fun afterTextChanged(s: Editable?) = onQuery(s?.toString().orEmpty())
             })
         }
+        val micBtn = ImageView(this).apply {
+            setImageResource(R.drawable.ic_mic)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            background = Glass.card(18, 0x33)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            contentDescription = "Voice search"
+            isFocusable = true
+            isClickable = true
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+            setOnClickListener {
+                launchVoiceSearch { spoken ->
+                    input.setText(spoken)
+                    input.setSelection(spoken.length)
+                }
+            }
+        }
+        row.addView(input)
+        row.addView(micBtn)
+        return row
+    }
 
     private class PosterVH(val card: View, val art: ImageView, val name: TextView) : RecyclerView.ViewHolder(card)
 

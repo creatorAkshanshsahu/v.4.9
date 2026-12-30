@@ -16,11 +16,17 @@
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
                     <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Search"
                         android:textColor="@color/text" android:textSize="26sp" android:fontFamily="@font/sora_bold"/>
+                    <TextView android:id="@+id/searchVoiceBtn" android:layout_width="wrap_content" android:layout_height="36dp"
+                        android:gravity="center" android:paddingStart="12dp" android:paddingEnd="14dp" android:text="Voice"
+                        android:drawableStart="@drawable/ic_mic" android:drawablePadding="6dp"
+                        android:textColor="@color/text" android:textSize="12sp" android:fontFamily="@font/sora_semibold"
+                        android:background="@drawable/monolith_glass_pill" android:clickable="true" android:focusable="true"
+                        android:contentDescription="Voice search" android:layout_marginEnd="8dp"/>
                     <TextView android:id="@+id/mobileSearchClose" android:layout_width="wrap_content" android:layout_height="36dp"
                         android:gravity="center" android:paddingStart="14dp" android:paddingEnd="14dp" android:text="✕  Close"
                         android:textColor="@color/text" android:textSize="12sp" android:fontFamily="@font/sora_semibold"
                         android:background="@drawable/monolith_glass_pill" android:clickable="true" android:focusable="true"
-                        android:visibility="gone"/>
+                        android:contentDescription="Close search" android:visibility="gone"/>
                 </LinearLayout>
                 <LinearLayout android:id="@+id/mobileSearchRow" android:layout_width="match_parent" android:layout_height="50dp"
                     android:layout_marginTop="12dp" android:layout_marginBottom="6dp" android:orientation="horizontal"
@@ -32,11 +38,15 @@
                         android:textColorHint="@color/text_faint" android:textSize="15sp"
                         android:fontFamily="@font/sora_regular" android:singleLine="true"
                         android:imeOptions="actionSearch|flagNoExtractUi" android:inputType="text"/>
+                    <ImageView android:id="@+id/mobileSearchVoice" android:layout_width="34dp" android:layout_height="34dp"
+                        android:padding="7dp" android:src="@drawable/ic_mic" android:scaleType="centerInside"
+                        android:background="@drawable/circle_glass" android:clickable="true" android:focusable="true"
+                        android:contentDescription="Voice search" android:layout_marginEnd="4dp"/>
                     <TextView android:id="@+id/mobileSearchClear" android:layout_width="wrap_content" android:layout_height="34dp"
                         android:gravity="center" android:paddingStart="10dp" android:paddingEnd="10dp"
                         android:text="Clear" android:textColor="@color/text_dim" android:textSize="12sp"
                         android:fontFamily="@font/sora_semibold" android:clickable="true" android:focusable="true"
-                        android:visibility="gone"/>
+                        android:contentDescription="Clear search" android:visibility="gone"/>
                 </LinearLayout>
                 <TextView android:id="@+id/searchQuery" android:layout_width="match_parent" android:layout_height="56dp"
                     android:layout_marginTop="14dp" android:layout_marginBottom="14dp" android:gravity="center_vertical"
@@ -90,15 +100,26 @@
         <LinearLayout android:id="@+id/playerInfoDock" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_gravity="bottom|start" android:layout_marginStart="28dp" android:layout_marginEnd="28dp"
             android:layout_marginBottom="22dp" android:orientation="vertical">
-            <LinearLayout android:id="@+id/infoActions" android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:layout_marginBottom="10dp" android:orientation="horizontal" android:gravity="center_vertical|end" android:visibility="gone">
-                <TextView android:id="@+id/infoGuideAction" style="@style/Widget.AKTV.PlayerAction" android:text="GUIDE"/>
-                <TextView android:id="@+id/infoSourceAction" style="@style/Widget.AKTV.PlayerAction" android:text="SOURCE"/>
-                <TextView android:id="@+id/infoAudioAction" style="@style/Widget.AKTV.PlayerAction" android:text="AUDIO"/>
-                <TextView android:id="@+id/infoAtmosAction" style="@style/Widget.AKTV.PlayerAction" android:text="ATMOS: ON"/>
-                <TextView android:id="@+id/infoQualityAction" style="@style/Widget.AKTV.PlayerAction" android:text="QUALITY"/>
-                <TextView android:id="@+id/infoRetryAction" style="@style/Widget.AKTV.PlayerAction" android:text="RETRY"/>
-            </LinearLayout>
+            <HorizontalScrollView android:id="@+id/infoActions" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp" android:fillViewport="true" android:scrollbars="none"
+                android:clipChildren="false" android:clipToPadding="false"
+                android:paddingTop="2dp" android:paddingBottom="2dp"
+                android:overScrollMode="never" android:focusable="false" android:visibility="gone">
+                <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:clipChildren="false" android:clipToPadding="false"
+                    android:orientation="horizontal" android:gravity="center_vertical|end">
+                    <TextView android:id="@+id/infoGuideAction" style="@style/Widget.AKTV.PlayerAction" android:text="GUIDE"/>
+                    <TextView android:id="@+id/infoSourceAction" style="@style/Widget.AKTV.PlayerAction" android:text="SOURCE"/>
+                    <TextView android:id="@+id/infoAudioAction" style="@style/Widget.AKTV.PlayerAction" android:text="AUDIO"/>
+                    <TextView android:id="@+id/infoAtmosAction" style="@style/Widget.AKTV.PlayerAction" android:text="ATMOS: ON"/>
+                    <TextView android:id="@+id/infoQualityAction" style="@style/Widget.AKTV.PlayerAction" android:text="QUALITY"/>
+                    <TextView android:id="@+id/infoMuteAction" style="@style/Widget.AKTV.PlayerAction" android:text="MUTE"
+                        android:contentDescription="Mute or unmute live playback"/>
+                    <TextView android:id="@+id/infoAspectAction" style="@style/Widget.AKTV.PlayerAction" android:text="FIT"
+                        android:contentDescription="Cycle video aspect ratio and screen fit"/>
+                    <TextView android:id="@+id/infoRetryAction" style="@style/Widget.AKTV.PlayerAction" android:text="RETRY"/>
+                </LinearLayout>
+            </HorizontalScrollView>
             <LinearLayout android:id="@+id/infoCard" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:orientation="horizontal" android:gravity="center_vertical" android:minWidth="420dp" android:paddingStart="20dp" android:paddingEnd="24dp"
             android:paddingTop="16dp" android:paddingBottom="16dp" android:alpha="0">
