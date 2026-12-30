@@ -147,8 +147,8 @@ class HomePreviewTest {
                                 val titles = listOf("The Last Horizon", "Night Signal", "Paper Skies", "Velocity")
                                 val ratings = listOf("★ 8.1  |  2026", "★ 7.4  |  2026", "★ 6.9  |  2025", "★ 8.8  |  2026")
                                 tile.findViewById<TextView>(R.id.posterName).apply {
-                                    text = titles[index % 4]; textSize = if (compact) 13f else 18f; setTextColor(Color.WHITE)
-                                    background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(colors[index % 4], 0xFF12060E.toInt()))
+                                    text = titles[index % 4]
+                                    visibility = View.GONE
                                 }
                                 tile.findViewById<ImageView>(R.id.poster).setImageResource(listOf(
                                     R.drawable.home_hero_cinematic, R.drawable.home_nature_art,
@@ -157,7 +157,7 @@ class HomePreviewTest {
                                 tile.findViewById<TextView>(R.id.posterMeta).text = ratings[index % 4]
                                 tile.findViewById<TextView>(R.id.posterRank).apply {
                                     visibility = if (position == 0) View.VISIBLE else View.GONE
-                                    text = (index + 1).toString()
+                                    text = "#${index + 1}"
                                 }
                             } else {
                                 val cardColor = colors[index % 5]

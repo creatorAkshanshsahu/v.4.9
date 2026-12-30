@@ -111,14 +111,14 @@ internal object HomeChrome {
         root.findViewById<View>(R.id.topBar).visibility = View.GONE
         root.findViewById<View>(R.id.librarySummary).visibility = View.GONE
 
-        // Single full edge-to-edge hero banner on both TV and phone (balanced so two shelf rows peek cleanly below).
+        // Single full edge-to-edge hero banner balanced so header + hero + one complete shelf row fit cleanly on TV.
         val portraitPhone = m.phone && screenHeight > screenWidth
         val heroHeight = (screenHeight * when {
             portraitPhone -> 0.34f
             m.phone && m.compact -> 0.37f
             m.phone -> 0.35f
-            m.compact -> 0.50f
-            else -> 0.53f
+            m.compact -> 0.42f
+            else -> 0.41f
         }).toInt().coerceAtLeast(px(160))
         root.findViewById<View>(R.id.heroArea).apply {
             layoutParams.height = heroHeight
@@ -156,7 +156,7 @@ internal object HomeChrome {
             }
         }
         root.findViewById<TextView>(R.id.heroTitle).apply {
-            textSize = when { m.compact -> 20f; m.phone -> 24f; else -> 30f }
+            textSize = when { m.compact -> 19f; m.phone -> 24f; else -> 28f }
             maxLines = 2
         }
         root.findViewById<TextView>(R.id.heroBadge).apply {
@@ -196,7 +196,7 @@ internal object HomeChrome {
                 layoutParams.width = s; layoutParams.height = s
             }
         }
-        root.findViewById<RecyclerView>(R.id.rows).setPadding(0, px(8), 0, px(10))
+        root.findViewById<RecyclerView>(R.id.rows).setPadding(0, px(6), 0, px(12))
         (root.findViewById<View>(R.id.status).layoutParams as LinearLayout.LayoutParams).marginStart = px(if (m.compact) 12 else 16)
         root.requestLayout()
         return m
@@ -242,7 +242,7 @@ internal object HomeChrome {
             }
             tile.findViewById<View>(R.id.poster)?.let { img -> Ui.clipRounded(img, 18f) }
             tile.findViewById<TextView>(R.id.posterRank)?.apply {
-                textSize = if (compact) 34f else 40f
+                textSize = if (compact) 10f else 10.5f
             }
             tile.findViewById<TextView>(R.id.posterTitle)?.textSize = if (compact) 11f else 12f
             tile.findViewById<TextView>(R.id.posterMeta)?.textSize = if (compact) 9f else 10f

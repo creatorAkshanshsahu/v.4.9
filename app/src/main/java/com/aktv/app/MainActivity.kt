@@ -515,6 +515,7 @@ class MainActivity : AppCompatActivity() {
             runCatching { CrashLog.record(this, t) }
             runCatching { showCrashScreen(noteFor("onCreate", t)) }.onFailure { finish() }
         }
+        handleIncomingSearchIntent(intent)
     }
 
     private fun noteFor(where: String, error: Throwable) =
@@ -651,7 +652,7 @@ class MainActivity : AppCompatActivity() {
         // Liquid-glass player controls: frosted ink at rest, STREAMR aurora + white rim on focus, springy lift.
         listOf(infoGuideAction, infoSourceAction, infoAudioAction, infoAtmosAction, infoQualityAction, infoMuteAction, infoAspectAction, infoRetryAction).forEach { action ->
             action.background = getDrawable(R.drawable.player_action)
-            action.setTextColor(Accent.TEXT)
+            action.setTextColor(getColorStateList(R.color.player_action_text))
             action.setOnFocusChangeListener { v, focused ->
                 (v as? TextView)?.setTextColor(if (focused) 0xFF08080C.toInt() else Accent.TEXT)
                 v.animate().scaleX(if (focused) 1.06f else 1f).scaleY(if (focused) 1.06f else 1f).setDuration(120).start()
@@ -1301,15 +1302,15 @@ class MainActivity : AppCompatActivity() {
         val dm = resources.displayMetrics
         HomeChrome.apply(findViewById(R.id.home), dm.widthPixels, dm.heightPixels, dp, vodTab)
         if (!BuildConfig.MOBILE) {
-            // Preserve spatial top bar clearance and symmetric 20dp margins across tab switches
+            // Balanced TV hero height: top header bar sits above content as its own row so zero overlap occurs.
             findViewById<View>(R.id.heroArea)?.let { ha ->
                 ha.layoutParams = ha.layoutParams.apply {
-                    height = (dm.heightPixels * 0.53f).toInt().coerceAtLeast((260f * dp).toInt())
+                    height = (dm.heightPixels * 0.41f).toInt().coerceIn((200f * dp).toInt(), (268f * dp).toInt())
                 }
                 (ha.layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
                     marginStart = (20f * dp).toInt()
                     marginEnd = (20f * dp).toInt()
-                    topMargin = (62f * dp).toInt()
+                    topMargin = (8f * dp).toInt()
                 }
             }
             (rowsView.layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
@@ -1744,13 +1745,13 @@ class MainActivity : AppCompatActivity() {
             android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
             intArrayOf(0xFF191920.toInt(), 0xFF111115.toInt(), 0xFF070709.toInt())
         )
-        // Full-width symmetric spatial rounded hero card sitting cleanly BELOW the single top section bar
+        // Full-width symmetric spatial rounded hero card sitting cleanly BELOW the opaque top section bar
         findViewById<View>(R.id.heroArea)?.let { ha ->
             ha.layoutParams = ha.layoutParams.apply {
-                height = (resources.displayMetrics.heightPixels * 0.53f).toInt().coerceAtLeast((260f * dp).toInt())
+                height = (resources.displayMetrics.heightPixels * 0.41f).toInt().coerceIn((200f * dp).toInt(), (268f * dp).toInt())
             }
             (ha.layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
-                marginStart = (20f * dp).toInt(); marginEnd = (20f * dp).toInt(); topMargin = (62f * dp).toInt()
+                marginStart = (20f * dp).toInt(); marginEnd = (20f * dp).toInt(); topMargin = (8f * dp).toInt()
             }
         }
         findViewById<View>(R.id.heroMedia)?.apply {
@@ -1763,7 +1764,7 @@ class MainActivity : AppCompatActivity() {
             foreground = getDrawable(R.drawable.hero_focus_ring)
             nextFocusLeftId = View.NO_ID
         }
-        heroText.setPadding((28f * dp).toInt(), heroText.paddingTop, (28f * dp).toInt(), (22f * dp).toInt())
+        heroText.setPadding((24f * dp).toInt(), (10f * dp).toInt(), (24f * dp).toInt(), (16f * dp).toInt())
         findViewById<TextView>(R.id.heroBadge)?.apply {
             background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = 100f * dp
@@ -1786,13 +1787,20 @@ class MainActivity : AppCompatActivity() {
             setPadding((4f * dp).toInt(), rowsView.paddingTop, (18f * dp).toInt(), rowsView.paddingBottom)
         }
 
-        // Build steary.com + slothui.com Top Spatial Frosted Glass Bar inside lumaHeroTopOverlay
+        // Build opaque top header bar inside lumaHeroTopOverlay (dedicated layout row above hero/shelves)
         lumaTopPills.clear()
         findViewById<LinearLayout>(R.id.lumaHeroTopOverlay)?.apply {
             visibility = View.VISIBLE
             removeAllViews()
             gravity = Gravity.CENTER_VERTICAL
-            setPadding((14f * dp).toInt(), (14f * dp).toInt(), (14f * dp).toInt(), (8f * dp).toInt())
+            setPadding((16f * dp).toInt(), (8f * dp).toInt(), (16f * dp).toInt(), (8f * dp).toInt())
+            background = android.graphics.drawable.LayerDrawable(arrayOf(
+                android.graphics.drawable.ColorDrawable(0xF5070709.toInt()),
+                android.graphics.drawable.ColorDrawable(0x26F5D69B)
+            )).apply {
+                setLayerGravity(1, Gravity.BOTTOM or Gravity.FILL_HORIZONTAL)
+                setLayerHeight(1, (1 * dp).toInt().coerceAtLeast(1))
+            }
 
             // Realistic 3D 'S' Crest
             addView(ImageView(this@MainActivity).apply {
@@ -4611,11 +4619,11 @@ class MainActivity : AppCompatActivity() {
             val animScale = runCatching {
                 android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
             }.getOrDefault(1f)
-            if (animScale > 0f && rowsView.isAttachedToWindow) {
-                val shift = 18 * dp * dir
-                rowsView.alpha = 0.35f
+            if (!constrainedDevice && animScale > 0f && rowsView.isAttachedToWindow) {
+                val shift = 14 * dp * dir
+                rowsView.alpha = 0.55f
                 rowsView.translationY = shift
-                rowsView.animate().alpha(1f).translationY(0f).setDuration(200).setInterpolator(DecelerateInterpolator(1.8f)).start()
+                rowsView.animate().alpha(1f).translationY(0f).setDuration(160).setInterpolator(DecelerateInterpolator(1.8f)).start()
             } else {
                 rowsView.alpha = 1f
                 rowsView.translationY = 0f
@@ -5051,35 +5059,53 @@ class MainActivity : AppCompatActivity() {
         stopPreview()
     }
 
-    /** Use the selected film's real TMDB backdrop for a full-bleed streaming-service hero. */
+    /** Use the selected film's real TMDB backdrop (falling back to poster if backdrop fails) for a crisp hero. */
     private fun showHeroArtwork(title: Movies.Title) {
-        val artwork = title.background.ifBlank { title.poster }.let {
+        val primary = title.background.ifBlank { title.poster }.let {
             if (lowEnd || television) it.replace("/w1280/", "/w780/") else it
         }
-        if (artwork.isBlank()) {
+        val fallback = title.poster.takeIf { it.isNotBlank() && it != title.background }?.let {
+            if (lowEnd || television) it.replace("/w500/", "/w342/") else it
+        }
+        if (primary.isBlank()) {
             heroBackdrop.setImageDrawable(null)
             heroBackdrop.visibility = View.GONE
             return
         }
         heroBackdrop.animate().cancel()
         heroBackdrop.visibility = View.VISIBLE; heroBackdrop.alpha = 1f
-        val pushIn = if (lowEnd) 1f else 1.035f
-        heroBackdrop.scaleX = pushIn; heroBackdrop.scaleY = pushIn
-        heroBackdrop.load(artwork) {
-            crossfade(360)
+        if (constrainedDevice) {
+            heroBackdrop.scaleX = 1f; heroBackdrop.scaleY = 1f
+        } else {
+            val pushIn = 1.035f
+            heroBackdrop.scaleX = pushIn; heroBackdrop.scaleY = pushIn
+        }
+        heroBackdrop.load(primary) {
+            crossfade(if (constrainedDevice) 0 else 280)
             listener(onSuccess = { _, _ ->
-                if ((heroTile as? Tile.Mv)?.m?.imdb == title.imdb && !heroCollapsed) {
+                if (!constrainedDevice && (heroTile as? Tile.Mv)?.m?.imdb == title.imdb && !heroCollapsed) {
                     heroBackdrop.animate().alpha(1f).scaleX(1f).scaleY(1f)
-                        .setDuration(if (lowEnd) 280 else 700).setInterpolator(DecelerateInterpolator(1.4f)).start()
+                        .setDuration(600).setInterpolator(DecelerateInterpolator(1.4f)).start()
                 }
             }, onError = { _, _ ->
-                if ((heroTile as? Tile.Mv)?.m?.imdb == title.imdb) {
+                if ((heroTile as? Tile.Mv)?.m?.imdb != title.imdb) return@listener
+                if (fallback != null) {
+                    heroBackdrop.load(fallback) {
+                        crossfade(false)
+                        listener(onError = { _, _ ->
+                            if ((heroTile as? Tile.Mv)?.m?.imdb == title.imdb) {
+                                heroBackdrop.setImageDrawable(null)
+                                heroBackdrop.visibility = View.GONE
+                            }
+                        })
+                    }
+                } else {
                     heroBackdrop.setImageDrawable(null)
                     heroBackdrop.visibility = View.GONE
                 }
             })
         }
-        heroOrb.animate().alpha(0.30f).setDuration(420).setInterpolator(DecelerateInterpolator()).start()
+        heroOrb.animate().alpha(0.24f).setDuration(if (constrainedDevice) 0 else 360).setInterpolator(DecelerateInterpolator()).start()
     }
     private fun fillHero(t: Tile?) {
         heroPulse?.cancel(); heroPulse = null; heroDot.alpha = 1f
@@ -7569,7 +7595,12 @@ class MainActivity : AppCompatActivity() {
                 if (tab != 0) { switchTab(0); return true }
             }
         }
-        if (layer.visibility != View.VISIBLE && e.action == KeyEvent.ACTION_DOWN && e.keyCode == KeyEvent.KEYCODE_SEARCH) { openSearch(); return true }
+        if (layer.visibility != View.VISIBLE && e.action == KeyEvent.ACTION_DOWN) {
+            when (e.keyCode) {
+                KeyEvent.KEYCODE_SEARCH -> { openSearch(); return true }
+                KeyEvent.KEYCODE_VOICE_ASSIST, KeyEvent.KEYCODE_ASSIST -> { launchVoiceSearch(); return true }
+            }
+        }
         if (layer.visibility != View.VISIBLE && e.action == KeyEvent.ACTION_DOWN && e.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
             val f = currentFocus
             if (f != null && isInside(f, rowsView)) {
@@ -7735,6 +7766,37 @@ class MainActivity : AppCompatActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus && ::layer.isInitialized) {
             if (layer.visibility == View.VISIBLE) ImmersiveUi.hide(window) else ImmersiveUi.show(window)
+        }
+    }
+
+    override fun onSearchRequested(): Boolean {
+        if (layer.visibility != View.VISIBLE && intro.visibility != View.VISIBLE) {
+            launchVoiceSearch()
+            return true
+        }
+        return super.onSearchRequested()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingSearchIntent(intent)
+    }
+
+    private fun handleIncomingSearchIntent(intent: Intent?) {
+        if (intent == null || crashScreen || !::rowsView.isInitialized) return
+        val action = intent.action ?: return
+        if (action == Intent.ACTION_SEARCH || action == Intent.ACTION_VOICE_COMMAND ||
+            action == "com.google.android.gms.actions.SEARCH_ACTION"
+        ) {
+            val q = intent.getStringExtra(android.app.SearchManager.QUERY)?.trim().orEmpty()
+            if (q.isNotEmpty()) {
+                applyVoiceSearchQuery(q)
+            } else if (action == Intent.ACTION_VOICE_COMMAND) {
+                launchVoiceSearch()
+            } else {
+                openSearch()
+            }
         }
     }
 
@@ -8535,11 +8597,13 @@ class MainActivity : AppCompatActivity() {
         stopPreview()
     }
     private fun scheduleMoviePreview(m: Movies.Title) {
-        stopPreview(destroyWebView = false)
-        if (constrainedDevice || safeMode || heroCollapsed || searchShown || layer.visibility == View.VISIBLE || m.tmdb <= 0) return
+        stopPreview(destroyWebView = constrainedDevice)
+        if (safeMode || heroCollapsed || searchShown || layer.visibility == View.VISIBLE || m.tmdb <= 0) return
         if (m.imdb.startsWith("dl:") || m.imdb.startsWith("xtream_")) return
         if (tab !in setOf(0, 3, 4, 8)) return
-        ui.postDelayed(previewRunnable, 1_550L)
+        // Allow muted background hero trailers on all TVs (longer idle debounce on 2 GB TVs so fast DPAD browsing stays smooth).
+        val delayMs = if (constrainedDevice) 2_200L else 1_550L
+        ui.postDelayed(previewRunnable, delayMs)
     }
     private fun stopPreview(destroyWebView: Boolean = true) {
         ui.removeCallbacks(previewRunnable); previewToken++; previewJob?.cancel(true)
@@ -8731,9 +8795,9 @@ class MainActivity : AppCompatActivity() {
     private fun fallbackToStreamPreview(m: Movies.Title, token: Int) {
         if (!previewMovieIsCurrent(m, token)) return
         // Keep the static hero backdrop cleanly visible and hide the mute button if preview is unavailable.
-        releasePreviewPlayer()
+        releasePreviewPlayer(destroyWebView = true)
         findViewById<TextView>(R.id.heroMuteBtn)?.visibility = View.GONE
-        if (constrainedDevice || safeMode) {
+        if (safeMode) {
             stopPreview()
             return
         }
@@ -8758,7 +8822,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun startPreview() {
         val m = (heroTile as? Tile.Mv)?.m ?: return
-        if (constrainedDevice || safeMode || m.tmdb <= 0 || layer.visibility == View.VISIBLE || searchShown || heroCollapsed) return
+        if (safeMode || m.tmdb <= 0 || layer.visibility == View.VISIBLE || searchShown || heroCollapsed) return
         if (rowsView.scrollState != RecyclerView.SCROLL_STATE_IDLE) {
             ui.removeCallbacks(previewRunnable)
             ui.postDelayed(previewRunnable, 900L)
@@ -8923,7 +8987,7 @@ class MainActivity : AppCompatActivity() {
         val posterRank: TextView = v.findViewById(R.id.posterRank)
         val progressTrack: View? = v.findViewById(R.id.posterProgressTrack)
         val progressFill: View? = v.findViewById(R.id.posterProgressFill)
-        fun recycleImage() { poster.dispose(); poster.setImageDrawable(null) }
+        fun recycleImage() { poster.tag = null; poster.dispose(); poster.setImageDrawable(null); posterName.visibility = View.VISIBLE }
     }
     private inner class TrendingVH(v: View) : VH(v) {
         val image: ImageView = v.findViewById(R.id.trendingImage)
@@ -9147,12 +9211,28 @@ class MainActivity : AppCompatActivity() {
                     } else {
                         val img = ph?.poster ?: v.findViewById(R.id.poster)
                         val titleTv = ph?.posterTitle ?: v.findViewById(R.id.posterTitle)
-                        (ph?.posterName ?: v.findViewById(R.id.posterName)).text = t.m.name
+                        val fallbackTv = ph?.posterName ?: v.findViewById(R.id.posterName)
                         val fastPoster = StreamrApp.fastPosterUrl(t.m.poster, constrainedDevice)
-                        img.load(fastPoster) {
-                            crossfade(false)
-                            size(if (constrainedDevice) 220 else 304, if (constrainedDevice) 318 else 440)
-                            placeholder(null)
+                        fallbackTv.text = t.m.name
+                        img.tag = fastPoster
+                        if (fastPoster.isBlank()) {
+                            img.setImageDrawable(null)
+                            fallbackTv.visibility = View.VISIBLE
+                        } else {
+                            fallbackTv.visibility = View.VISIBLE
+                            img.load(fastPoster) {
+                                crossfade(false)
+                                size(if (constrainedDevice) 220 else 304, if (constrainedDevice) 318 else 440)
+                                placeholder(null)
+                                listener(
+                                    onSuccess = { _, _ ->
+                                        if (img.tag == fastPoster) fallbackTv.visibility = View.GONE
+                                    },
+                                    onError = { _, _ ->
+                                        if (img.tag == fastPoster) fallbackTv.visibility = View.VISIBLE
+                                    }
+                                )
+                            }
                         }
                         titleTv.text = t.m.name
                         titleTv.isSelected = false
@@ -9291,6 +9371,7 @@ class MainActivity : AppCompatActivity() {
             val holder = RowVH(v)
             holder.rv.apply {
                 layoutManager = SnapLayoutManager(this@MainActivity, RecyclerView.HORIZONTAL)
+                setHasFixedSize(true)
                 itemAnimator = null
                 overScrollMode = View.OVER_SCROLL_NEVER
                 isNestedScrollingEnabled = false

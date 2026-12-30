@@ -63,7 +63,7 @@ object CinemaRemoteKeyMap {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_MUTE || keyCode == KeyEvent.KEYCODE_MUTE) {
             return Action.ToggleMuteOverlay
         }
-        if (keyCode == KeyEvent.KEYCODE_SEARCH || keyCode == KeyEvent.KEYCODE_VOICE_ASSIST) {
+        if (keyCode == KeyEvent.KEYCODE_SEARCH || keyCode == KeyEvent.KEYCODE_VOICE_ASSIST || keyCode == KeyEvent.KEYCODE_ASSIST) {
             return Action.TriggerVoiceSearch
         }
         if (keyCode in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 &&

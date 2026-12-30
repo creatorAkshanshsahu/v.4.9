@@ -9,19 +9,20 @@
         <View android:layout_width="match_parent" android:layout_height="68dp" android:layout_gravity="bottom"
             android:background="@drawable/monolith_tile_scrim" android:importantForAccessibility="no"/>
         <TextView android:id="@+id/posterName" android:layout_width="match_parent" android:layout_height="match_parent"
-            android:gravity="center" android:padding="12dp" android:textColor="#FFF6F8FA" android:textSize="12sp"
-            android:fontFamily="@font/sora_semibold"/>
+            android:gravity="center" android:padding="12dp" android:background="#FF111115"
+            android:textColor="#FFF6F8FA" android:textSize="12sp" android:maxLines="3" android:ellipsize="end"
+            android:fontFamily="@font/sora_semibold" android:visibility="visible"/>
         <TextView android:id="@+id/posterRank" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_gravity="start|top" android:layout_margin="10dp"
-            android:paddingStart="8dp" android:paddingEnd="8dp" android:paddingTop="2dp" android:paddingBottom="2dp"
+            android:layout_gravity="start|top" android:layout_margin="8dp"
+            android:paddingStart="7dp" android:paddingEnd="7dp" android:paddingTop="2dp" android:paddingBottom="2dp"
             android:background="@drawable/monolith_glass_pill"
-            android:includeFontPadding="false" android:textColor="#FFE8B86D" android:textSize="11sp"
+            android:includeFontPadding="false" android:textColor="#FFE8B86D" android:textSize="10.5sp"
             android:fontFamily="@font/sora_bold" android:visibility="gone"/>
         <TextView android:id="@+id/posterPlayBadge" android:layout_width="28dp" android:layout_height="28dp"
             android:layout_gravity="end|bottom" android:layout_margin="10dp" android:gravity="center"
             android:background="@drawable/monolith_hero_play" android:text="▶" android:textColor="#070709"
             android:textSize="10sp" android:fontFamily="@font/sora_bold" android:includeFontPadding="false"
-            android:importantForAccessibility="no"/>
+            android:visibility="gone" android:importantForAccessibility="no"/>
         <LinearLayout android:id="@+id/posterProgressTrack" android:layout_width="match_parent" android:layout_height="3dp"
             android:layout_gravity="bottom" android:orientation="horizontal" android:weightSum="1"
             android:background="#33FFFFFF" android:visibility="gone">

@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Left-to-right smoked obsidian vignette so hero text & trailer blend seamlessly -->
+    <!-- Left-to-right smoked obsidian vignette so hero text stays crisp while backdrop glows vibrantly -->
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="0"
-                android:startColor="#F2070709"
-                android:centerColor="#80070709"
-                android:centerX="0.44"
-                android:endColor="#10070709"/>
+                android:startColor="#DB070709"
+                android:centerColor="#54070709"
+                android:centerX="0.40"
+                android:endColor="#05070709"/>
         </shape>
     </item>
     <!-- Bottom-to-top fade into #070709 Deep Obsidian Slate ground -->
@@ -16,9 +16,9 @@
         <shape android:shape="rectangle">
             <gradient
                 android:angle="90"
-                android:startColor="#FF070709"
-                android:centerColor="#6E070709"
-                android:centerY="0.35"
+                android:startColor="#EE070709"
+                android:centerColor="#48070709"
+                android:centerY="0.32"
                 android:endColor="#00070709"/>
         </shape>
     </item>
