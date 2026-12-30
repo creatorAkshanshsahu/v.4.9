@@ -66,10 +66,14 @@ internal object UpdateManifest {
 
     /**
      * The `apks` key in update.json for this exact build: the TV app keeps `arm32`/`arm64`, the
-     * mobile edition reads `mobile-arm32`/`mobile-arm64`, so each app updates to its own file.
+     * mobile edition reads `mobile-arm32`/`mobile-arm64`, and the Cinema Movie-Only TV edition
+     * reads `cinema-arm32`/`cinema-arm64`, so each app updates to its own file.
      */
-    fun assetKey(abis: List<String> = Build.SUPPORTED_ABIS.toList()): String =
-        (if (BuildConfig.MOBILE) "mobile-" else "") + abiTag(abis)
+    fun assetKey(abis: List<String> = Build.SUPPORTED_ABIS.toList()): String = when {
+        BuildConfig.CINEMA_ONLY -> "cinema-"
+        BuildConfig.MOBILE -> "mobile-"
+        else -> ""
+    } + abiTag(abis)
 
     fun parse(body: String, abi: String = abiTag()): UpdateRelease? {
         if (body.isBlank() || body.length > 64 * 1024) return null

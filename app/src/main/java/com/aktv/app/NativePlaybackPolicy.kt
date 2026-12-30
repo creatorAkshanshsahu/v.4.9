@@ -11,9 +11,13 @@ import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import com.aktv.app.playback.BufferingProfile
+import com.aktv.app.sync.AudioSyncProcessor
 import java.util.Locale
 
 /** Device playback choices, not network/DRM bypasses. Secure-decoder requirements are always retained. */
@@ -103,8 +107,27 @@ internal object NativePlaybackPolicy {
         }
     }
 
-    fun renderers(context: Context, profile: Profile): DefaultRenderersFactory =
-        DefaultRenderersFactory(context)
+    fun renderers(
+        context: Context,
+        profile: Profile,
+        audioSyncProcessor: AudioSyncProcessor? = null
+    ): DefaultRenderersFactory {
+        val factory = if (audioSyncProcessor != null) {
+            object : DefaultRenderersFactory(context) {
+                override fun buildAudioSink(
+                    context: Context,
+                    enableFloatOutput: Boolean,
+                    enableAudioTrackPlaybackParams: Boolean
+                ): AudioSink = DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf(audioSyncProcessor))
+                    .build()
+            }
+        } else {
+            DefaultRenderersFactory(context)
+        }
+        return factory
             .setEnableDecoderFallback(true)
             // Software audio decoders (FFmpeg) fill the gaps platform decoders leave — Dolby AC-3 /
             // E-AC-3 and DTS on phones without those licenses — instead of a silent picture.
@@ -115,6 +138,7 @@ internal object NativePlaybackPolicy {
                 val dvSafe = dolbyVisionFallbackSelector(MediaCodecSelector.DEFAULT)
                 setMediaCodecSelector(if (profile.softwareFirst) softwarePreferred(dvSafe) else dvSafe)
             }
+    }
 
     /** Short codec name for the audio menus: shared by the live player and the VOD player. */
     fun audioCodecLabel(mime: String): String = when (mime) {
@@ -192,9 +216,17 @@ internal object NativePlaybackPolicy {
         profile: Profile,
         hindi: Boolean,
         preferDolbyVision: Boolean = isDolbyVisionEnabled(context) && supportsDolbyVision(),
-        preferAtmosAudio: Boolean = false
-    ): DefaultTrackSelector =
-        DefaultTrackSelector(context, AdaptiveTrackSelection.Factory(4_000, 12_000, 12_000, 0.78f)).apply {
+        preferAtmosAudio: Boolean = false,
+        constrainedTv: Boolean = false
+    ): DefaultTrackSelector {
+        val tier = BufferingProfile.tierFor(
+            tv = profile.allowReportedCapabilityExceedance,
+            constrainedTv = constrainedTv,
+            lowMemory = profile.maxBitrate <= 4_000_000 && profile.maxBitrate > 1_500_000,
+            compatible = profile.softwareFirst
+        )
+        val abrFactory = BufferingProfile.buildAbrFactory(BufferingProfile.specFor(tier))
+        return DefaultTrackSelector(context, abrFactory).apply {
             val videoMimes = when {
                 preferDolbyVision -> arrayOf(MimeTypes.VIDEO_DOLBY_VISION, MimeTypes.VIDEO_H265, MimeTypes.VIDEO_H264)
                 profile.preferAvc -> arrayOf(MimeTypes.VIDEO_H264)
@@ -229,9 +261,16 @@ internal object NativePlaybackPolicy {
                 .setExceedVideoConstraintsIfNecessary(true)
                 .setExceedRendererCapabilitiesIfNecessary(profile.allowReportedCapabilityExceedance))
         }
+    }
 
-    fun buffers(profile: Profile) = DefaultLoadControl.Builder()
-        .setBufferDurationsMs(profile.minBufferMs, profile.maxBufferMs, 400, 1_250)
-        .setBackBuffer(0, false).setTargetBufferBytes(profile.bufferBytes)
-        .setPrioritizeTimeOverSizeThresholds(true).build()
+    fun buffers(profile: Profile, constrainedTv: Boolean = false): DefaultLoadControl {
+        // On constrained / 14 MB TVs, byte ceiling wins over time thresholds to prevent 4K HEVC OOM.
+        val prioritizeTime = !constrainedTv && profile.bufferBytes > 14 * 1024 * 1024
+        return DefaultLoadControl.Builder()
+            .setBufferDurationsMs(profile.minBufferMs, profile.maxBufferMs, 400, 1_250)
+            .setBackBuffer(0, false)
+            .setTargetBufferBytes(profile.bufferBytes)
+            .setPrioritizeTimeOverSizeThresholds(prioritizeTime)
+            .build()
+    }
 }

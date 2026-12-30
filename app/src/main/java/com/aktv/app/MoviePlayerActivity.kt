@@ -42,6 +42,10 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.DefaultTimeBar
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.TrackSelectionDialogBuilder
+import com.aktv.app.remote.CinemaRemoteKeyMap
+import com.aktv.app.sync.AudioSyncProcessor
+import com.aktv.app.sync.AudioSyncStore
+import com.aktv.app.sync.FramerateDriftHint
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
@@ -147,6 +151,12 @@ class MoviePlayerActivity : Activity() {
     private val constrainedTv by lazy { NativePlaybackPolicy.isConstrainedTv(this) }
     private val recovery = VodRecovery()
     private val spatialAudio by lazy { SpatialAudioEngine(this) }
+    private val audioSyncProcessor = AudioSyncProcessor()
+    private val driftHint = FramerateDriftHint()
+    private var syncPill: TextView? = null
+    private var syncDrawerDialog: Dialog? = null
+    private var lastResolvedSyncKey: AudioSyncStore.SyncKey? = null
+    private var syncManuallyAdjustedKey: AudioSyncStore.SyncKey? = null
     private val sourceRecovery = VodStartupPolicy()
     /** One probe per provider per playback session; retries reuse the order it produced. */
     private val probed = HashSet<FrostProvider>()
@@ -507,6 +517,11 @@ class MoviePlayerActivity : Activity() {
         // Panchayat-style bottom-right utility pill strip: Audio · Quality · IMAX · Screen · Next · Retry
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val audioPill = button("Audio") { showQuickAudioMenu() }.also(row::addView)
+        button("Lip-Sync") { showAudioSyncDrawer() }.also {
+            syncPill = it
+            row.addView(it)
+        }
+        updateSyncPillLabel()
         val qualityPill = button("Quality") { showQualityDialog() }.also(row::addView)
         lateinit var imaxPill: TextView
         imaxPill = button(if (imaxMode) "IMAX: On" else "IMAX") {
@@ -1110,7 +1125,7 @@ class MoviePlayerActivity : Activity() {
                     preferAvc = false,
                     maxBitrate = Int.MAX_VALUE,
                     maxFrameRate = Int.MAX_VALUE,
-                    bufferBytes = if (constrainedTv) 18 * 1024 * 1024 else if (television) 24 * 1024 * 1024 else maxOf(baseProfile.bufferBytes, 64 * 1024 * 1024)
+                    bufferBytes = if (constrainedTv) 14 * 1024 * 1024 else if (television) 24 * 1024 * 1024 else maxOf(baseProfile.bufferBytes, 64 * 1024 * 1024)
                 )
                 source.hevc == true || forceAsync -> baseProfile.copy(
                     synchronous = if (forceAsync) false else baseProfile.synchronous,
@@ -1121,7 +1136,7 @@ class MoviePlayerActivity : Activity() {
             }
             val preferHindi = getSharedPreferences("aktv", MODE_PRIVATE).getString("preferred_audio_lang", "hi") != "en" ||
                 source.language.contains("Hindi", true)
-            val selector = FrostMedia.tracks(this, profile, preferHindi).apply {
+            val selector = FrostMedia.tracks(this, profile, preferHindi, constrainedTv = constrainedTv).apply {
                 val b = buildUponParameters()
                 if (dvOn) {
                     // Non-DV TVs safely decode DV streams via NativePlaybackPolicy.dolbyVisionFallbackSelector (HEVC/AVC base layer)
@@ -1142,11 +1157,19 @@ class MoviePlayerActivity : Activity() {
                 setParameters(b)
             }
             val loadControl = if (isUltraHd) {
-                FrostMedia.ultraHdBuffers(profile)
+                FrostMedia.ultraHdBuffers(profile, constrainedTv = constrainedTv)
             } else {
-                FrostMedia.buffers(profile, fastFirstFrame = source.format == VodFormat.MP4)
+                FrostMedia.buffers(profile, fastFirstFrame = source.format == VodFormat.MP4, constrainedTv = constrainedTv)
             }
-            val owner = ExoPlayer.Builder(this, NativePlaybackPolicy.renderers(this, profile))
+            // Apply persisted per-(title, server, language) lip-sync offset before creating ExoPlayer.
+            val initialSyncKey = currentSyncKey(source)
+            lastResolvedSyncKey = initialSyncKey
+            syncManuallyAdjustedKey = null
+            val savedSyncMs = AudioSyncStore.resolveOffsetMs(this, initialSyncKey)
+            audioSyncProcessor.setOffsetMs(savedSyncMs)
+            driftHint.reset()
+            updateSyncPillLabel()
+            val owner = ExoPlayer.Builder(this, NativePlaybackPolicy.renderers(this, profile, audioSyncProcessor))
                 .setTrackSelector(selector).setLoadControl(loadControl)
                 .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build()
             player = owner; view.player = owner
@@ -1312,6 +1335,7 @@ class MoviePlayerActivity : Activity() {
             if (player !== owner) return
             val prefLang = prefs.getString("preferred_audio_lang", "hi").orEmpty().ifBlank { "hi" }
             val preferHindi = prefLang.equals("hi", true) || prefLang.equals("hin", true)
+            var switchedToHindi = false
             if (preferHindi) {
                 val audioGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
                 val alreadyHindi = audioGroups.any { g ->
@@ -1340,10 +1364,18 @@ class MoviePlayerActivity : Activity() {
                                     .setPreferredAudioLanguages("hi", "hin", "hi-IN")
                                     .addOverride(TrackSelectionOverride(g.mediaTrackGroup, listOf(idx)))
                                     .build()
+                                switchedToHindi = true
                                 break@outer
                             }
                         }
                     }
+                }
+            }
+            val selectedLangOverride = if (switchedToHindi) "hi" else selectedAudioLangCode(tracks)
+            if (selectedLangOverride != null) {
+                val resolvedKey = currentSyncKey(currentSource, selectedLangOverride)
+                if (resolvedKey != lastResolvedSyncKey && resolvedKey != syncManuallyAdjustedKey) {
+                    applyPersistedSyncOffset(selectedLangOverride)
                 }
             }
             val minimum = if (television || isUltraHdSource(currentSource)) C.FORMAT_EXCEEDS_CAPABILITIES else C.FORMAT_HANDLED
@@ -1775,6 +1807,7 @@ class MoviePlayerActivity : Activity() {
         panel.addView(firstSettingRow)
         panel.addView(settingRow("Quality", currentQualityDisplay()) { showQualityDialog() })
         panel.addView(settingRow("Audio", currentAudioDisplay()) { showQuickAudioMenu() })
+        panel.addView(settingRow("Lip-Sync", AudioSyncStore.formatBadge(audioSyncProcessor.getOffsetMs())) { showAudioSyncDrawer() })
         panel.addView(settingRow("Subtitle", currentSubtitleDisplay()) {
             val owner = player
             if (owner == null || owner.currentTracks.groups.none { it.type == C.TRACK_TYPE_TEXT }) {
@@ -3254,6 +3287,7 @@ class MoviePlayerActivity : Activity() {
                             else -> if (langCode.isNotBlank() && langCode != "und") b.setPreferredAudioLanguage(langCode)
                         }
                         owner.trackSelectionParameters = b.build()
+                        applyPersistedSyncOffset(chosenPref)
                         Toast.makeText(this, "Audio: $trackDisplay", Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -3274,6 +3308,9 @@ class MoviePlayerActivity : Activity() {
                 }
             }
         }
+        items.add("Lip-Sync Calibration  ·  ${AudioSyncStore.formatBadge(audioSyncProcessor.getOffsetMs())}" to {
+            showAudioSyncDrawer()
+        })
         if (items.isEmpty()) {
             Toast.makeText(this, "No selectable audio tracks yet.", Toast.LENGTH_SHORT).show()
             return
@@ -3281,6 +3318,345 @@ class MoviePlayerActivity : Activity() {
         showDialog(AlertDialog.Builder(this).setTitle("Audio track / language")
             .setItems(items.map { it.first }.toTypedArray()) { _, idx -> items[idx].second() }
             .setNegativeButton("Close", null).create())
+    }
+
+    private fun normalizeAudioLang(lang: String?, label: String?): String? {
+        val cleanLang = lang?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val cleanLabel = label?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        return when {
+            cleanLang.startsWith("hi") || cleanLabel.contains("hindi") -> "hi"
+            cleanLang.startsWith("en") || cleanLabel.contains("english") -> "en"
+            cleanLang.isNotBlank() && cleanLang != "und" -> cleanLang
+            else -> null
+        }
+    }
+
+    private fun selectedAudioLangCode(tracks: Tracks): String? {
+        for (group in tracks.groups) {
+            if (group.type != C.TRACK_TYPE_AUDIO) continue
+            for (idx in 0 until group.length) {
+                if (!group.isTrackSelected(idx)) continue
+                val fmt = group.getTrackFormat(idx)
+                normalizeAudioLang(fmt.language, fmt.label)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun currentAudioLangCode(source: FrostSource? = currentSource): String {
+        val activeFmt = player?.audioFormat
+        normalizeAudioLang(activeFmt?.language, activeFmt?.label)?.let { return it }
+        player?.currentTracks?.let { selectedAudioLangCode(it)?.let { code -> return code } }
+        val srcLang = source?.language?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        if (srcLang.contains("hindi")) return "hi"
+        if (srcLang.contains("english")) return "en"
+        return prefs.getString("preferred_audio_lang", "hi").orEmpty().ifBlank { "hi" }
+    }
+
+    private fun currentSyncKey(source: FrostSource? = currentSource, langOverride: String? = null): AudioSyncStore.SyncKey {
+        val serverKey = source?.scraperName?.takeIf { it.isNotBlank() } ?: source?.provider?.id ?: provider.id
+        val lang = langOverride?.takeIf { it.isNotBlank() } ?: currentAudioLangCode(source)
+        return AudioSyncStore.SyncKey(
+            titleId = "${title.type}:${title.id}",
+            serverKey = serverKey,
+            languageCode = lang
+        )
+    }
+
+    private fun applyPersistedSyncOffset(langOverride: String? = null) {
+        val key = currentSyncKey(currentSource, langOverride)
+        lastResolvedSyncKey = key
+        syncManuallyAdjustedKey = null
+        val resolved = AudioSyncStore.resolveOffsetMs(this, key)
+        audioSyncProcessor.setOffsetMs(resolved)
+        driftHint.reset()
+        updateSyncPillLabel()
+    }
+
+    private fun updateSyncPillLabel() {
+        val pill = syncPill ?: return
+        val offset = audioSyncProcessor.getOffsetMs()
+        pill.text = when {
+            offset == 0L -> "Lip-Sync"
+            offset > 0L -> "Sync +${offset}ms"
+            else -> "Sync ${offset}ms"
+        }
+        pill.setTextColor(if (offset != 0L) 0xFFF5B942.toInt() else Color.WHITE)
+    }
+
+    /**
+     * Right-anchored live +/-25 ms Lip-Sync Calibration drawer (mirrors wireframe 03 panel 4).
+     * Leaves dimAmount = 0f so 4K video continues playing live while nudging audio timing.
+     */
+    private fun showAudioSyncDrawer() {
+        val syncKey = currentSyncKey(currentSource)
+        val langDisplay = when (syncKey.languageCode) {
+            "hi" -> "Hindi"
+            "en" -> "English"
+            else -> syncKey.languageCode.uppercase(Locale.ROOT)
+        }
+        val rajdhani = androidx.core.content.res.ResourcesCompat.getFont(this, R.font.rajdhani_bold)
+        val soraBold = androidx.core.content.res.ResourcesCompat.getFont(this, R.font.sora_bold)
+        val soraSemi = androidx.core.content.res.ResourcesCompat.getFont(this, R.font.sora_semibold)
+        val manrope = androidx.core.content.res.ResourcesCompat.getFont(this, R.font.manrope_var)
+
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = 18f * dp
+                setColor(0xEB06080E.toInt())
+                setStroke(px(1).coerceAtLeast(1), 0x66F5B942.toInt())
+            }
+            setPadding(px(20), px(18), px(20), px(18))
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(TextView(this).apply {
+            text = "Lip-Sync Calibration"
+            textSize = 18f
+            setTextColor(0xFFF8FAFC.toInt())
+            typeface = soraBold
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        val closeBtn = TextView(this).apply {
+            text = "✕"; textSize = 16f; setTextColor(0xFF94A3B8.toInt())
+            isFocusable = true; isClickable = true; setPadding(px(8), px(4), px(4), px(4))
+            setOnClickListener { syncDrawerDialog?.dismiss() }
+        }
+        header.addView(closeBtn)
+        panel.addView(header)
+
+        panel.addView(TextView(this).apply {
+            text = "${titleName.ifBlank { "Now Playing" }}  ·  ${syncKey.serverKey}  ·  Track $langDisplay"
+            textSize = 11.5f
+            setTextColor(0xFF94A3B8.toInt())
+            typeface = manrope
+            maxLines = 2
+            setPadding(0, px(4), 0, px(12))
+        })
+
+        val readoutBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                cornerRadius = 14f * dp
+                setColor(0xFF0E1320.toInt())
+                setStroke(px(1).coerceAtLeast(1), 0x44F5B942)
+            }
+            setPadding(px(16), px(14), px(16), px(14))
+        }
+        val offsetReadout = TextView(this).apply {
+            textSize = 36f
+            typeface = rajdhani
+            letterSpacing = 0.05f
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+        }
+        val offsetCaption = TextView(this).apply {
+            textSize = 11.5f
+            typeface = manrope
+            gravity = Gravity.CENTER
+            setPadding(0, px(4), 0, 0)
+        }
+        readoutBox.addView(offsetReadout)
+        readoutBox.addView(offsetCaption)
+        panel.addView(readoutBox, LinearLayout.LayoutParams(-1, -2))
+
+        val driftBanner = TextView(this).apply {
+            text = "Repeated nudges detected — possible 23.976 vs 24.000 fps progressive drift."
+            textSize = 11f
+            typeface = manrope
+            setTextColor(0xFFF59E0B.toInt())
+            background = GradientDrawable().apply {
+                cornerRadius = 10f * dp
+                setColor(0x22F59E0B)
+                setStroke(px(1).coerceAtLeast(1), 0x55F59E0B)
+            }
+            setPadding(px(10), px(7), px(10), px(7))
+            visibility = View.GONE
+        }
+        panel.addView(driftBanner, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(10) })
+
+        fun renderOffsetUi() {
+            val offsetMs = audioSyncProcessor.getOffsetMs()
+            val outputLatencyMs = AudioSyncStore.getOutputLatencyMs(this)
+            offsetReadout.text = when {
+                offsetMs > 0L -> "+$offsetMs ms"
+                else -> "$offsetMs ms"
+            }
+            offsetReadout.setTextColor(if (offsetMs == 0L) 0xFF22C55E.toInt() else 0xFFF5B942.toInt())
+            val frames = kotlin.math.abs(offsetMs) / (1000.0 / 24.0)
+            val baseCaption = when {
+                offsetMs == 0L -> "In sync · 0.0 frames @ 24 fps"
+                offsetMs > 0L -> String.format(Locale.US, "Audio delayed %.1f frames @ 24 fps", frames)
+                else -> String.format(Locale.US, "Audio advanced %.1f frames @ 24 fps", frames)
+            }
+            offsetCaption.text = if (outputLatencyMs != 0L) {
+                val signedLatency = if (outputLatencyMs > 0L) "+${outputLatencyMs}ms" else "${outputLatencyMs}ms"
+                "$baseCaption · incl. $signedLatency global"
+            } else {
+                baseCaption
+            }
+            offsetCaption.setTextColor(if (offsetMs == 0L) 0xFF94A3B8.toInt() else 0xFFE2E8F0.toInt())
+            updateSyncPillLabel()
+        }
+
+        fun applyDelta(deltaMs: Long) {
+            val next = (audioSyncProcessor.getOffsetMs() + deltaMs)
+                .coerceIn(AudioSyncProcessor.MIN_OFFSET_MS, AudioSyncProcessor.MAX_OFFSET_MS)
+            audioSyncProcessor.setOffsetMs(next)
+            syncManuallyAdjustedKey = syncKey
+            if (driftHint.recordAdjustment(deltaMs)) {
+                driftBanner.visibility = View.VISIBLE
+            }
+            renderOffsetUi()
+        }
+
+        fun resetOffset() {
+            audioSyncProcessor.setOffsetMs(0L)
+            syncManuallyAdjustedKey = syncKey
+            driftHint.reset()
+            driftBanner.visibility = View.GONE
+            renderOffsetUi()
+        }
+
+        renderOffsetUi()
+
+        val nudgeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, px(12), 0, px(12))
+        }
+        fun makeNudgeButton(label: String, active: Boolean, onClick: () -> Unit) = TextView(this).apply {
+            text = label
+            textSize = 13f
+            typeface = soraSemi
+            gravity = Gravity.CENTER
+            setTextColor(if (active) 0xFF06080E.toInt() else 0xFFF8FAFC.toInt())
+            setPadding(px(10), px(10), px(10), px(10))
+            wireDialogRowFocus(
+                this,
+                active = active,
+                baseStroke = if (active) 0xFF00E5FF.toInt() else 0x2E38BDF8.toInt(),
+                baseFill = if (active) 0xFF00E5FF.toInt() else 0xFF151C2E.toInt(),
+                radiusDp = 12f,
+                focusFill = if (active) 0xFF00E5FF.toInt() else 0xFF1E293B.toInt(),
+                focusStroke = if (active) 0xFFFFFFFF.toInt() else 0xFF00E5FF.toInt()
+            )
+            setOnClickListener { onClick() }
+        }
+        val minusBtn = makeNudgeButton("◄ -25 ms", active = false) { applyDelta(-AudioSyncProcessor.STEP_MS) }
+        val resetBtn = makeNudgeButton("0 Reset", active = false) { resetOffset() }
+        val plusBtn = makeNudgeButton("+25 ms ►", active = true) { applyDelta(AudioSyncProcessor.STEP_MS) }
+        nudgeRow.addView(minusBtn, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = px(6) })
+        nudgeRow.addView(resetBtn, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = px(6) })
+        nudgeRow.addView(plusBtn, LinearLayout.LayoutParams(0, -2, 1f))
+        panel.addView(nudgeRow)
+
+        val saveTitleBtn = TextView(this).apply {
+            text = "✓  Save for This Title + Server + $langDisplay"
+            textSize = 12.5f
+            typeface = soraSemi
+            gravity = Gravity.CENTER
+            setTextColor(0xFF22C55E.toInt())
+            setPadding(px(12), px(11), px(12), px(11))
+            wireDialogRowFocus(this, active = false, baseStroke = 0x6622C55E.toInt(), baseFill = 0x1A22C55E.toInt(), radiusDp = 12f)
+            setOnClickListener {
+                val totalMs = audioSyncProcessor.getOffsetMs()
+                val latencyMs = AudioSyncStore.getOutputLatencyMs(this@MoviePlayerActivity)
+                val baseMs = AudioSyncStore.baseOffsetFromTotal(totalMs, latencyMs)
+                AudioSyncStore.saveTitleOffset(this@MoviePlayerActivity, syncKey, baseMs)
+                syncManuallyAdjustedKey = null
+                lastResolvedSyncKey = syncKey
+                val detail = if (latencyMs != 0L) " (base ${AudioSyncStore.formatBadge(baseMs)})" else ""
+                Toast.makeText(this@MoviePlayerActivity, "Saved ${AudioSyncStore.formatBadge(totalMs)}$detail for $langDisplay", Toast.LENGTH_SHORT).show()
+            }
+        }
+        panel.addView(saveTitleBtn, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8) })
+
+        val saveServerBtn = TextView(this).apply {
+            text = "Save as Default for ${syncKey.serverKey} ($langDisplay)"
+            textSize = 12f
+            typeface = manrope
+            gravity = Gravity.CENTER
+            setTextColor(0xFFE2E8F0.toInt())
+            setPadding(px(12), px(9), px(12), px(9))
+            wireDialogRowFocus(this, active = false, baseStroke = 0x2E38BDF8.toInt(), baseFill = 0xFF0E1320.toInt(), radiusDp = 12f)
+            setOnClickListener {
+                val totalMs = audioSyncProcessor.getOffsetMs()
+                val latencyMs = AudioSyncStore.getOutputLatencyMs(this@MoviePlayerActivity)
+                val baseMs = AudioSyncStore.baseOffsetFromTotal(totalMs, latencyMs)
+                AudioSyncStore.saveServerOffset(this@MoviePlayerActivity, syncKey.serverKey, syncKey.languageCode, baseMs)
+                syncManuallyAdjustedKey = null
+                lastResolvedSyncKey = syncKey
+                Toast.makeText(this@MoviePlayerActivity, "Server default saved: ${AudioSyncStore.formatBadge(baseMs)}", Toast.LENGTH_SHORT).show()
+            }
+        }
+        panel.addView(saveServerBtn, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(10) })
+
+        panel.addView(TextView(this).apply {
+            text = "D-pad ◄/► nudges ±25 ms · 0 resets · Applies to PCM / FFmpeg-decoded audio (stereo, 5.1 & 7.1)."
+            textSize = 10.5f
+            typeface = manrope
+            setTextColor(0xFF7E92AE.toInt())
+            gravity = Gravity.CENTER
+        })
+
+        val drawer = Dialog(this).apply {
+            requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+            setContentView(panel)
+            window?.apply {
+                setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+                clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                setDimAmount(0f)
+                setGravity(Gravity.END or Gravity.CENTER_VERTICAL)
+                attributes = attributes.apply {
+                    x = px(20)
+                }
+            }
+            setOnKeyListener { _, keyCode, event ->
+                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                when (val action = CinemaRemoteKeyMap.map(keyCode, CinemaRemoteKeyMap.Context.SYNC_DRAWER)) {
+                    is CinemaRemoteKeyMap.Action.AdjustAudioSyncMs -> {
+                        applyDelta(action.deltaMs)
+                        true
+                    }
+                    CinemaRemoteKeyMap.Action.ResetAudioSync -> {
+                        resetOffset()
+                        true
+                    }
+                    CinemaRemoteKeyMap.Action.DismissOrBack -> {
+                        dismiss()
+                        true
+                    }
+                    CinemaRemoteKeyMap.Action.TogglePlayPause -> {
+                        player?.let {
+                            val next = !it.playWhenReady
+                            desiredPlay = next
+                            it.playWhenReady = next
+                        }
+                        true
+                    }
+                    CinemaRemoteKeyMap.Action.OpenAudioMenu -> {
+                        dismiss()
+                        showQuickAudioMenu()
+                        true
+                    }
+                    CinemaRemoteKeyMap.Action.ShowPlaybackDiagnostics -> {
+                        dismiss()
+                        showDetails()
+                        true
+                    }
+                    else -> false
+                }
+            }
+        }
+        syncDrawerDialog = drawer
+        showDialog(drawer)
+        drawer.window?.setLayout(minOf(px(360), (resources.displayMetrics.widthPixels * 0.44f).toInt()), -2)
+        plusBtn.post { plusBtn.requestFocus() }
     }
 
     private fun showTracks() {
@@ -3377,10 +3753,15 @@ class MoviePlayerActivity : Activity() {
                             else -> if (langCode.isNotBlank() && langCode != "und") b.setPreferredAudioLanguage(langCode)
                         }
                         owner.trackSelectionParameters = b.build()
+                        applyPersistedSyncOffset(chosenPref)
                     }
                 }
                 audioCount++
             }
+        }
+        addSectionTitle("LIP-SYNC")
+        addOptionRow("Lip-Sync Calibration", AudioSyncStore.formatBadge(audioSyncProcessor.getOffsetMs()), audioSyncProcessor.getOffsetMs() != 0L) {
+            showAudioSyncDrawer()
         }
         val langHintRx = Regex("(?i)(hindi|tamil|telugu|english|multi|dual|original|french|arabic|spanish|dub)")
         val langServers = (ogCache + sources + OgNative.cached(title))
@@ -3482,7 +3863,10 @@ class MoviePlayerActivity : Activity() {
     }
     private fun showDialog(value: Dialog) {
         dialog?.dismiss(); dialog = value
-        value.setOnDismissListener { if (dialog === value) dialog = null }
+        value.setOnDismissListener {
+            if (dialog === value) dialog = null
+            if (syncDrawerDialog === value) syncDrawerDialog = null
+        }
         value.show()
         value.window?.setLayout((resources.displayMetrics.widthPixels * 0.88f).toInt(), -2)
     }
@@ -3682,6 +4066,8 @@ class MoviePlayerActivity : Activity() {
         val old = player; player = null
         if (::view.isInitialized) view.player = null
         runCatching { old?.release() }
+        lastResolvedSyncKey = null
+        syncManuallyAdjustedKey = null
         frame = false; frameAt = 0L; framePosition = 0L; sourceConfirmed = false; attemptAt = 0; bufferingAt = 0
     }
 
@@ -3696,6 +4082,7 @@ class MoviePlayerActivity : Activity() {
                 KeyEvent.KEYCODE_BACK -> { finish(); return true }
                 KeyEvent.KEYCODE_MENU -> { showStreamSettings(); return true }
                 KeyEvent.KEYCODE_INFO -> { showDetails(); return true }
+                KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK -> { showQuickAudioMenu(); return true }
                 KeyEvent.KEYCODE_MEDIA_PLAY -> { desiredPlay = true; player?.play(); return true }
                 KeyEvent.KEYCODE_MEDIA_PAUSE -> { desiredPlay = false; player?.pause(); return true }
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> {
@@ -3777,5 +4164,5 @@ class MoviePlayerActivity : Activity() {
         runCatching { dialog?.dismiss() }; releasePlayer(); ui.removeCallbacksAndMessages(null)
         super.onStop()
     }
-    override fun onDestroy() { cancelActivePrecheck(); resolver.cancel(); io.shutdownNow(); ui.removeCallbacksAndMessages(null); super.onDestroy() }
+    override fun onDestroy() { runCatching { dialog?.dismiss() }; dialog = null; syncDrawerDialog = null; cancelActivePrecheck(); resolver.cancel(); io.shutdownNow(); ui.removeCallbacksAndMessages(null); super.onDestroy() }
 }

@@ -20,9 +20,17 @@
     <color name="live">#FF3B5C</color>
     <!-- Subtle warm amber preserved for semantic rating stars & 4K UHD tags. -->
     <color name="gold">#F5B942</color>
+    <color name="success">#22C55E</color>
+    <color name="warning">#F59E0B</color>
+    <color name="error">#EF4444</color>
     <color name="text">#F8FAFC</color>
     <color name="text_dim">#94A3B8</color>
-    <color name="text_faint">#64748B</color>
+    <!-- Upgraded from #64748B (4.21:1) to #7E92AE (6.30:1 AA on #06080E). -->
+    <color name="text_faint">#7E92AE</color>
+    <color name="text_faint_aa">#7E92AE</color>
+    <color name="light_canvas">#F8FAFC</color>
+    <color name="ink_dark">#0B1120</color>
+    <color name="light_accent">#0369A1</color>
     <color name="glass">#1FFFFFFF</color>
     <color name="glass_deep">#EB06080E</color>
     <color name="border">#2E38BDF8</color>
@@ -32,7 +40,7 @@
     <color name="flix_bot">#05070C</color>
     <color name="flix_container">#DF06080E</color>
     <color name="flix_ink">#06080E</color>
-    <color name="flix_muted">#64748B</color>
+    <color name="flix_muted">#7E92AE</color>
     <color name="flix_faint">#94A3B8</color>
     <color name="flix_pill">#0E1320</color>
     <color name="flix_pill_hi">#151C2E</color>

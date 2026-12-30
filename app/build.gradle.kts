@@ -26,7 +26,7 @@ android {
     namespace = "com.aktv.app"
     compileSdk = 35
     buildFeatures { buildConfig = true }
-    defaultConfig { applicationId = "com.akshansh.aktv"; minSdk = 28; targetSdk = 33; versionCode = 229; versionName = "6.7.0-prism-voice"
+    defaultConfig { applicationId = "com.akshansh.aktv"; minSdk = 28; targetSdk = 33; versionCode = 230; versionName = "7.0.0-obsidian-prism"
         resValue("string", "build_run_id", System.getenv("GITHUB_RUN_ID")?.takeIf { it.matches(Regex("[0-9]{1,20}")) } ?: "local")
         buildConfigField("String", "STARSHARE_SERVER", quoteBuildConfig(starshareServer))
         buildConfigField("String", "STARSHARE_USER", quoteBuildConfig(starshareUser))
@@ -63,9 +63,22 @@ android {
     flavorDimensions += "edition"
     flavorDimensions += "abi"
     productFlavors {
-        create("tv") { dimension = "edition"; buildConfigField("Boolean", "MOBILE", "false") }
+        create("tv") {
+            dimension = "edition"
+            buildConfigField("Boolean", "MOBILE", "false")
+            buildConfigField("Boolean", "CINEMA_ONLY", "false")
+        }
         create("mobile") {
-            dimension = "edition"; applicationIdSuffix = ".mobile"; buildConfigField("Boolean", "MOBILE", "true")
+            dimension = "edition"
+            applicationIdSuffix = ".mobile"
+            buildConfigField("Boolean", "MOBILE", "true")
+            buildConfigField("Boolean", "CINEMA_ONLY", "false")
+        }
+        create("cinema") {
+            dimension = "edition"
+            applicationIdSuffix = ".cinema"
+            buildConfigField("Boolean", "MOBILE", "false")
+            buildConfigField("Boolean", "CINEMA_ONLY", "true")
         }
         create("arm32") { dimension = "abi"; ndk { abiFilters.add("armeabi-v7a") } }
         create("arm64") { dimension = "abi"; ndk { abiFilters.add("arm64-v8a") } }

@@ -12,7 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ASSETS = (("arm32", "STREAMR-arm32.apk"), ("arm64", "STREAMR-arm64.apk"),
-          ("mobile-arm32", "STREAMR-mobile-arm32.apk"), ("mobile-arm64", "STREAMR-mobile-arm64.apk"))
+          ("mobile-arm32", "STREAMR-mobile-arm32.apk"), ("mobile-arm64", "STREAMR-mobile-arm64.apk"),
+          ("cinema-arm32", "STREAMR-cinema-arm32.apk"), ("cinema-arm64", "STREAMR-cinema-arm64.apk"))
 
 
 def parse_version(gradle_text):

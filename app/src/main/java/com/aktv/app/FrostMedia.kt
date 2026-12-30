@@ -29,42 +29,81 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.ExtractorInput
 import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import com.aktv.app.playback.BufferingProfile
 import java.util.Locale
 
 /** VOD source construction must never inherit the live player's target offset or channel DRM. */
 internal object FrostMedia {
-    fun tracks(context: Context, profile: NativePlaybackPolicy.Profile, hindi: Boolean) =
+    fun tracks(
+        context: Context,
+        profile: NativePlaybackPolicy.Profile,
+        hindi: Boolean,
+        constrainedTv: Boolean = false
+    ) =
         NativePlaybackPolicy.tracks(
             context,
             profile,
             hindi,
             preferDolbyVision = NativePlaybackPolicy.isDolbyVisionEnabled(context),
-            preferAtmosAudio = true
+            preferAtmosAudio = true,
+            constrainedTv = constrainedTv
         ).apply {
             // Movie aspect ratios are not necessarily 16:9 (the sampled 1080-line film is 2580px wide).
             // Limit decoded height/bitrate and use the real viewport, not a live-TV width assumption.
             setParameters(buildUponParameters().setMaxVideoSize(Int.MAX_VALUE, profile.height))
         }
 
-    fun buffers(profile: NativePlaybackPolicy.Profile, fastFirstFrame: Boolean = false): DefaultLoadControl = DefaultLoadControl.Builder()
-        .setBufferDurationsMs(
-            profile.minBufferMs,
-            profile.maxBufferMs,
-            if (fastFirstFrame) 450 else 850,
-            if (fastFirstFrame) 1300 else 2200
-        )
-        .setBackBuffer(10_000, false).setTargetBufferBytes(profile.bufferBytes)
-        .setPrioritizeTimeOverSizeThresholds(true).build()
+    fun buffers(
+        profile: NativePlaybackPolicy.Profile,
+        fastFirstFrame: Boolean = false,
+        constrainedTv: Boolean = false
+    ): DefaultLoadControl {
+        if (constrainedTv) {
+            return BufferingProfile.buildLoadControl(
+                BufferingProfile.specFor(
+                    BufferingProfile.DeviceTier.CONSTRAINED_TV,
+                    isUltraHd = false,
+                    fastPrefetchedStart = fastFirstFrame
+                )
+            )
+        }
+        return DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                profile.minBufferMs,
+                profile.maxBufferMs,
+                if (fastFirstFrame) 450 else 850,
+                if (fastFirstFrame) 1300 else 2200
+            )
+            .setBackBuffer(10_000, false)
+            .setTargetBufferBytes(profile.bufferBytes)
+            .setPrioritizeTimeOverSizeThresholds(profile.bufferBytes > 14 * 1024 * 1024)
+            .build()
+    }
 
-    fun ultraHdBuffers(profile: NativePlaybackPolicy.Profile): DefaultLoadControl = DefaultLoadControl.Builder()
-        .setBufferDurationsMs(
-            maxOf(profile.minBufferMs, 8_000),
-            maxOf(profile.maxBufferMs, 22_000),
-            1_200,
-            2_800
-        )
-        .setBackBuffer(10_000, false).setTargetBufferBytes(profile.bufferBytes)
-        .setPrioritizeTimeOverSizeThresholds(true).build()
+    fun ultraHdBuffers(
+        profile: NativePlaybackPolicy.Profile,
+        constrainedTv: Boolean = false
+    ): DefaultLoadControl {
+        if (constrainedTv) {
+            return BufferingProfile.buildLoadControl(
+                BufferingProfile.specFor(
+                    BufferingProfile.DeviceTier.CONSTRAINED_TV,
+                    isUltraHd = true
+                )
+            )
+        }
+        return DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                maxOf(profile.minBufferMs, 8_000),
+                maxOf(profile.maxBufferMs, 22_000),
+                1_200,
+                2_800
+            )
+            .setBackBuffer(10_000, false)
+            .setTargetBufferBytes(profile.bufferBytes)
+            .setPrioritizeTimeOverSizeThresholds(profile.bufferBytes > 14 * 1024 * 1024)
+            .build()
+    }
 
     fun isMatroskaSource(source: FrostSource): Boolean {
         if (source.quality.contains("· MP4", true)) return false
