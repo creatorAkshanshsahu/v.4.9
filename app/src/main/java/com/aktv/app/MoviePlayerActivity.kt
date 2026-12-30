@@ -237,19 +237,26 @@ class MoviePlayerActivity : Activity() {
         val rawDirectLabels = intent.getStringArrayListExtra("direct_labels").orEmpty()
         directSources = rawDirectUrls.mapIndexedNotNull { idx, u ->
             val trimmed = u.trim()
-            if (!trimmed.startsWith("http", true)) null
+            val isLocal = trimmed.startsWith("file://", true)
+            val isHttp = trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true)
+            if (!isLocal && !isHttp) null
             else FrostSource(
                 provider = FrostProvider.OG,
-                identity = "xtream_direct:$idx:${title.id}",
+                identity = if (isLocal) "local_dl:$idx:${title.id}" else "xtream_direct:$idx:${title.id}",
                 url = trimmed,
-                format = if (trimmed.substringBefore('?').endsWith(".m3u8", true)) VodFormat.HLS else VodFormat.MP4,
+                format = when {
+                    trimmed.substringBefore('?').endsWith(".m3u8", true) -> VodFormat.HLS
+                    trimmed.substringBefore('?').endsWith(".mpd", true) -> VodFormat.DASH
+                    else -> VodFormat.MP4
+                },
                 quality = "",
                 language = "",
                 hevc = false,
-                headers = mapOf("User-Agent" to XtreamClient.PLAYER_USER_AGENT),
+                headers = if (isLocal) emptyMap() else mapOf("User-Agent" to XtreamClient.PLAYER_USER_AGENT),
                 subtitles = emptyList(),
-                credentialOrigin = XtreamClient.XTREAM_ORIGIN_TAG,
-                scraperName = rawDirectLabels.getOrNull(idx)?.takeIf { it.isNotBlank() } ?: "StarShare"
+                credentialOrigin = if (isLocal) "" else XtreamClient.XTREAM_ORIGIN_TAG,
+                scraperName = rawDirectLabels.getOrNull(idx)?.takeIf { it.isNotBlank() }
+                    ?: if (isLocal) "Downloaded" else "StarShare"
             )
         }
         desiredPlay = saved?.getBoolean("play", true) ?: true
@@ -3533,19 +3540,39 @@ class MoviePlayerActivity : Activity() {
         focusFirstInteractive(listBox)
     }
     private fun startDownloadCurrent() {
-        val all = (listOfNotNull(currentSource) + ogCache + sources).distinctBy { it.identity }
-        // DownloadManager stores single media files reliably; prefer a direct progressive MP4/MKV source
-        // (e.g. VidRift Orion or StreamFlix) over adaptive DASH/HLS playlists when available.
-        val src = all.firstOrNull { it.format == VodFormat.MP4 } ?: all.firstOrNull()
-        if (src == null) {
+        val all = (listOfNotNull(currentSource) + ogCache + sources + directSources)
+            .filterNot { it.url.startsWith("file://", true) }
+            .distinctBy { it.url }
+        if (all.isEmpty()) {
             Toast.makeText(this, "Wait for stream to load before downloading.", Toast.LENGTH_SHORT).show()
             return
         }
-        val entry = VodDownloads.enqueue(this, titleName.ifBlank { "Video" }, title, "", src)
+        val downloadable = VodDownloads.rankDownloadCandidates(all)
+        if (downloadable.isEmpty()) {
+            Toast.makeText(this, "No downloadable MP4/MKV or HLS stream found. Try switching Server.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val posterUrl = Movies.recent(prefs)
+            .firstOrNull { it.tmdb == title.id && it.isSeries == title.isSeries }
+            ?.poster
+            .orEmpty()
+        val first = downloadable.first()
+        val entry = VodDownloads.enqueueCandidates(
+            context = this,
+            titleName = titleName.ifBlank { "Video" },
+            title = title,
+            poster = posterUrl,
+            candidates = downloadable
+        )
         if (entry != null) {
-            Toast.makeText(this, "Downloading ${entry.name} (${src.quality.ifBlank { src.format.name }})", Toast.LENGTH_LONG).show()
+            val fmtLabel = first.quality.ifBlank { first.format.name }
+            Toast.makeText(
+                this,
+                "Downloading ${entry.name} ($fmtLabel) · ${downloadable.size} ${if (downloadable.size == 1) "source" else "sources"}",
+                Toast.LENGTH_LONG
+            ).show()
         } else {
-            Toast.makeText(this, "Download manager unavailable on this device.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Could not start download.", Toast.LENGTH_SHORT).show()
         }
     }
 

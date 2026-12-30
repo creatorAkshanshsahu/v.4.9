@@ -571,13 +571,14 @@ class AuroraView @JvmOverloads constructor(context: Context, attrs: AttributeSet
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val sweepPaint = Paint()
 
-    private val frame = object : Choreographer.FrameCallback {
-        override fun doFrame(frameTimeNanos: Long) {
+    private val blobFilters = Array<PorterDuffColorFilter?>(4) { null }
+    private val blobFilterColors = IntArray(4) { 0 }
+    private val frameRunnable = object : Runnable {
+        override fun run() {
             if (!running) return
-            val now = SystemClock.uptimeMillis()
-            // ~4 fps (240 ms): gentle ambient aurora breathing without taxing 2 GB TV GPUs.
-            if (now - lastFrame >= 240) { lastFrame = now; invalidate() }
-            Choreographer.getInstance().postFrameCallback(this)
+            lastFrame = SystemClock.uptimeMillis()
+            invalidate()
+            postDelayed(this, 240L)
         }
     }
 
@@ -586,12 +587,20 @@ class AuroraView @JvmOverloads constructor(context: Context, attrs: AttributeSet
         val targets = IntArray(4) { i -> if (color == null) base[i] else Ui.mix(base[i], color, if (i == 0) 0.70f else if (i == 3) 0.30f else 0.42f) }
         val from = IntArray(4) { blobs[it].color }
         tintAnim?.cancel()
-        if (!Motion.enabled) { blobs.forEachIndexed { i, b -> b.color = targets[i] }; invalidate(); return }
+        // When aurora animation is disabled/paused (e.g. low-RAM TVs), snap once instead of firing 54 invalidates per focus move.
+        if (!Motion.enabled || !running) {
+            var changed = false
+            blobs.forEachIndexed { i, b ->
+                if (b.color != targets[i]) { b.color = targets[i]; changed = true }
+            }
+            if (changed) invalidate()
+            return
+        }
         tintAnim = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 900; interpolator = DecelerateInterpolator()
-            addUpdateListener { a -> val t = a.animatedValue as Float
+            addUpdateListener { a ->
+                val t = a.animatedValue as Float
                 blobs.forEachIndexed { i, b -> b.color = Ui.mix(from[i], targets[i], t) }
-                if (!running) invalidate()
             }
             start()
         }
@@ -609,11 +618,18 @@ class AuroraView @JvmOverloads constructor(context: Context, attrs: AttributeSet
         c.drawColor(Accent.ABYSS, PorterDuff.Mode.SRC)
         val t = (SystemClock.uptimeMillis() - start) / 1000f
         src.set(0f, 0f, sprite.width.toFloat(), sprite.height.toFloat())
-        for (b in blobs) {
+        for (i in blobs.indices) {
+            val b = blobs[i]
             val x = (b.fx + b.ax * sin(t * b.speed * 2f + b.phase)) * bw
             val y = (b.fy + b.ay * cos(t * b.speed * 1.6f + b.phase)) * bh
             val r = b.r * max(bw, bh) * (1f + 0.06f * sin(t * b.speed * 3f + b.phase))
-            blobPaint.colorFilter = PorterDuffColorFilter(b.color, PorterDuff.Mode.SRC_IN)
+            var filter = blobFilters[i]
+            if (filter == null || blobFilterColors[i] != b.color) {
+                filter = PorterDuffColorFilter(b.color, PorterDuff.Mode.SRC_IN)
+                blobFilters[i] = filter
+                blobFilterColors[i] = b.color
+            }
+            blobPaint.colorFilter = filter
             blobPaint.alpha = (255 * intensity).toInt()
             dst.set(x - r, y - r, x + r, y + r)
             c.drawBitmap(sprite, null, dst, blobPaint)
@@ -661,12 +677,12 @@ class AuroraView @JvmOverloads constructor(context: Context, attrs: AttributeSet
         val should = animate && isAttachedToWindow && windowVisibility == VISIBLE && isShown && !paused && Motion.enabled
         if (should == running) return
         running = should
-        if (running) Choreographer.getInstance().postFrameCallback(frame)
-        else Choreographer.getInstance().removeFrameCallback(frame)
+        removeCallbacks(frameRunnable)
+        if (running) postDelayed(frameRunnable, 240L)
     }
 
     override fun onAttachedToWindow() { super.onAttachedToWindow(); updateRunning() }
-    override fun onDetachedFromWindow() { running = false; Choreographer.getInstance().removeFrameCallback(frame); tintAnim?.cancel(); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() { running = false; removeCallbacks(frameRunnable); tintAnim?.cancel(); super.onDetachedFromWindow() }
     override fun onWindowVisibilityChanged(visibility: Int) { super.onWindowVisibilityChanged(visibility); updateRunning() }
     override fun onVisibilityChanged(changedView: View, visibility: Int) { super.onVisibilityChanged(changedView, visibility); updateRunning() }
 }

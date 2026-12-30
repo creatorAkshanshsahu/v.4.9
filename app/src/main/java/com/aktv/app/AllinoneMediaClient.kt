@@ -162,11 +162,11 @@ internal object AllinoneMediaClient {
                 "ZEE5 · $subCat"
             }
             val rawLogo = firstNonBlank(cfg.optString("logo"), cfg.optString("image"), cfg.optString("icon"))
-            val logo = ChannelBranding.resolveLogo(cleanName, rawLogo, subCat)
             val drm = extractClearKeyDrm(cfg)
             val type = inferStreamType(streamUrl, cfg.optString("type"), hasDrm = drm != null)
             val baseId = "zee5_${slugOf(firstNonBlank(cfg.optString("id"), cleanName))}"
             val uniqueId = if (seenIds.add(baseId)) baseId else "${baseId}_$idx".also { seenIds.add(it) }
+            val logo = ChannelBranding.resolveLogo(rawLogo, uniqueId, cleanName)
 
             val streams = listOf(
                 TgStream(
@@ -262,7 +262,7 @@ internal object AllinoneMediaClient {
                 obj.optString("image"),
                 obj.optString("icon")
             )
-            val logo = ChannelBranding.resolveLogo(cleanName, rawLogo, subCat)
+            val logo = ChannelBranding.resolveLogo(rawLogo, uniqueId, cleanName)
             val drm = extractClearKeyDrm(obj)
             val streams = buildSonyStreams(cleanName, streamUrl, drm)
             if (streams.isEmpty()) continue
@@ -385,7 +385,7 @@ internal object AllinoneMediaClient {
                 info?.optString("teamBFlag").orEmpty()
             )
             val firstBroadcaster = streams.first().label.substringAfter("· ", streams.first().label)
-            val logo = if (isHttpUrl(rawLogo)) rawLogo else ChannelBranding.resolveLogo(firstBroadcaster, "", "Sports")
+            val logo = if (isHttpUrl(rawLogo)) rawLogo else ChannelBranding.resolveLogo("", "", firstBroadcaster)
 
             val startTime = firstNonBlank(info?.optString("startTime").orEmpty(), obj.optString("startTime"))
             val subtitleParts = ArrayList<String>(3)

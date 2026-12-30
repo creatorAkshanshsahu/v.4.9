@@ -2,6 +2,7 @@ package com.aktv.app
 
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
+import android.app.ActivityManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -105,6 +106,9 @@ class MainActivity : AppCompatActivity() {
         @Transient var sonySports: Boolean = false
         @Transient var subtitleHint: String = ""
         @Transient var directStreams: List<TgStream> = emptyList()
+        @Transient var sourceLabel: String = ""
+        @Transient var cachedLogo: String? = null
+        @Transient var cachedFallbackLogo: String? = null
         val key: String get() = when {
             v2 -> "v2:$id"; jio -> "jio:$id"; portal -> if (portalId == 1) "st2:$id" else "st:$id"; xtream -> "xt:$id"; sonySports -> "ss:$id"; m3u -> "m3u:$id"; else -> id
         }
@@ -196,6 +200,38 @@ class MainActivity : AppCompatActivity() {
     private val fBold by lazy { ResourcesCompat.getFont(this, R.font.sora_bold) ?: Typeface.DEFAULT_BOLD }
 
     private var all = listOf<Channel>(); private var allV2 = listOf<Channel>(); private var allJio = listOf<Channel>(); private var shown = listOf<Channel>()
+    private var jioFeaturedCached = listOf<Channel>()
+    private var jioCategoryRowsCached = listOf<Row>()
+    // O(1) key->Channel lookup index rebuilt whenever a channel list changes (eliminates O(N*M) UI thread scans).
+    @Volatile private var channelIndex: Map<String, Channel> = emptyMap()
+    // Aggregated Indian Sports (NO English / foreign feeds), sorted cleanly across all loaded providers.
+    private var indianSportsAllCached = listOf<Channel>()
+    private var indianSportsRowsCached = listOf<Row>()
+    private val indianSportsRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val indianSportsPending = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var lastIndianSportsSig: List<String> = emptyList()
+    private var lastCaptionPruneMs = 0L
+    private var lastVodDlNotifyMs = 0L
+    private var auroraViewCached: AuroraView? = null
+    // Right-side visual spotlight card inside the hero for JioTV, maxTV, Fusion, StarShare, Sports & ZEE5.
+    private var heroChannelSpotlight: FrameLayout? = null
+    private var heroChannelSpotlightLogo: ImageView? = null
+    private var heroChannelSpotlightMono: TextView? = null
+    private var heroChannelSpotlightProvider: TextView? = null
+    private var heroChannelSpotlightMeta: TextView? = null
+    private var heroChannelCarouselItems: List<Channel> = emptyList()
+    private val heroChannelCarouselCards = mutableListOf<View>()
+    // Tracks which view set currently owns R.id.heroCarouselStrip ("movie" vs "channel") to prevent stale cards after tab switches.
+    private var heroCarouselMode: String = ""
+    private val vodDownloadListener: () -> Unit = {
+        if (!isFinishing && !isDestroyed && vodTab) {
+            val now = SystemClock.uptimeMillis()
+            if (now - lastVodDlNotifyMs >= 1_200L) {
+                lastVodDlNotifyMs = now
+                scheduleRefreshRowsKeepFocus(requestFocus = false, delayMs = 350L)
+            }
+        }
+    }
     // maxTV: the Stalker portal playlist. Pre-cached on disk and sliced off the UI thread.
     private var allPortal = listOf<Channel>(); private var portalLoaded = false; private var portalInFlight = false; private var portalRetried = false
     private var portalGenreRetried = false; private var portalGenreToken = 0
@@ -508,6 +544,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         runCatching { CrashLog.beginSession(this) }
+        VodDownloads.addListener(vodDownloadListener)
         try {
             startUp()
         } catch (t: Throwable) {
@@ -934,7 +971,8 @@ class MainActivity : AppCompatActivity() {
                                         xtreamVisibleCached = slice.first
                                         xtreamFeaturedCached = slice.second
                                         xtreamLiveRowsCached = slice.third
-                                        if (tab == 9) refreshRows() else if (tab == 0) scheduleRefreshRowsKeepFocus()
+                                        rebuildChannelIndexAsync()
+                                        if (tab == 9) refreshRows() else if (tab == 0) scheduleRefreshRowsKeepFocus(delayMs = 280L)
                                     }
                                 }
                             }
@@ -954,7 +992,8 @@ class MainActivity : AppCompatActivity() {
                                     portalVisibleCached = slice.first
                                     portalFeaturedCached = slice.second
                                     portalCategoryRowsCached = slice.third
-                                    if (tab == 6) refreshRows() else if (tab == 0) scheduleRefreshRowsKeepFocus()
+                                    rebuildChannelIndexAsync()
+                                    if (tab == 6) refreshRows() else if (tab == 0) scheduleRefreshRowsKeepFocus(delayMs = 280L)
                                 }
                             }
                         }
@@ -984,7 +1023,8 @@ class MainActivity : AppCompatActivity() {
                                     portal2VisibleCached = slice2.first
                                     portal2FeaturedCached = slice2.second
                                     portal2RowsCached = slice2.third
-                                    if (tab == 6 || tab == 10) refreshRows() else if (tab == 0) scheduleRefreshRowsKeepFocus()
+                                    rebuildChannelIndexAsync()
+                                    if (tab == 6 || tab == 10) refreshRows() else if (tab == 0) scheduleRefreshRowsKeepFocus(delayMs = 280L)
                                 }
                             }
                         }
@@ -2105,7 +2145,8 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.heroTrailerBtn)?.takeIf { it.visibility == View.VISIBLE && it.isFocusable }?.let { add(it) }
         val strip = findViewById<View>(R.id.heroCarouselStrip)
         if (strip != null && strip.visibility == View.VISIBLE) {
-            heroCarouselCards.filterTo(this) { it.visibility == View.VISIBLE && it.isFocusable }
+            val activeStripCards = if (tab in setOf(2, 6, 9, 10, 11, 12)) heroChannelCarouselCards else heroCarouselCards
+            activeStripCards.filterTo(this) { it.visibility == View.VISIBLE && it.isFocusable }
         }
     }
 
@@ -2119,9 +2160,11 @@ class MainActivity : AppCompatActivity() {
         val activeKey = titleIdentity(activeTitle)
         val pool = if (trendingTitles.any { titleIdentity(it) == activeKey }) trendingTitles.take(5)
         else (listOf(activeTitle) + trendingTitles.filter { titleIdentity(it) != activeKey }).take(5)
-        val sameList = heroCarouselItems.size == pool.size &&
+        val sameList = heroCarouselMode == "movie" &&
+            heroCarouselItems.size == pool.size &&
             heroCarouselItems.indices.all { titleIdentity(heroCarouselItems[it]) == titleIdentity(pool[it]) }
         if (!sameList) {
+            heroCarouselMode = "movie"
             heroCarouselItems = pool
             heroCarouselCards.clear()
             strip.removeAllViews()
@@ -2175,19 +2218,317 @@ class MainActivity : AppCompatActivity() {
             val item = heroCarouselItems.getOrNull(i) ?: continue
             val selected = titleIdentity(item) == activeKey
             val focused = focusedCard === card || card.isFocused
-            card.foreground = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = 6f * dp
-                setColor(Color.TRANSPARENT)
-                setStroke(
-                    ((if (focused || selected) 2f else 1f) * dp).toInt().coerceAtLeast(1),
-                    when {
-                        focused -> 0xFFFFFFFF.toInt()
-                        selected -> Accent.BRAND_LIGHT
-                        else -> 0x44FFFFFF
-                    }
-                )
+            val ring = (card.foreground as? GradientDrawable) ?: GradientDrawable().also {
+                it.cornerRadius = 6f * dp
+                it.setColor(Color.TRANSPARENT)
+                card.foreground = it
             }
+            ring.setStroke(
+                ((if (focused || selected) 2f else 1f) * dp).toInt().coerceAtLeast(1),
+                when {
+                    focused -> 0xFFFFFFFF.toInt()
+                    selected -> Accent.BRAND_LIGHT
+                    else -> 0x44FFFFFF
+                }
+            )
             card.alpha = if (selected || focused) 1f else 0.62f
+            card.scaleX = if (focused) 1.12f else if (selected) 1.05f else 1f
+            card.scaleY = if (focused) 1.12f else if (selected) 1.05f else 1f
+            card.findViewWithTag<View>("progressBar")?.visibility = if (selected) View.VISIBLE else View.INVISIBLE
+        }
+    }
+
+    private fun providerHeroLabel(tabId: Int = tab, ch: Channel? = null): String = when {
+        ch?.sourceLabel?.isNotBlank() == true -> ch.sourceLabel.uppercase(Locale.ROOT)
+        tabId == 2 || ch?.jio == true -> "JIOTV"
+        tabId == 6 || (ch?.portal == true && ch.portalId == 0) -> "MAXTV"
+        tabId == 10 || (ch?.portal == true && ch.portalId == 1) -> "FUSION"
+        tabId == 9 || ch?.xtream == true -> "STARSHARE"
+        tabId == 11 || ch?.sonySports == true -> "INDIAN SPORTS"
+        tabId == 12 -> "ZEE5"
+        tabId == 5 -> "TATA"
+        tabId == 7 || ch?.m3u == true -> "TG TV"
+        tabId == 1 || ch?.v2 == true -> "24/7 LIVE"
+        else -> "LIVE TV"
+    }
+
+    private fun providerChannelCount(tabId: Int = tab): Int = when (tabId) {
+        1 -> allV2.size
+        2 -> allJio.size
+        5 -> tataJio.size
+        6 -> visiblePortalChannels().size
+        7 -> allPlaylist.size
+        9 -> visibleXtreamChannels().size
+        10 -> visiblePortal2Channels().size
+        11 -> indianSportsAllCached.ifEmpty { allSonySports }.size
+        12 -> allZee5.size
+        else -> all.size
+    }
+
+    private fun providerFeaturedPool(tabId: Int = tab): List<Channel> = when (tabId) {
+        2 -> jioFeaturedCached.ifEmpty { featuredChannels(allJio) }
+        6 -> portalFeaturedCached
+        9 -> xtreamFeaturedCached
+        10 -> portal2FeaturedCached
+        11 -> indianSportsAllCached.ifEmpty { allSonySports }
+        12 -> allZee5
+        5 -> featuredChannels(tataJio)
+        7 -> featuredChannels(allPlaylist)
+        1 -> featuredChannels(allV2)
+        else -> featuredChannels(all)
+    }.take(5)
+
+    private fun ensureHeroChannelSpotlight(): FrameLayout? {
+        if (BuildConfig.MOBILE || compact) return null
+        heroChannelSpotlight?.let { return it }
+        val host = findViewById<FrameLayout>(R.id.heroMedia) ?: return null
+
+        val card = FrameLayout(this).apply {
+            visibility = View.GONE
+            clipToOutline = true
+            Ui.clipRounded(this, 16f)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xE01A1D28.toInt(), 0xE6101118.toInt(), 0xF0090A0F.toInt())
+            ).apply {
+                cornerRadius = 16f * dp
+                setStroke((1.2f * dp).toInt().coerceAtLeast(1), 0x44E8B86D)
+            }
+        }
+        val providerPill = TextView(this).apply {
+            textSize = 9.5f
+            typeface = fBold
+            letterSpacing = 0.14f
+            setTextColor(Accent.BRAND_LIGHT)
+            setPadding((9f * dp).toInt(), (4f * dp).toInt(), (9f * dp).toInt(), (4f * dp).toInt())
+            background = GradientDrawable().apply {
+                cornerRadius = 999f * dp
+                setColor(0x66070709)
+                setStroke((1f * dp).toInt().coerceAtLeast(1), 0x55E8B86D)
+            }
+            maxLines = 1
+        }
+        val metaPill = TextView(this).apply {
+            textSize = 9.5f
+            typeface = fBold
+            letterSpacing = 0.08f
+            setTextColor(0xFFF7F5F0.toInt())
+            setPadding((8f * dp).toInt(), (4f * dp).toInt(), (8f * dp).toInt(), (4f * dp).toInt())
+            background = GradientDrawable().apply {
+                cornerRadius = 999f * dp
+                setColor(0x88E8B86D.toInt())
+            }
+            maxLines = 1
+        }
+        val logoIv = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            visibility = View.GONE
+        }
+        val monoTv = TextView(this).apply {
+            gravity = Gravity.CENTER
+            textSize = 36f
+            typeface = fBold
+            setTextColor(0xFFF7F5F0.toInt())
+            visibility = View.GONE
+        }
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((12f * dp).toInt(), (10f * dp).toInt(), (12f * dp).toInt(), 0)
+            addView(providerPill)
+            addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 1, 1f))
+            addView(metaPill)
+        }
+        card.addView(topRow, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+        card.addView(logoIv, FrameLayout.LayoutParams((132f * dp).toInt(), (74f * dp).toInt(), Gravity.CENTER).apply {
+            topMargin = (8f * dp).toInt()
+        })
+        card.addView(monoTv, FrameLayout.LayoutParams((76f * dp).toInt(), (76f * dp).toInt(), Gravity.CENTER).apply {
+            topMargin = (8f * dp).toInt()
+        })
+        val lp = FrameLayout.LayoutParams((238f * dp).toInt(), (132f * dp).toInt(), Gravity.END or Gravity.BOTTOM).apply {
+            marginEnd = (24f * dp).toInt()
+            bottomMargin = (70f * dp).toInt()
+        }
+        host.addView(card, lp)
+
+        heroChannelSpotlight = card
+        heroChannelSpotlightLogo = logoIv
+        heroChannelSpotlightMono = monoTv
+        heroChannelSpotlightProvider = providerPill
+        heroChannelSpotlightMeta = metaPill
+        return card
+    }
+
+    private fun hideChannelHeroExtras() {
+        heroChannelSpotlight?.visibility = View.GONE
+    }
+
+    private fun updateChannelHeroSpotlight(ch: Channel?, accent: Int) {
+        val showOnTab = tab in setOf(2, 6, 9, 10, 11, 12) || ch != null
+        val card = ensureHeroChannelSpotlight() ?: return
+        if (!showOnTab || BuildConfig.MOBILE || compact) {
+            card.visibility = View.GONE
+            return
+        }
+        card.visibility = View.VISIBLE
+        val prov = providerHeroLabel(tab, ch)
+        heroChannelSpotlightProvider?.text = prov
+        val count = providerChannelCount(tab)
+        val badgeText = when {
+            ch != null -> ch.qualityTag.ifBlank { ChannelBranding.qualityDesignation(ch.name, ch.category) }
+            count > 0 -> "$count CH"
+            tab == 9 && !xtreamAccount().isConfigured -> "SIGN IN"
+            else -> "LIVE"
+        }
+        heroChannelSpotlightMeta?.text = badgeText
+        (card.background as? GradientDrawable)?.apply {
+            colors = intArrayOf(Ui.mix(0xE6141620.toInt(), accent, 0.30f), 0xEB0E1017.toInt(), 0xF507080C.toInt())
+            setStroke((1.2f * dp).toInt().coerceAtLeast(1), Ui.alpha(Ui.mix(accent, Accent.BRAND_LIGHT, 0.45f), 0.55f))
+        }
+        val logoIv = heroChannelSpotlightLogo ?: return
+        val monoTv = heroChannelSpotlightMono ?: return
+        if (ch == null) {
+            logoIv.dispose()
+            logoIv.visibility = View.VISIBLE
+            monoTv.visibility = View.GONE
+            logoIv.setImageResource(R.drawable.streamr_crest_only)
+            return
+        }
+        val url = resolveChannelLogo(ch)
+        if (url.isBlank()) {
+            logoIv.dispose()
+            logoIv.setImageDrawable(null)
+            logoIv.visibility = View.GONE
+            styleSpotlightMono(monoTv, ch, accent)
+        } else {
+            monoTv.visibility = View.GONE
+            logoIv.visibility = View.VISIBLE
+            logoIv.load(url) {
+                crossfade(false)
+                size(264, 148)
+                listener(onError = { _, _ ->
+                    if ((heroTile as? Tile.Ch)?.c?.key == ch.key) {
+                        logoIv.visibility = View.GONE
+                        styleSpotlightMono(monoTv, ch, accent)
+                    }
+                })
+            }
+        }
+    }
+
+    private fun styleSpotlightMono(monoTv: TextView, ch: Channel, accent: Int) {
+        monoTv.visibility = View.VISIBLE
+        monoTv.text = initials(ch.name)
+        monoTv.background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(Ui.mix(accent, Color.WHITE, 0.2f), Accent.partner(accent))
+        ).apply {
+            shape = GradientDrawable.OVAL
+            setStroke((1f * dp).toInt().coerceAtLeast(1), 0x66FFFFFF)
+        }
+    }
+
+    /** Populates the interactive bottom-right quick-switch strip for JioTV, maxTV, Fusion, StarShare, Sports & ZEE5. */
+    private fun updateChannelHeroCarousel(activeChannel: Channel?) {
+        val strip = findViewById<LinearLayout>(R.id.heroCarouselStrip) ?: return
+        if (BuildConfig.MOBILE || compact || tab !in setOf(2, 6, 9, 10, 11, 12)) {
+            strip.visibility = View.GONE
+            return
+        }
+        val pool = providerFeaturedPool(tab)
+        if (pool.size < 2) {
+            strip.visibility = View.GONE
+            return
+        }
+        val same = heroCarouselMode == "channel" &&
+            heroChannelCarouselItems.size == pool.size &&
+            heroChannelCarouselItems.indices.all { heroChannelCarouselItems[it].key == pool[it].key }
+        if (!same) {
+            heroCarouselMode = "channel"
+            heroChannelCarouselItems = pool
+            heroChannelCarouselCards.clear()
+            strip.removeAllViews()
+            val cardW = (52f * dp).toInt()
+            val cardH = (32f * dp).toInt()
+            for (ch in pool) {
+                val ac = accentOf(ch)
+                val frame = FrameLayout(this).apply {
+                    isFocusable = true
+                    isClickable = true
+                    clipToOutline = true
+                    contentDescription = ch.name
+                    Ui.clipRounded(this, 6f)
+                    background = GradientDrawable(
+                        GradientDrawable.Orientation.TL_BR,
+                        intArrayOf(Ui.mix(0xFF141620.toInt(), ac, 0.35f), 0xFF0A0B10.toInt())
+                    )
+                }
+                val chLogo = resolveChannelLogo(ch)
+                if (chLogo.isNotBlank()) {
+                    val iv = ImageView(this).apply {
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        val pad = (4f * dp).toInt()
+                        setPadding(pad, pad, pad, pad)
+                    }
+                    iv.load(chLogo) { crossfade(false); size(120, 72) }
+                    frame.addView(iv, FrameLayout.LayoutParams(-1, -1))
+                } else {
+                    frame.addView(TextView(this).apply {
+                        text = initials(ch.name)
+                        textSize = 11f
+                        typeface = fBold
+                        gravity = Gravity.CENTER
+                        setTextColor(0xFFF7F5F0.toInt())
+                    }, FrameLayout.LayoutParams(-1, -1))
+                }
+                val bar = View(this).apply {
+                    tag = "progressBar"
+                    setBackgroundColor(Accent.BRAND)
+                    visibility = View.INVISIBLE
+                }
+                frame.addView(bar, FrameLayout.LayoutParams(-1, (2.5f * dp).toInt().coerceAtLeast(2), Gravity.BOTTOM))
+                frame.setOnClickListener {
+                    heroFilmFocus = false
+                    setHero(Tile.Ch(ch), immediate = true)
+                    styleChannelHeroCarousel(ch.key, focusedCard = it)
+                }
+                frame.setOnFocusChangeListener { v, focused ->
+                    if (focused) {
+                        heroFilmFocus = false
+                        setHero(Tile.Ch(ch), immediate = true)
+                    }
+                    val liveKey = (heroTile as? Tile.Ch)?.c?.key.orEmpty()
+                    styleChannelHeroCarousel(liveKey, focusedCard = if (focused) v else null)
+                }
+                heroChannelCarouselCards += frame
+                strip.addView(frame, LinearLayout.LayoutParams(cardW, cardH).apply { marginStart = (4f * dp).toInt() })
+            }
+        }
+        strip.visibility = View.VISIBLE
+        styleChannelHeroCarousel(activeChannel?.key.orEmpty())
+    }
+
+    private fun styleChannelHeroCarousel(activeKey: String, focusedCard: View? = null) {
+        for (i in heroChannelCarouselCards.indices) {
+            val card = heroChannelCarouselCards[i] as? FrameLayout ?: continue
+            val item = heroChannelCarouselItems.getOrNull(i) ?: continue
+            val selected = item.key == activeKey
+            val focused = focusedCard === card || card.isFocused
+            val ring = (card.foreground as? GradientDrawable) ?: GradientDrawable().also {
+                it.cornerRadius = 6f * dp
+                it.setColor(Color.TRANSPARENT)
+                card.foreground = it
+            }
+            ring.setStroke(
+                ((if (focused || selected) 2f else 1f) * dp).toInt().coerceAtLeast(1),
+                when {
+                    focused -> 0xFFFFFFFF.toInt()
+                    selected -> Accent.BRAND_LIGHT
+                    else -> 0x44FFFFFF
+                }
+            )
+            card.alpha = if (selected || focused) 1f else 0.72f
             card.scaleX = if (focused) 1.12f else if (selected) 1.05f else 1f
             card.scaleY = if (focused) 1.12f else if (selected) 1.05f else 1f
             card.findViewWithTag<View>("progressBar")?.visibility = if (selected) View.VISIBLE else View.INVISIBLE
@@ -2218,7 +2559,14 @@ class MainActivity : AppCompatActivity() {
             val a = if (!inRows || c.hasFocus()) 1f else 0.45f
             for (id in intArrayOf(R.id.rowTitle, R.id.rowCount)) {
                 val t = c.findViewById<View>(id) ?: continue
-                if (t.alpha != a) t.animate().alpha(a).setDuration(220).start()
+                if (t.alpha != a) {
+                    if (constrainedDevice) {
+                        t.animate().cancel()
+                        t.alpha = a
+                    } else {
+                        t.animate().alpha(a).setDuration(120).start()
+                    }
+                }
             }
         }
     }
@@ -2235,6 +2583,9 @@ class MainActivity : AppCompatActivity() {
         return false
     }
     private val WHITESPACE_REGEX = Regex("\\s+")
+    private val INITIALS_PREFIX_RX = Regex("""^\s*(?:\[?[A-Za-z]{2,3}\]?\s*[:|\-/]\s*)""")
+    private val INITIALS_QUALITY_RX = Regex("""^(?:4K|UHD|FHD|HD|SD|HEVC|VIP|RAW)\b[\s:|/-]*""", RegexOption.IGNORE_CASE)
+    private val INITIALS_SKIP_RX = Regex("""^(4K|UHD|FHD|HD|SD|HEVC)$""", RegexOption.IGNORE_CASE)
     private fun accentOf(key: String) = accents[key] ?: Accent.BRAND
     private fun accentOf(ch: Channel): Int = accents[ch.key] ?: Accent.fromName(ch.name).also {
         if (accents.size < 4096) accents[ch.key] = it
@@ -2246,16 +2597,25 @@ class MainActivity : AppCompatActivity() {
     private fun str(o: JSONObject, k: String) = if (o.isNull(k)) "" else o.optString(k, "")
     private fun initials(n: String): String {
         val cleaned = n.trim()
-            .replace(Regex("""^\s*(?:\[?[A-Za-z]{2,3}\]?\s*[:|\-/]\s*)"""), "")
-            .replace(Regex("""^(?:4K|UHD|FHD|HD|SD|HEVC|VIP|RAW)\b[\s:|/-]*""", RegexOption.IGNORE_CASE), "")
+            .replace(INITIALS_PREFIX_RX, "")
+            .replace(INITIALS_QUALITY_RX, "")
             .trim()
             .ifBlank { n.trim() }
-        val w = cleaned.split(WHITESPACE_REGEX).filter { it.isNotEmpty() && !it.matches(Regex("""^(4K|UHD|FHD|HD|SD|HEVC)$""", RegexOption.IGNORE_CASE)) }
+        val w = cleaned.split(WHITESPACE_REGEX).filter { it.isNotEmpty() && !INITIALS_SKIP_RX.matches(it) }
             .ifEmpty { cleaned.split(WHITESPACE_REGEX).filter { it.isNotEmpty() } }
         return (if (w.size >= 2) "${w[0].first()}${w[1].first()}" else cleaned.take(2)).uppercase()
     }
-    private fun resolveChannelLogo(ch: Channel): String =
-        ChannelBranding.resolveLogo(ch.logo, ch.id, ch.name)
+    private fun resolveChannelLogo(ch: Channel): String {
+        ch.cachedLogo?.let { return it }
+        return ChannelBranding.resolveLogo(ch.logo, ch.id, ch.name).also { ch.cachedLogo = it }
+    }
+
+    private fun resolveChannelFallbackLogo(ch: Channel): String {
+        ch.cachedFallbackLogo?.let { return it }
+        return ChannelBranding.lookupVerifiedLogo(ch.name)
+            .ifBlank { ExternalEpg.logoFor(ch.id, ch.name) }
+            .also { ch.cachedFallbackLogo = it }
+    }
 
     /** Channel logo, or a coloured monogram when the channel has no logo (all of V2). */
     private fun bindLogo(img: ImageView, mono: TextView, ch: Channel) {
@@ -2635,7 +2995,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyTata(list: List<Channel>) {
         if (list == tataJio) return
-        tataJio = list; seedAccents(list)
+        tataJio = list; seedAccents(list); rebuildChannelIndexAsync()
         if (tab == 5) { refreshRows(); updateStatus() } else updateStatus()
         if (searchShown) updateResults()
     }
@@ -2670,28 +3030,57 @@ class MainActivity : AppCompatActivity() {
         }
         val labels = entries.map { e ->
             val tag = if (e.isSeries) "S${e.season}E${e.episode}" else "Movie"
-            val state = if (e.isReady()) "Ready" else "Downloading…"
-            "${e.name} ($tag · ${e.quality.ifBlank { "Auto" }}) — $state"
+            "${e.name} ($tag · ${e.quality.ifBlank { e.format }}) — ${e.statusLabel()}"
         }.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle("Downloads (${entries.size})")
             .setItems(labels) { _, which ->
                 val entry = entries[which]
-                if (!entry.isReady()) {
-                    Toast.makeText(this, "Download still in progress…", Toast.LENGTH_SHORT).show()
-                } else {
-                    val m = Movies.Title(
-                        imdb = "dl:${entry.id}", tmdb = entry.tmdb, type = entry.type,
-                        name = entry.name, poster = entry.poster, background = entry.poster,
-                        logo = "", year = "Downloaded", rating = entry.quality,
-                        genres = listOf(entry.server.ifBlank { "Offline" }), description = entry.filePath
-                    )
-                    MoviePlayerActivity.open(
-                        this, m, season = entry.season, episode = entry.episode,
-                        episodes = emptyList(), provider = FrostProvider.OG.id,
-                        directUrls = listOf(android.net.Uri.fromFile(entry.file()).toString()),
-                        directLabels = listOf("Downloaded · ${entry.quality.ifBlank { "Offline" }}")
-                    )
+                when {
+                    entry.isReadyVerified() -> {
+                        val m = Movies.Title(
+                            imdb = "dl:${entry.id}", tmdb = entry.tmdb, type = entry.type,
+                            name = entry.name, poster = entry.poster, background = entry.poster,
+                            logo = "", year = "Downloaded", rating = entry.quality,
+                            genres = listOf(entry.server.ifBlank { "Offline" }), description = entry.filePath
+                        )
+                        MoviePlayerActivity.open(
+                            this, m, season = entry.season, episode = entry.episode,
+                            episodes = emptyList(), provider = FrostProvider.OG.id,
+                            directUrls = listOf(android.net.Uri.fromFile(entry.file()).toString()),
+                            directLabels = listOf("Downloaded · ${entry.quality.ifBlank { "Offline" }}")
+                        )
+                    }
+                    entry.isFailed || entry.status == VodDownloads.STATUS_COMPLETED -> {
+                        AlertDialog.Builder(this)
+                            .setTitle(entry.name)
+                            .setMessage("Download failed${if (entry.error.isNotBlank()) ": ${entry.error}" else "."}\n\nRetry using the saved source or remove this entry?")
+                            .setPositiveButton("Retry") { _, _ ->
+                                if (VodDownloads.retry(this, entry)) {
+                                    Toast.makeText(this, "Retrying ${entry.name}…", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(this, "Open the movie and tap Download again.", Toast.LENGTH_SHORT).show()
+                                }
+                                if (vodTab) refreshRows()
+                            }
+                            .setNeutralButton("Delete") { _, _ ->
+                                VodDownloads.remove(this, entry.id)
+                                if (vodTab) refreshRows()
+                            }
+                            .setNegativeButton("Close", null)
+                            .show()
+                    }
+                    else -> {
+                        AlertDialog.Builder(this)
+                            .setTitle(entry.name)
+                            .setMessage(entry.statusLabel())
+                            .setNeutralButton("Cancel download") { _, _ ->
+                                VodDownloads.cancel(this, entry.id)
+                                if (vodTab) refreshRows()
+                            }
+                            .setPositiveButton("Keep running", null)
+                            .show()
+                    }
                 }
             }
             .setNeutralButton("Clear All") { _, _ ->
@@ -2732,7 +3121,16 @@ class MainActivity : AppCompatActivity() {
         val featured = featuredChannels(visible).take(40)
         val grouped = visible.groupBy { XtreamClient.displayCategoryName(it.category) }
         val orderedCats = grouped.keys.sortedWith(compareBy({ XtreamClient.categoryRank(it) }, { it.lowercase() }))
-        val builtRows = ArrayList<Row>(orderedCats.size.coerceAtMost(80))
+        val builtRows = ArrayList<Row>(orderedCats.size.coerceAtMost(80) + 1)
+        val indSports = IndianSports.filterAndSort(
+            items = raw,
+            nameOf = { it.name },
+            categoryOf = { it.category },
+            qualityOf = { it.qualityTag }
+        )
+        if (indSports.isNotEmpty()) {
+            builtRows += Row("Indian Sports (No English)", indSports.take(120).map { Tile.Ch(it) })
+        }
         for (cat in orderedCats.take(80)) {
             val items = grouped[cat].orEmpty()
             if (items.isNotEmpty()) {
@@ -2767,7 +3165,16 @@ class MainActivity : AppCompatActivity() {
             grouped.getOrPut(cat) { ArrayList() }.add(ch)
         }
         val orderedCats = grouped.keys.sortedWith(compareBy({ XtreamClient.categoryRank(it) }, { it.lowercase() }))
-        val builtRows = ArrayList<Row>(orderedCats.size.coerceAtMost(80))
+        val builtRows = ArrayList<Row>(orderedCats.size.coerceAtMost(80) + 1)
+        val indSports = IndianSports.filterAndSort(
+            items = raw,
+            nameOf = { it.name },
+            categoryOf = { it.category },
+            qualityOf = { it.qualityTag }
+        )
+        if (indSports.isNotEmpty()) {
+            builtRows += Row("Indian Sports (No English)", indSports.take(120).map { Tile.Ch(it) })
+        }
         for (cat in orderedCats.take(80)) {
             val items = grouped[cat].orEmpty()
             if (items.isNotEmpty()) {
@@ -2941,12 +3348,13 @@ class MainActivity : AppCompatActivity() {
         portalVisibleCached = precomputed.first
         portalFeaturedCached = precomputed.second
         portalCategoryRowsCached = precomputed.third
+        rebuildChannelIndexAsync()
         updateStatus()
         if (tab == 6) {
             refreshRows()
             if (intro.visibility != View.VISIBLE && currentFocus == null) rowsView.requestFocus()
         } else if (tab == 0) {
-            scheduleRefreshRowsKeepFocus()
+            scheduleRefreshRowsKeepFocus(delayMs = 280L)
         }
         if (searchShown) updateResults()
     }
@@ -3059,12 +3467,13 @@ class MainActivity : AppCompatActivity() {
         portal2VisibleCached = precomputed.first
         portal2FeaturedCached = precomputed.second
         portal2RowsCached = precomputed.third
+        rebuildChannelIndexAsync()
         updateStatus()
         if (tab == 6 || tab == 10) {
             refreshRows()
             if (intro.visibility != View.VISIBLE && currentFocus == null) rowsView.requestFocus()
         } else if (tab == 0) {
-            scheduleRefreshRowsKeepFocus()
+            scheduleRefreshRowsKeepFocus(delayMs = 280L)
         }
         if (searchShown) updateResults()
     }
@@ -3194,7 +3603,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyPlaylist(list: List<Channel>) {
         if (list == allPlaylist) return
-        allPlaylist = list; seedAccents(list); updateStatus()
+        allPlaylist = list; seedAccents(list); rebuildChannelIndexAsync(); updateStatus()
         if (tab == 7) { refreshRows(); if (intro.visibility != View.VISIBLE && currentFocus == null) rowsView.requestFocus() }
         if (searchShown) updateResults()
     }
@@ -3299,40 +3708,32 @@ class MainActivity : AppCompatActivity() {
 
     private fun applySonySports(list: List<Channel>) {
         if (list == allSonySports) return
-        allSonySports = list; seedAccents(list); updateStatus()
+        allSonySports = list; seedAccents(list); rebuildChannelIndexAsync(); updateStatus()
         if (tab == 11) {
             refreshRows()
             if (intro.visibility != View.VISIBLE && currentFocus == null) rowsView.requestFocus()
         } else if (tab == 0) {
-            scheduleRefreshRowsKeepFocus()
+            scheduleRefreshRowsKeepFocus(delayMs = 280L)
         }
         if (searchShown) updateResults()
     }
 
     private fun sonySportsRows(channels: List<Channel>): List<Row> = buildList {
         add(playlistSwitcherRow())
-        if (channels.isEmpty() && sonySportsInFlight) {
-            add(Row("Loading SonyLIV & Live Sports…", List(8) { Tile.Skeleton }))
+        if (channels.isEmpty() && indianSportsAllCached.isEmpty() && sonySportsInFlight) {
+            add(Row("Loading Indian Sports & SonyLIV…", List(8) { Tile.Skeleton }))
             return@buildList
         }
-        val liveEvents = channels.filter { it.category.startsWith("Live Sports", ignoreCase = true) }
-        val sonyLive = channels.filter { it.category.startsWith("SonyLIV", ignoreCase = true) }
-        val upcomingSports = channels.filter { it.category.startsWith("Sports ·", ignoreCase = true) }
-        if (liveEvents.isNotEmpty()) add(Row("Live Sports · Now Playing", liveEvents.map { Tile.Ch(it) }))
+        if (indianSportsRowsCached.isNotEmpty()) {
+            addAll(indianSportsRowsCached)
+        }
+        val sonyLive = channels.filter {
+            it.category.startsWith("SonyLIV", ignoreCase = true) &&
+                !IndianSports.isEnglishOrForeignSports(it.name, it.category)
+        }
         if (sonyLive.isNotEmpty()) add(Row("SonyLIV · All Channels", sonyLive.map { Tile.Ch(it) }))
         add(Row(FAV, favTiles()))
         addAll(recentRow())
-        for ((catName, items) in liveEvents.groupBy { it.category }) {
-            if (items.isNotEmpty()) add(Row(catName, items.take(80).map { Tile.Ch(it) }))
-        }
-        for ((catName, items) in sonyLive.groupBy { it.category }) {
-            if (items.size > 1 && !catName.equals("SonyLIV", ignoreCase = true)) {
-                add(Row(catName, items.map { Tile.Ch(it) }))
-            }
-        }
-        for ((catName, items) in upcomingSports.groupBy { it.category }) {
-            if (items.isNotEmpty()) add(Row(catName, items.take(60).map { Tile.Ch(it) }))
-        }
     }
 
     private fun loadZee5Channels(force: Boolean = false) {
@@ -3612,8 +4013,9 @@ class MainActivity : AppCompatActivity() {
                             xtreamFeaturedCached = slice.second
                             xtreamLiveRowsCached = slice.third
                             xtreamMsg = if (mapped.isEmpty()) "StarShare returned no live channels." else ""
+                            rebuildChannelIndexAsync()
                             if (tab == 9) { refreshRows(); if (intro.visibility != View.VISIBLE && currentFocus == null) rowsView.requestFocus() }
-                            else if (tab == 0) scheduleRefreshRowsKeepFocus()
+                            else if (tab == 0) scheduleRefreshRowsKeepFocus(delayMs = 280L)
                             if (searchShown) updateResults()
                         }
                     }
@@ -4333,20 +4735,122 @@ class MainActivity : AppCompatActivity() {
         if (!fromCache) { jioCatalogLoaded = true; jioInFlight = false }
         if (list == allJio) return
         allJio = list; updateStatus()
-        // Only its own section redraws: a JioTV list arriving while the viewer is on the shelf used to
-        // rebuild the shelf's rows for no visible reason, which is the stutter that came with this list.
-        // The one exception is the disk copy, because it is what fills the shelf's Sony row.
-        if (tab == 2) {
-            refreshRows()
-            if (intro.visibility != View.VISIBLE && currentFocus == null) rowsView.requestFocus()
-        } else if (fromCache && tab == 0) {
-            scheduleRefreshRowsKeepFocus()
+        submit(io) {
+            val feat = featuredChannels(list)
+            val catRows = list.groupBy { it.category }.toSortedMap().map { (name, items) ->
+                Row(name, items.take(120).map { Tile.Ch(it) })
+            }
+            val jioIndSports = IndianSports.filterAndSort(
+                items = list,
+                nameOf = { it.name },
+                categoryOf = { it.category },
+                qualityOf = { it.qualityTag }
+            )
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                jioFeaturedCached = feat
+                jioCategoryRowsCached = if (jioIndSports.isNotEmpty()) {
+                    listOf(Row("JioTV · Indian Sports (No English)", jioIndSports.take(80).map { Tile.Ch(it) })) + catRows
+                } else catRows
+                rebuildChannelIndexAsync()
+                if (tab == 2) {
+                    refreshRows()
+                    if (intro.visibility != View.VISIBLE && currentFocus == null) rowsView.requestFocus()
+                } else if (fromCache && tab == 0) {
+                    scheduleRefreshRowsKeepFocus(delayMs = 280L)
+                }
+                if (searchShown) updateResults()
+            }
         }
-        if (searchShown) updateResults()
     }
-    /** The channel behind a stored key without allocating concatenated lists per lookup. */
+    /** Rebuilds the O(1) channel key index and sorted Indian Sports (NO English) cache off the UI thread. */
+    private fun rebuildChannelIndexAsync() {
+        indianSportsPending.set(true)
+        if (!indianSportsRunning.compareAndSet(false, true)) return
+        submit(io) {
+            try {
+                while (indianSportsPending.getAndSet(false)) {
+                    val lists: List<Pair<String, List<Channel>>> = listOf(
+                        "Live" to all,
+                        "24/7" to allV2,
+                        "JioTV" to allJio,
+                        "TATA" to tataJio,
+                        "maxTV" to allPortal,
+                        "Fusion" to allPortal2,
+                        "StarShare" to allXtream,
+                        "SonyLIV" to allSonySports,
+                        "ZEE5" to allZee5,
+                        "TG TV" to allPlaylist
+                    )
+                    val idx = HashMap<String, Channel>(4096)
+                    val sportsCandidates = ArrayList<Channel>(256)
+                    val seenSports = HashSet<String>(256)
+                    for ((providerLabel, list) in lists) {
+                        for (ch in list) {
+                            idx[ch.key] = ch
+                            if (IndianSports.isIndianSportsChannel(ch.name, ch.category, ch.subtitleHint)) {
+                                val srcName = when {
+                                    ch.sonySports -> if (ch.category.startsWith("Live Sports", true)) "Live Sports" else "SonyLIV"
+                                    ch.xtream -> "StarShare"
+                                    ch.portal -> if (ch.portalId == 1) "Fusion" else "maxTV"
+                                    ch.jio -> providerLabel
+                                    ch.m3u -> "TG TV"
+                                    else -> providerLabel
+                                }
+                                val dedupe = "${srcName}|${IndianSports.dedupeKey(ch.name)}"
+                                if (seenSports.add(dedupe)) {
+                                    if (ch.sourceLabel.isBlank()) ch.sourceLabel = srcName
+                                    sportsCandidates.add(ch)
+                                }
+                            }
+                        }
+                    }
+                    val sortedSports = IndianSports.filterAndSort(
+                        items = sportsCandidates,
+                        nameOf = { it.name },
+                        categoryOf = { it.category },
+                        qualityOf = { it.qualityTag },
+                        subtitleOf = { it.subtitleHint }
+                    )
+                    val groupedRows = buildList {
+                        val byGroup = sortedSports.groupBy { IndianSports.groupOf(it.name, it.category) }
+                        for (grp in IndianSports.Group.values()) {
+                            val items = byGroup[grp].orEmpty()
+                            if (items.isNotEmpty()) {
+                                add(Row("${grp.label} · Indian", items.take(80).map { Tile.Ch(it) }))
+                            }
+                        }
+                        if (sortedSports.isNotEmpty()) {
+                            add(Row("All Indian Sports · Sorted (No English)", sortedSports.take(150).map { Tile.Ch(it) }))
+                        }
+                    }
+                    val newSig = sortedSports.map { it.key }
+                    channelIndex = idx
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        val changed = newSig != lastIndianSportsSig
+                        lastIndianSportsSig = newSig
+                        indianSportsAllCached = sortedSports
+                        indianSportsRowsCached = groupedRows
+                        if (changed && (tab == 11 || tab == 0)) {
+                            scheduleRefreshRowsKeepFocus(requestFocus = false, delayMs = 240L)
+                        }
+                    }
+                }
+            } finally {
+                indianSportsRunning.set(false)
+                // Close race window if an update arrived right after the while condition returned false.
+                if (indianSportsPending.get() && !isFinishing && !isDestroyed) {
+                    rebuildChannelIndexAsync()
+                }
+            }
+        }
+    }
+
+    /** The channel behind a stored key in O(1) time (fallback scan only during early cold boot). */
     private fun channelFor(key: String): Channel? =
-        pool().firstOrNull { it.key == key }
+        channelIndex[key]
+            ?: pool().firstOrNull { it.key == key }
             ?: allJio.firstOrNull { it.key == key }
             ?: tataJio.firstOrNull { it.key == key }
             ?: allV2.firstOrNull { it.key == key }
@@ -4418,6 +4922,9 @@ class MainActivity : AppCompatActivity() {
             if (!alwaysOn && xtreamFeaturedCached.isNotEmpty()) {
                 add(Row("StarShare · Playlist", xtreamFeaturedCached.take(24).map { Tile.Ch(it) }))
             }
+            if (!alwaysOn && indianSportsAllCached.isNotEmpty()) {
+                add(Row("Indian Sports · Sorted (No English)", indianSportsAllCached.take(40).map { Tile.Ch(it) }))
+            }
             if (!alwaysOn && allSonySports.isNotEmpty()) {
                 add(Row("SonyLIV & Live Sports", allSonySports.take(24).map { Tile.Ch(it) }))
             }
@@ -4448,10 +4955,11 @@ class MainActivity : AppCompatActivity() {
             if (channels.isEmpty() && jioInFlight) {
                 add(Row("Loading…", List(8) { Tile.Skeleton }))
             }
-            if (channels.isNotEmpty()) add(Row("Allinone Playlist", featuredChannels(channels).map { Tile.Ch(it) }))
+            if (channels.isNotEmpty()) add(Row("JioTV · Featured", jioFeaturedCached.ifEmpty { featuredChannels(channels) }.map { Tile.Ch(it) }))
             add(Row(FAV, jioFavs))
             if (jioRecent.isNotEmpty()) add(Row(RECENT, jioRecent))
-            addAll(channels.groupBy { it.category }.toSortedMap().map { (name, items) -> Row(name, items.take(120).map { Tile.Ch(it) }) })
+            if (jioCategoryRowsCached.isNotEmpty()) addAll(jioCategoryRowsCached)
+            else addAll(channels.groupBy { it.category }.toSortedMap().map { (name, items) -> Row(name, items.take(120).map { Tile.Ch(it) }) })
         }
     }
 
@@ -4467,10 +4975,10 @@ class MainActivity : AppCompatActivity() {
                 poster = e.poster,
                 background = e.poster,
                 logo = "",
-                year = if (e.isReady()) "Downloaded" else "Downloading…",
-                rating = e.quality,
+                year = e.badgeLabel(),
+                rating = e.quality.ifBlank { e.format },
                 genres = listOf(e.server.ifBlank { "Offline" }),
-                description = e.filePath
+                description = e.statusLabel()
             )
             Tile.Mv(title)
         }
@@ -4865,7 +5373,7 @@ class MainActivity : AppCompatActivity() {
         1, 2, 5, 7 -> featuredChannels(pool()).firstOrNull()?.let { Tile.Ch(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull()
         6 -> portalFeaturedCached.firstOrNull()?.let { Tile.Ch(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull()
         10 -> portal2FeaturedCached.firstOrNull()?.let { Tile.Ch(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull()
-        11 -> allSonySports.firstOrNull()?.let { Tile.Ch(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull()
+        11 -> indianSportsAllCached.firstOrNull()?.let { Tile.Ch(it) } ?: allSonySports.firstOrNull()?.let { Tile.Ch(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull()
         12 -> allZee5.firstOrNull()?.let { Tile.Ch(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull()
         9 -> when {
             !xtreamAccount().isConfigured -> null
@@ -5084,8 +5592,9 @@ class MainActivity : AppCompatActivity() {
     /** The cards hold the title, facts/category badge, live programme info (when available), and the play row. */
     private fun applyFlixHeroTrim() {
         val ch = (heroTile as? Tile.Ch)?.c
+        val spotlightMode = !BuildConfig.MOBILE && !compact && tab in setOf(2, 6, 9, 10, 11, 12)
         val hasLogo = ch != null && resolveChannelLogo(ch).isNotBlank()
-        heroMono.visibility = if (ch != null && !hasLogo) View.VISIBLE else View.GONE
+        heroMono.visibility = if (ch != null && !hasLogo && !spotlightMode) View.VISIBLE else View.GONE
         heroDot.visibility = if (heroTile != null || tab == 9) View.VISIBLE else View.GONE
         if (ch == null) {
             heroProg.visibility = View.GONE
@@ -5212,7 +5721,8 @@ class MainActivity : AppCompatActivity() {
     private fun glowHero(c: Int, partner: Int) {
         orbBg.colors = intArrayOf(Ui.mix(0xFF111115.toInt(), partner, 0.16f), Ui.mix(0xFF191920.toInt(), c, 0.18f), Accent.ABYSS)
         // The living aurora behind the glass leans toward the focused item, so the screen reacts to selection.
-        findViewById<AuroraView>(R.id.aurora)?.tintTo(Ui.mix(c, partner, 0.25f))
+        val aurora = auroraViewCached ?: findViewById<AuroraView>(R.id.aurora)?.also { auroraViewCached = it }
+        aurora?.tintTo(Ui.mix(c, partner, 0.25f))
         heroProgress.progressTintList = ColorStateList.valueOf(Accent.LIVE)
     }
     /** Keep the hero card ground clean (no pre-artwork) until real artwork loads. */
@@ -5289,12 +5799,18 @@ class MainActivity : AppCompatActivity() {
             is Tile.Ch -> {
                 heroLogo.alpha = 1f
                 heroDot.visibility = View.VISIBLE
-                (heroDot as? TextView)?.text = if (t.c.v2) "24/7" else "LIVE NOW"
-                heroPulse = startDotPulse(heroDot)
+                val provLabel = providerHeroLabel(tab, t.c)
+                (heroDot as? TextView)?.text = if (t.c.v2) "24/7  •  LIVE" else "$provLabel  •  LIVE NOW"
                 heroDot.backgroundTintList = ColorStateList.valueOf(if (t.c.v2) Accent.BRAND_LIGHT else Accent.BRAND)
                 (heroDot as? TextView)?.setTextColor(Accent.BRAND_LIGHT)   // over artwork: brighter stop
                 val heroQuality = t.c.qualityTag.ifBlank { ChannelBranding.qualityDesignation(t.c.name, t.c.category) }
-                heroBadge.text = (if (t.c.v2) "24/7   ·   " else "") + t.c.category + "   ·   " + heroQuality
+                val totalCh = providerChannelCount(tab)
+                heroBadge.text = buildList {
+                    if (t.c.v2) add("24/7")
+                    if (t.c.category.isNotBlank()) add(t.c.category)
+                    add(heroQuality)
+                    if (totalCh > 0 && tab in setOf(2, 6, 9, 10, 11, 12)) add("$totalCh channels")
+                }.joinToString("  •  ")
                 heroTitle.text = t.c.name
                 heroChips.addView(chip("▶   Play Live", true).apply { setOnClickListener { performHeroPrimary(t) } })
                 heroChips.addView(chip("Details").apply { setOnClickListener { showHomeChannelDetails(t.c) } })
@@ -5302,17 +5818,23 @@ class MainActivity : AppCompatActivity() {
                     heroChips.addView(chip("Account").apply { setOnClickListener { showStarShareDialog() } })
                 }
                 val channelLogo = resolveChannelLogo(t.c)
-                if (channelLogo.isBlank()) {
+                if (!BuildConfig.MOBILE && !compact && tab in setOf(2, 6, 9, 10, 11, 12)) {
+                    heroLogo.visibility = View.GONE
+                    heroMono.visibility = View.GONE
+                } else if (channelLogo.isBlank()) {
                     heroLogo.visibility = View.GONE; heroMono.visibility = View.VISIBLE
                     heroMono.text = initials(t.c.name); heroMono.textSize = if (heroMono.text.length > 1) 62f else 84f
                     heroMono.setTextColor(accentOf(t.c.key))
                 } else {
                     heroMono.visibility = View.GONE; heroLogo.visibility = View.VISIBLE
                     heroLogo.load(channelLogo) {
-                        allowHardware(false); crossfade(true)
+                        if (!constrainedDevice) allowHardware(false)
+                        crossfade(!constrainedDevice)
                         listener(
                             onSuccess = { _, r ->
-                                extractAccent(t.c.key, r.drawable) { c -> if ((heroTile as? Tile.Ch)?.c?.key == t.c.key) glowHero(c, Accent.partner(c)) }
+                                if (!constrainedDevice) {
+                                    extractAccent(t.c.key, r.drawable) { c -> if ((heroTile as? Tile.Ch)?.c?.key == t.c.key) glowHero(c, Accent.partner(c)) }
+                                }
                             },
                             onError = { _, _ ->
                                 heroLogo.visibility = View.GONE; heroMono.visibility = View.VISIBLE
@@ -5322,7 +5844,7 @@ class MainActivity : AppCompatActivity() {
                         )
                     }
                 }
-                accents[t.c.key]?.let { glowHero(it, Accent.partner(it)) }
+                glowHero(accentOf(t.c), Accent.partner(accentOf(t.c)))
                 scheduleHeroGuide(t.c)
             }
             is Tile.Mv -> {
@@ -5442,12 +5964,23 @@ class MainActivity : AppCompatActivity() {
         // Hide trailer badge & carousel when displaying non-movie channel hero
         findViewById<View>(R.id.heroTrailerBadge)?.visibility = View.GONE
         if (t !is Tile.Mv) {
-            findViewById<View>(R.id.heroCarouselStrip)?.visibility = View.GONE
             findViewById<View>(R.id.heroTrailerBtn)?.visibility = View.GONE
             heroTitle.visibility = View.VISIBLE
             findViewById<TextView>(R.id.heroMyListBtn)?.apply {
+                visibility = if (t is Tile.Ch) View.VISIBLE else View.GONE
                 text = if (t is Tile.Ch && t.c.key in favs) "✓" else "+"
             }
+            val ch = (t as? Tile.Ch)?.c
+            val chAccent = if (ch != null) accentOf(ch) else Accent.BRAND
+            updateChannelHeroSpotlight(ch, chAccent)
+            updateChannelHeroCarousel(ch)
+            // Keep clean left stack on channel tabs by moving the logo into the right-side spotlight card.
+            if (!BuildConfig.MOBILE && !compact && tab in setOf(2, 6, 9, 10, 11, 12)) {
+                heroLogo.visibility = View.GONE
+                heroMono.visibility = View.GONE
+            }
+        } else {
+            hideChannelHeroExtras()
         }
         applyFlixHeroTrim()
     }
@@ -5607,9 +6140,23 @@ class MainActivity : AppCompatActivity() {
         heroProgress.visibility = heroProg.visibility
         if (n != null) { heroProg.text = progLine("NOW", n); heroProgress.progress = (Epg.progress(n) * 1000).toInt() }
         val channel = (heroTile as? Tile.Ch)?.c
-        val channelLabel = "${channel?.name.orEmpty()} ${channel?.category.orEmpty()}".lowercase()
-        val fallback = if ("news" in channelLabel) "Live. Global. Independent. Breaking news, bigger perspectives."
-            else "Live TV, curated for your next moment."
+        val fallback = when {
+            channel != null -> buildList {
+                add(providerHeroLabel(tab, channel))
+                if (channel.subtitleHint.isNotBlank()) add(channel.subtitleHint)
+                else if (channel.category.isNotBlank()) add(channel.category)
+                val q = channel.qualityTag.ifBlank { ChannelBranding.qualityDesignation(channel.name, channel.category) }
+                add("$q native stream")
+                val cnt = providerChannelCount(tab)
+                if (cnt > 0 && tab in setOf(2, 6, 9, 10, 11, 12)) add("$cnt channels ready")
+            }.joinToString("  •  ")
+            tab == 2 -> "JioTV playlist  •  Native ClearKey playback  •  Indian Sports sorted (No English)"
+            tab == 6 -> "maxTV Stalker portal  •  Live TV  •  Indian Sports sorted (No English)"
+            tab == 10 -> "Fusion portal  •  Live TV  •  Indian Sports sorted (No English)"
+            tab == 9 -> "StarShare Xtream IPTV  •  Live TV, Movies & Series  •  Indian Sports (No English)"
+            tab == 11 -> "Every Indian sports channel sorted across all providers (No English)"
+            else -> "Live TV, curated for your next moment."
+        }
         val d = n?.desc?.takeIf { it.isNotBlank() } ?: fallback
         heroDesc.text = d
         heroDesc.visibility = if (compact || vodTab) View.GONE else View.VISIBLE
@@ -8111,6 +8658,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        VodDownloads.removeListener(vodDownloadListener)
         if (::intro.isInitialized) runCatching { intro.skip() }
         ui.removeCallbacksAndMessages(null); resolveJob?.cancel(true); previewJob?.cancel(true)
         updateNetworkCallback?.let { callback ->
@@ -8853,8 +9401,16 @@ class MainActivity : AppCompatActivity() {
         if (safeMode || heroCollapsed || searchShown || layer.visibility == View.VISIBLE || m.tmdb <= 0) return
         if (m.imdb.startsWith("dl:") || m.imdb.startsWith("xtream_")) return
         if (tab !in setOf(0, 3, 4, 8)) return
-        // Allow muted background hero trailers on all TVs (longer idle debounce on 2 GB TVs so fast DPAD browsing stays smooth).
-        val delayMs = if (constrainedDevice) 2_200L else 1_550L
+        // Only auto-spawn ambient hero trailer WebViews on constrained 2 GB TVs when sufficient RAM is free.
+        if (constrainedDevice) {
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            if (am != null) {
+                val mi = ActivityManager.MemoryInfo()
+                runCatching { am.getMemoryInfo(mi) }
+                if (mi.lowMemory || (mi.availMem in 1L..(320L * 1024L * 1024L))) return
+            }
+        }
+        val delayMs = if (constrainedDevice) 3_500L else 1_550L
         ui.postDelayed(previewRunnable, delayMs)
     }
     private fun stopPreview(destroyWebView: Boolean = true) {
@@ -9326,7 +9882,9 @@ class MainActivity : AppCompatActivity() {
                             else if (t.c.portal) "${portalName(t.c.portalId)} · ${t.c.category}"
                             else "Programme guide on focus"
                     }
-                    if (captionLive.size > 400) {
+                    val nowCaptionMs = SystemClock.uptimeMillis()
+                    if (captionLive.size > 400 && nowCaptionMs - lastCaptionPruneMs > 30_000L) {
+                        lastCaptionPruneMs = nowCaptionMs
                         val it = captionLive.entries.iterator()
                         while (it.hasNext()) {
                             val list = it.next().value
@@ -9338,15 +9896,18 @@ class MainActivity : AppCompatActivity() {
                     watchers.removeAll { it.get() == null || it.get() == nowCaption }
                     watchers.add(WeakReference(nowCaption))
                     val logo = chh.logo; val mono = chh.mono
-                    val fallbackLogo = ChannelBranding.lookupVerifiedLogo(t.c.name).ifBlank { ExternalEpg.logoFor(t.c.id, t.c.name) }
-                    val tileLogo = ChannelBranding.resolveLogo(t.c.logo, t.c.id, t.c.name)
-                    if (tileLogo.isBlank()) {
+                    val fallbackLogo = resolveChannelFallbackLogo(t.c)
+                    val tileLogo = resolveChannelLogo(t.c)
+                    fun showTileMono() {
                         logo.setImageDrawable(null); logo.visibility = View.GONE
                         mono.visibility = View.VISIBLE; mono.text = initials(t.c.name)
                         val ac = chAccent
                         chh.monoBg.orientation = GradientDrawable.Orientation.TL_BR
                         chh.monoBg.colors = intArrayOf(Ui.mix(ac, Color.WHITE, 0.22f), Accent.partner(ac))
                         chh.monoBg.setStroke((1 * dp).toInt().coerceAtLeast(1), Ui.alpha(Color.WHITE, 0.40f))
+                    }
+                    if (tileLogo.isBlank()) {
+                        showTileMono()
                     } else {
                         mono.visibility = View.GONE; logo.visibility = View.VISIBLE
                         logo.load(tileLogo) {
@@ -9357,15 +9918,11 @@ class MainActivity : AppCompatActivity() {
                                         logo.load(fallbackLogo) {
                                             size(220, 220); crossfade(false); placeholder(null)
                                             listener(onError = { _, _ ->
-                                                if (v.tag == t.c.key) {
-                                                    logo.setImageDrawable(null); logo.visibility = View.GONE
-                                                    mono.visibility = View.VISIBLE; mono.text = initials(t.c.name)
-                                                }
+                                                if (v.tag == t.c.key) showTileMono()
                                             })
                                         }
                                     } else if (v.tag == t.c.key) {
-                                        logo.setImageDrawable(null); logo.visibility = View.GONE
-                                        mono.visibility = View.VISIBLE; mono.text = initials(t.c.name)
+                                        showTileMono()
                                     }
                                 }
                             )
@@ -9480,17 +10037,20 @@ class MainActivity : AppCompatActivity() {
                             t.m.imdb.startsWith("dl:") -> {
                                 val dlId = t.m.imdb.removePrefix("dl:")
                                 val entry = VodDownloads.list(this@MainActivity).firstOrNull { it.id == dlId }
-                                if (entry != null && entry.isReady()) {
-                                    MoviePlayerActivity.open(
-                                        this@MainActivity, t.m,
-                                        season = entry.season, episode = entry.episode,
-                                        episodes = emptyList(),
-                                        provider = FrostProvider.OG.id,
-                                        directUrls = listOf(android.net.Uri.fromFile(entry.file()).toString()),
-                                        directLabels = listOf("Downloaded · ${entry.quality.ifBlank { "Offline" }}")
-                                    )
-                                } else {
-                                    Toast.makeText(this@MainActivity, "Download still in progress…", Toast.LENGTH_SHORT).show()
+                                when {
+                                    entry != null && entry.isReadyVerified() -> {
+                                        MoviePlayerActivity.open(
+                                            this@MainActivity, t.m,
+                                            season = entry.season, episode = entry.episode,
+                                            episodes = emptyList(),
+                                            provider = FrostProvider.OG.id,
+                                            directUrls = listOf(android.net.Uri.fromFile(entry.file()).toString()),
+                                            directLabels = listOf("Downloaded · ${entry.quality.ifBlank { "Offline" }}")
+                                        )
+                                    }
+                                    entry != null && (entry.isFailed || entry.status == VodDownloads.STATUS_COMPLETED) -> showDownloadsDialog()
+                                    entry != null -> Toast.makeText(this@MainActivity, entry.statusLabel(), Toast.LENGTH_SHORT).show()
+                                    else -> Toast.makeText(this@MainActivity, "Download not found.", Toast.LENGTH_SHORT).show()
                                 }
                             }
                             t.m.imdb.startsWith("xtream_vod:") -> playXtreamVod(t.m)
@@ -9603,7 +10163,7 @@ class MainActivity : AppCompatActivity() {
             rh.count.text = if (n > 0) n.toString() else ""
             rh.count.visibility = if (n > 0) View.VISIBLE else View.GONE
             val cur = rh.rv.adapter as? TileAdapter
-            val ad = if (cur != null && cur.row === row) cur else TileAdapter(row).also { rh.rv.swapAdapter(it, true) }
+            val ad = if (cur != null && cur.row === row) cur else TileAdapter(row).also { rh.rv.swapAdapter(it, false) }
             inner[i] = ad
             v.animate().cancel(); v.translationY = 0f; v.alpha = 1f
             val a = if (rowsView.hasFocus()) 0.45f else 1f

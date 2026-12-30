@@ -9,6 +9,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.TimestampAdjuster
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.FileDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import java.io.EOFException
@@ -127,22 +128,26 @@ internal object FrostMedia {
                 .build()
         }
 
-    fun item(source: FrostSource, attachSubtitlesToItem: Boolean = true): MediaItem =
-        MediaItem.Builder().setMediaId(source.identity)
+    fun isLocalFileSource(source: FrostSource): Boolean =
+        source.url.startsWith("file://", ignoreCase = true)
+
+    fun item(source: FrostSource, attachSubtitlesToItem: Boolean = true): MediaItem {
+        val path = source.url.substringBefore('#').substringBefore('?')
+        val mime = when {
+            isMatroskaSource(source) -> MimeTypes.VIDEO_MATROSKA
+            isLocalFileSource(source) && path.endsWith(".ts", true) -> MimeTypes.VIDEO_MP2T
+            else -> source.format.mime
+        }
+        return MediaItem.Builder().setMediaId(source.identity)
             .setUri(source.url)
-            .setMimeType(
-                if (isMatroskaSource(source)) {
-                    MimeTypes.VIDEO_MATROSKA
-                } else {
-                    source.format.mime
-                }
-            )
+            .setMimeType(mime)
             .apply {
                 if (attachSubtitlesToItem && source.subtitles.isNotEmpty()) {
                     setSubtitleConfigurations(subtitleConfigs(source))
                 }
             }
             .build()
+    }
 
     @Suppress("DEPRECATION")
     fun create(
@@ -150,6 +155,13 @@ internal object FrostMedia {
         autoSyncTracker: EditListSessionTracker? = null,
         onAutoAudioOffsetMs: ((languageCode: String, offsetMs: Long) -> Unit)? = null
     ): MediaSource {
+        if (isLocalFileSource(source)) {
+            val fileFactory = FileDataSource.Factory()
+            val extractors = androidx.media3.extractor.DefaultExtractorsFactory()
+                .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
+            return DefaultMediaSourceFactory(fileFactory, extractors)
+                .createMediaSource(item(source, attachSubtitlesToItem = false))
+        }
         val baseClient = FrostHttp.client(source)
         val httpClient = if (source.format == VodFormat.HLS && autoSyncTracker != null) {
             baseClient.newBuilder()
