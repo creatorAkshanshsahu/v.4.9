@@ -7,7 +7,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** STREAMR Prism Cinema: obsidian slate ground, electric cyan, royal blue, and violet accents. */
+/** STREAMR Aura Cinema: carbon obsidian ground, champagne gold, burnished bronze, and molten coral accents. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class AccentIdentityTest {
@@ -17,28 +17,28 @@ class AccentIdentityTest {
     private fun saturation(color: Int): Float = hsl(color)[1]
     private fun lightness(color: Int): Float = hsl(color)[2]
 
-    /** Subtle Titanium-Slate band the sampled channel tints fold onto: 205..240 degrees (1 degree slack). */
+    /** Warm amber-bronze-champagne band the sampled channel tints fold onto: 24..54 degrees (1 degree slack). */
     private fun isTintFamily(color: Int): Boolean {
         val h = hue(color)
         return h >= Accent.ARC_START - 1f && h <= Accent.ARC_START + Accent.ARC_SPAN + 1f
     }
 
-    @Test fun `the brand primary is electric cyan with sky cyan highlight and royal blue edge`() {
-        assertEquals(0xFF00E5FF.toInt(), Accent.BRAND)
-        assertTrue("electric cyan must be saturated", saturation(Accent.BRAND) > 0.75f)
-        assertEquals(0xFF38BDF8.toInt(), Accent.BRAND_LIGHT)
-        assertEquals(0xFF3B82F6.toInt(), Accent.BRAND_DEEP)
+    @Test fun `the brand primary is champagne gold with ivory gold highlight and burnished bronze edge`() {
+        assertEquals(0xFFE8B86D.toInt(), Accent.BRAND)
+        assertTrue("champagne gold must be saturated", saturation(Accent.BRAND) > 0.65f)
+        assertEquals(0xFFF5D69B.toInt(), Accent.BRAND_LIGHT)
+        assertEquals(0xFFC98A3E.toInt(), Accent.BRAND_DEEP)
     }
 
-    @Test fun `LIVE wears crisp sky cyan over obsidian with ruby LIVE_DOT and amber semantic GOLD`() {
-        assertEquals(0xFF38BDF8.toInt(), Accent.LIVE)
-        assertEquals(0xFFFF3B5C.toInt(), Accent.LIVE_DOT)
-        assertEquals(0xFFF5B942.toInt(), Accent.GOLD)
-        assertTrue(hue(Accent.LIVE) in 190f..210f)
+    @Test fun `LIVE wears ivory gold over obsidian with crimson LIVE_DOT and champagne GOLD`() {
+        assertEquals(0xFFF5D69B.toInt(), Accent.LIVE)
+        assertEquals(0xFFFF4757.toInt(), Accent.LIVE_DOT)
+        assertEquals(0xFFE8B86D.toInt(), Accent.GOLD)
+        assertTrue(hue(Accent.LIVE) in 30f..48f)
     }
 
-    @Test fun `the ground stays deep obsidian slate so glass cards have contrast`() {
-        assertEquals(0xFF06080E.toInt(), Accent.ABYSS)
+    @Test fun `the ground stays carbon obsidian so glass cards have contrast`() {
+        assertEquals(0xFF070709.toInt(), Accent.ABYSS)
         assertTrue(lightness(Accent.ABYSS) < 0.05f)
         assertTrue(lightness(Accent.SURFACE) < lightness(Accent.SURFACE_HI))
     }
@@ -80,7 +80,7 @@ class AccentIdentityTest {
         }
     }
 
-    @Test fun `the aurora runs electric cyan through royal blue into electric violet`() {
+    @Test fun `the aurora runs champagne gold through burnished bronze into molten coral`() {
         val stops = Accent.aurora()
         assertEquals(3, stops.size)
         assertEquals(Accent.BRAND, stops[0])
@@ -88,8 +88,16 @@ class AccentIdentityTest {
         assertEquals(Accent.VIOLET, stops[2])
     }
 
-    @Test fun `the wordmark runs pearl white through sky cyan into electric violet`() {
-        assertArrayEquals(intArrayOf(0xFFFFFFFF.toInt(), 0xFF38BDF8.toInt(), 0xFF8B5CF6.toInt()), Accent.WORDMARK_STOPS)
+    @Test fun `the wordmark runs pearl white through ivory gold into burnished bronze`() {
+        assertArrayEquals(intArrayOf(0xFFFFFFFF.toInt(), 0xFFF5D69B.toInt(), 0xFFC98A3E.toInt()), Accent.WORDMARK_STOPS)
         assertEquals(Accent.BRAND_LIGHT, Accent.SIGNAL)
+    }
+
+    @Test fun `muted and faint text colors pass WCAG AA 4_5 contrast on obsidian and surface`() {
+        assertTrue("FlixColors.MUTED on ABYSS must be >= 4.5:1", ColorUtils.calculateContrast(FlixColors.MUTED, Accent.ABYSS) >= 4.5)
+        assertTrue("FlixColors.MUTED on SURFACE must be >= 4.5:1", ColorUtils.calculateContrast(FlixColors.MUTED, Accent.SURFACE) >= 4.5)
+        assertTrue("Accent.FAINT on ABYSS must be >= 4.5:1", ColorUtils.calculateContrast(Accent.FAINT, Accent.ABYSS) >= 4.5)
+        assertTrue("Accent.FAINT on SURFACE must be >= 4.5:1", ColorUtils.calculateContrast(Accent.FAINT, Accent.SURFACE) >= 4.5)
+        assertTrue("Accent.DIM on SURFACE_HI must be >= 4.5:1", ColorUtils.calculateContrast(Accent.DIM, Accent.SURFACE_HI) >= 4.5)
     }
 }

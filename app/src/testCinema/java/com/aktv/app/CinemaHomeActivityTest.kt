@@ -70,17 +70,7 @@ class CinemaHomeActivityTest {
         assertTrue(CinemaFilters.shelvesFor(CinemaFilters.Tab.MOVIES, CinemaFilters.FilterChip.HINDI).isNotEmpty())
         assertTrue(CinemaFilters.shelvesFor(CinemaFilters.Tab.SERIES, CinemaFilters.FilterChip.INDIAN).isNotEmpty())
         assertTrue(CinemaFilters.shelvesFor(CinemaFilters.Tab.WATCHLIST, CinemaFilters.FilterChip.ALL).isEmpty())
-        assertTrue(CinemaFilters.shelvesFor(CinemaFilters.Tab.MOVIES, CinemaFilters.FilterChip.SYNC_VERIFIED).isEmpty())
-    }
-
-    @Test
-    fun `CinemaFilters formats sync badges and title keys`() {
-        assertNull(CinemaFilters.syncBadge(null))
-        assertEquals("Synced", CinemaFilters.syncBadge(0L))
-        assertEquals("Sync +75ms", CinemaFilters.syncBadge(75L))
-        assertEquals("Sync -50ms", CinemaFilters.syncBadge(-50L))
-        assertEquals("movie:101", CinemaFilters.syncTitleKey(sampleMovie))
-        assertEquals("tv:202", CinemaFilters.syncTitleKey(sampleSeries))
+        assertFalse(CinemaFilters.FilterChip.values().any { it.label.contains("Sync", ignoreCase = true) })
     }
 
     @Test
@@ -135,26 +125,5 @@ class CinemaHomeActivityTest {
         for (forbidden in listOf("StalkerPortal", "XtreamClient", "LiveProviders", "TgResolver", "JjtvResolver", "JioM3uResolver", "ExternalEpg", "MainActivity")) {
             assertFalse("CinemaHomeActivity must not reference $forbidden", codeOnly.contains(forbidden))
         }
-    }
-
-    @Test
-    fun `CinemaHomeActivity Sync Verified preserves non-zero title offset across tracks`() {
-        val ctx = RuntimeEnvironment.getApplication()
-        com.aktv.app.sync.AudioSyncStore.clearAll(ctx)
-        CinemaWatchlist.toggle(ctx, sampleMovie)
-        com.aktv.app.sync.AudioSyncStore.saveTitleOffset(
-            ctx,
-            com.aktv.app.sync.AudioSyncStore.SyncKey("movie:101", "4KHub", "hi"),
-            100L
-        )
-        com.aktv.app.sync.AudioSyncStore.saveTitleOffset(
-            ctx,
-            com.aktv.app.sync.AudioSyncStore.SyncKey("movie:101", "4KHub", "en"),
-            0L
-        )
-        val offsets = com.aktv.app.sync.AudioSyncStore.savedTitleOffsets(ctx)
-        assertEquals(100L, offsets[CinemaFilters.syncTitleKey(sampleMovie)])
-        assertEquals("Sync +100ms", CinemaFilters.syncBadge(offsets[CinemaFilters.syncTitleKey(sampleMovie)]))
-        com.aktv.app.sync.AudioSyncStore.clearAll(ctx)
     }
 }

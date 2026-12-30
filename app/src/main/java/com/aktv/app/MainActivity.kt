@@ -661,11 +661,11 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        // Prism Cinema Live TV Now-Playing dock: obsidian-slate glass + cyan-blue-violet progress bar.
+        // Aura Cinema Live TV Now-Playing dock: smoked obsidian glass + champagne-bronze-coral progress bar.
         infoCard.background = android.graphics.drawable.GradientDrawable().apply {
             cornerRadius = 22f * dp
-            setColor(0xD90E1320.toInt())
-            setStroke((1 * dp).toInt().coerceAtLeast(1), 0x3838BDF8)
+            setColor(0xD9111115.toInt())
+            setStroke((1 * dp).toInt().coerceAtLeast(1), 0x38F5D69B)
         }
         infoProgress.progressDrawable = android.graphics.drawable.ClipDrawable(
             android.graphics.drawable.GradientDrawable(
@@ -1518,13 +1518,13 @@ class MainActivity : AppCompatActivity() {
         mobileChromeReady = true
         findViewById<View>(R.id.home)?.background = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
-            intArrayOf(0xFF141B29.toInt(), 0xFF0C1018.toInt(), 0xFF080A0F.toInt())
+            intArrayOf(0xFF191920.toInt(), 0xFF111115.toInt(), 0xFF070709.toInt())
         )
         findViewById<View>(R.id.heroMedia)?.apply {
             Ui.clipRounded(this, 22f)
             background = GradientDrawable().apply {
                 cornerRadius = 22f * dp
-                setColor(0xFF131926.toInt())
+                setColor(0xFF111115.toInt())
                 setStroke((1 * dp).toInt().coerceAtLeast(1), 0x36FFFFFF)
             }
         }
@@ -1547,7 +1547,7 @@ class MainActivity : AppCompatActivity() {
             removeAllViews()
             background = GradientDrawable().apply {
                 cornerRadius = 28f * dp
-                setColor(0xE60D111A.toInt())
+                setColor(0xE6111115.toInt())
                 setStroke((1 * dp).toInt().coerceAtLeast(1), 0x33FFFFFF)
             }
             mobileBottomItems.clear()
@@ -1632,7 +1632,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.phoneNav)?.apply {
             background = GradientDrawable().apply {
                 cornerRadius = 100f * dp
-                setColor(0xB80E131D.toInt())
+                setColor(0xB8111115.toInt())
                 setStroke((1 * dp).toInt().coerceAtLeast(1), 0x2AFFFFFF)
             }
             setPadding((8 * dp).toInt(), (4 * dp).toInt(), (8 * dp).toInt(), (4 * dp).toInt())
@@ -1695,23 +1695,23 @@ class MainActivity : AppCompatActivity() {
             val active = phoneTabIds.getOrNull(i) == tab
             val bg = phoneSegBgs[i]
             bg.cornerRadius = 100f * dp
-            bg.setColor(if (active) 0xFFF8FAFC.toInt() else Color.TRANSPARENT)
+            bg.setColor(if (active) 0xFFF7F5F0.toInt() else Color.TRANSPARENT)
             bg.setStroke(if (active) (1 * dp).toInt().coerceAtLeast(1) else 0, if (active) Accent.BRAND else Color.TRANSPARENT)
-            tv.setTextColor(if (active) Accent.ABYSS else 0xFFE2E8F0.toInt())
+            tv.setTextColor(if (active) Accent.ABYSS else 0xFFEDE9E2.toInt())
         }
         phoneSegBgs[phoneSegs.size].apply {
             cornerRadius = 100f * dp
             setColor(0x26FFFFFF)
-            setStroke((1 * dp).toInt().coerceAtLeast(1), 0x3838BDF8)
+            setStroke((1 * dp).toInt().coerceAtLeast(1), 0x38F5D69B)
         }
         phoneSearchBtn.setTextColor(0xFFFFFFFF.toInt())
         for (item in mobileBottomItems) {
             val active = item.tabId == tab || (item.tabId == 11 && tab in setOf(2, 6, 9, 10, 11, 12))
             val bg = (item.container.background as? GradientDrawable)
                 ?: GradientDrawable().apply { cornerRadius = 22f * dp }.also { item.container.background = it }
-            bg.setColor(if (active) 0x2600E5FF else Color.TRANSPARENT)
-            item.iconTv.setTextColor(if (active) Accent.BRAND else 0xFF94A3B8.toInt())
-            item.labelTv.setTextColor(if (active) 0xFFFFFFFF.toInt() else 0xFF94A3B8.toInt())
+            bg.setColor(if (active) 0x26E8B86D else Color.TRANSPARENT)
+            item.iconTv.setTextColor(if (active) Accent.BRAND else 0xFFA8A59E.toInt())
+            item.labelTv.setTextColor(if (active) 0xFFFFFFFF.toInt() else 0xFFA8A59E.toInt())
         }
     }
 
@@ -1742,7 +1742,7 @@ class MainActivity : AppCompatActivity() {
         // Spatial Obsidian-Slate Ambient Ground (steary.com spatial window feel, zero continuous redraw overhead)
         findViewById<View>(R.id.home)?.background = android.graphics.drawable.GradientDrawable(
             android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-            intArrayOf(0xFF141B29.toInt(), 0xFF0C1018.toInt(), 0xFF080A0F.toInt())
+            intArrayOf(0xFF191920.toInt(), 0xFF111115.toInt(), 0xFF070709.toInt())
         )
         // Full-width symmetric spatial rounded hero card sitting cleanly BELOW the single top section bar
         findViewById<View>(R.id.heroArea)?.let { ha ->
@@ -1758,7 +1758,7 @@ class MainActivity : AppCompatActivity() {
             background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = 24f * dp
                 setColor(Accent.SURFACE)
-                setStroke((1 * dp).toInt().coerceAtLeast(1), 0x3838BDF8)
+                setStroke((1 * dp).toInt().coerceAtLeast(1), 0x38F5D69B)
             }
             foreground = getDrawable(R.drawable.hero_focus_ring)
             nextFocusLeftId = View.NO_ID
@@ -1771,7 +1771,7 @@ class MainActivity : AppCompatActivity() {
                 setStroke((1 * dp).toInt().coerceAtLeast(1), 0x33FFFFFF)
             }
             setPadding((12f * dp).toInt(), (4f * dp).toInt(), (12f * dp).toInt(), (4f * dp).toInt())
-            setTextColor(0xFFE2E8F0.toInt())
+            setTextColor(0xFFEDE9E2.toInt())
         }
         findViewById<View>(R.id.flixChipScroll)?.apply {
             (layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
@@ -1845,8 +1845,8 @@ class MainActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER_VERTICAL
                 background = android.graphics.drawable.GradientDrawable().apply {
                     cornerRadius = 100f * dp
-                    setColor(0xB30E1320.toInt())
-                    setStroke((1 * dp).toInt().coerceAtLeast(1), 0x2E38BDF8)
+                    setColor(0xB3111115.toInt())
+                    setStroke((1 * dp).toInt().coerceAtLeast(1), 0x2EF5D69B)
                 }
                 setPadding((4f * dp).toInt(), (3f * dp).toInt(), (4f * dp).toInt(), (3f * dp).toInt())
             }
@@ -1956,14 +1956,14 @@ class MainActivity : AppCompatActivity() {
                 ?: android.graphics.drawable.GradientDrawable().apply { cornerRadius = 100f * dp }.also { entry.row.background = it }
             bg.setColor(when {
                 focused -> 0xFFFFFFFF.toInt()
-                active -> if (anyFocused) 0x3300E5FF else 0x3DF8FAFC
+                active -> if (anyFocused) 0x33E8B86D else 0x3DF7F5F0
                 else -> Color.TRANSPARENT
             })
             bg.setStroke(
                 if (focused || active) (1.2f * dp).toInt().coerceAtLeast(1) else 0,
                 when {
                     focused -> Accent.BRAND
-                    active -> 0x6638BDF8
+                    active -> 0x66F5D69B
                     else -> Color.TRANSPARENT
                 }
             )
@@ -1992,17 +1992,17 @@ class MainActivity : AppCompatActivity() {
             val bg = (pill.view.background as? android.graphics.drawable.GradientDrawable)
                 ?: android.graphics.drawable.GradientDrawable().apply { cornerRadius = 100f * dp }.also { pill.view.background = it }
             bg.setColor(when {
-                focused -> 0xFFF8FAFC.toInt()
-                active -> 0x3300E5FF
-                isStandalone -> 0xB30E1320.toInt()
+                focused -> 0xFFF7F5F0.toInt()
+                active -> 0x33E8B86D
+                isStandalone -> 0xB3111115.toInt()
                 else -> Color.TRANSPARENT
             })
             bg.setStroke(
                 if (focused || active || isStandalone) (1 * dp).toInt().coerceAtLeast(1) else 0,
                 when {
                     focused -> Accent.BRAND
-                    active -> 0x8038BDF8.toInt()
-                    isStandalone -> 0x2E38BDF8
+                    active -> 0x80F5D69B.toInt()
+                    isStandalone -> 0x2EF5D69B
                     else -> Color.TRANSPARENT
                 }
             )
@@ -3767,11 +3767,11 @@ class MainActivity : AppCompatActivity() {
                 text = label; textSize = 11f; typeface = fSemi; setTextColor(Accent.TEXT)
                 isFocusable = true; isClickable = true
                 setPadding(px(11), px(6), px(11), px(6))
-                background = Ui.pill(dp, 0xCC0E1320.toInt(), 14f).apply { setStroke(px(1).coerceAtLeast(1), 0x4438BDF8) }
+                background = Ui.pill(dp, 0xCC111115.toInt(), 14f).apply { setStroke(px(1).coerceAtLeast(1), 0x44F5D69B) }
                 setOnFocusChangeListener { v, f ->
                     (v.background as? GradientDrawable)?.apply {
-                        setColor(if (f) Accent.BRAND else 0xCC0E1320.toInt())
-                        setStroke(px(if (f) 2 else 1).coerceAtLeast(1), if (f) Accent.SIGNAL else 0x4438BDF8)
+                        setColor(if (f) Accent.BRAND else 0xCC111115.toInt())
+                        setStroke(px(if (f) 2 else 1).coerceAtLeast(1), if (f) Accent.SIGNAL else 0x44F5D69B)
                     }
                 }
                 setOnClickListener {
@@ -3827,7 +3827,7 @@ class MainActivity : AppCompatActivity() {
             text = label; textSize = 12.5f; typeface = fSemi; setTextColor(Accent.TEXT)
             isFocusable = true; isClickable = true
             setPadding(px(16), px(9), px(16), px(9))
-            background = Ui.pill(dp, if (primary) Accent.BRAND else 0xCC0E1320.toInt(), 14f).apply {
+            background = Ui.pill(dp, if (primary) Accent.BRAND else 0xCC111115.toInt(), 14f).apply {
                 if (!primary) setStroke(px(1).coerceAtLeast(1), 0x44FFFFFF)
             }
             setOnFocusChangeListener { v, f ->
@@ -4079,7 +4079,7 @@ class MainActivity : AppCompatActivity() {
             text = label; textSize = 12.5f; typeface = fSemi; setTextColor(Accent.TEXT)
             isFocusable = true; isClickable = true
             setPadding(px(15), px(9), px(15), px(9))
-            background = Ui.pill(dp, if (primary) Accent.BRAND else 0xCC0E1320.toInt(), 14f).apply {
+            background = Ui.pill(dp, if (primary) Accent.BRAND else 0xCC111115.toInt(), 14f).apply {
                 if (!primary) setStroke(px(1).coerceAtLeast(1), 0x44FFFFFF)
             }
             setOnFocusChangeListener { v, f ->
@@ -4915,7 +4915,7 @@ class MainActivity : AppCompatActivity() {
             heroProg.visibility = View.GONE
             heroProgress.visibility = View.GONE
         }
-        heroBadge.setTextColor(0xFFE2E8F0.toInt())
+        heroBadge.setTextColor(0xFFEDE9E2.toInt())
         heroPulse?.cancel(); heroPulse = null
         heroPlayLabel.text = when (val t = heroTile) {
             is Tile.Ch -> "▶   Watch Live"
@@ -5034,7 +5034,7 @@ class MainActivity : AppCompatActivity() {
     }
     /** Tints the dark hero treatment with the selected section's cyber accent. */
     private fun glowHero(c: Int, partner: Int) {
-        orbBg.colors = intArrayOf(Ui.mix(0xFF0E1320.toInt(), partner, 0.16f), Ui.mix(0xFF151C2E.toInt(), c, 0.18f), Accent.ABYSS)
+        orbBg.colors = intArrayOf(Ui.mix(0xFF111115.toInt(), partner, 0.16f), Ui.mix(0xFF191920.toInt(), c, 0.18f), Accent.ABYSS)
         // The living aurora behind the glass leans toward the focused item, so the screen reacts to selection.
         findViewById<AuroraView>(R.id.aurora)?.tintTo(Ui.mix(c, partner, 0.25f))
         heroProgress.progressTintList = ColorStateList.valueOf(Accent.LIVE)

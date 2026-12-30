@@ -30,6 +30,8 @@ import androidx.media3.extractor.ExtractorInput
 import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import com.aktv.app.playback.BufferingProfile
+import com.aktv.app.sync.EditListSessionTracker
+import com.aktv.app.sync.Fmp4EditListSync
 import java.util.Locale
 
 /** VOD source construction must never inherit the live player's target offset or channel DRM. */
@@ -143,8 +145,55 @@ internal object FrostMedia {
             .build()
 
     @Suppress("DEPRECATION")
-    fun create(source: FrostSource): MediaSource {
-        val data = OkHttpDataSource.Factory(FrostHttp.client(source))
+    fun create(
+        source: FrostSource,
+        autoSyncTracker: EditListSessionTracker? = null,
+        onAutoAudioOffsetMs: ((languageCode: String, offsetMs: Long) -> Unit)? = null
+    ): MediaSource {
+        val baseClient = FrostHttp.client(source)
+        val httpClient = if (source.format == VodFormat.HLS && autoSyncTracker != null) {
+            baseClient.newBuilder()
+                .addInterceptor { chain ->
+                    val req = chain.request()
+                    val resp = chain.proceed(req)
+                    if (resp.code == 200) {
+                        val url = req.url.toString()
+                        val pathLower = url.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
+                        val isPlaylist = pathLower.endsWith(".m3u8")
+                        if (isPlaylist) {
+                            runCatching {
+                                val text = resp.peekBody(65_536L).string()
+                                if (text.contains("#EXT-X-MEDIA:")) {
+                                    autoSyncTracker.registerMasterPlaylist(text)
+                                }
+                            }
+                        } else {
+                            val cl = resp.body?.contentLength() ?: -1L
+                            if (Fmp4EditListSync.isLikelyInitSegmentUrl(url) || cl in 64L..16_384L) {
+                                val parsed = runCatching {
+                                    val peeked = resp.peekBody(8_192L).bytes()
+                                    val timing = Fmp4EditListSync.parseAudioInitSegment(peeked)
+                                    val dropped = timing?.droppedOffsetMs
+                                    if (timing != null && dropped != null) {
+                                        autoSyncTracker.recordInitSegment(url, peeked)
+                                        autoSyncTracker.resolveLanguage(url, timing.languageCode) to dropped
+                                    } else {
+                                        null
+                                    }
+                                }.getOrNull()
+                                if (parsed != null) {
+                                    runCatching { onAutoAudioOffsetMs?.invoke(parsed.first, parsed.second) }
+                                }
+                            }
+                        }
+                    }
+                    resp
+                }
+                .build()
+        } else {
+            baseClient
+        }
+        val data = OkHttpDataSource.Factory(httpClient)
         val baseItem = item(source, attachSubtitlesToItem = false)
         val primary: MediaSource = when (source.format) {
             VodFormat.HLS -> HlsMediaSource.Factory(data)

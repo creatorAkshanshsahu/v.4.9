@@ -16,12 +16,12 @@ import android.widget.FrameLayout
  * surfaces get a real background blur; below that the translucency alone carries the look.
  */
 internal object Glass {
-    const val BG0 = "#06080E"
-    const val BG1 = "#0F131F"
-    const val TEXT = "#F8FAFC"
-    const val SUB = "#94A3B8"
-    const val ACCENT = "#00E5FF"
-    const val VIOLET = "#8B5CF6"
+    const val BG0 = "#070709"
+    const val BG1 = "#111115"
+    const val TEXT = "#F7F5F0"
+    const val SUB = "#A8A59E"
+    const val ACCENT = "#E8B86D"
+    const val VIOLET = "#FF6B4A"
 
     var density = 2f
 
@@ -33,7 +33,7 @@ internal object Glass {
     )
 
     /**
-     * Prism Cinema Frosted Glass card: deep obsidian-slate translucent surface with subtle cyan/white
+     * Aura Cinema Frosted Glass card: Carbon Obsidian translucent surface with subtle gold/white
      * hairline border and smooth 20dp rounded corners.
      */
     fun card(radiusDp: Int = 20, fillAlpha: Int = 0x2A): GradientDrawable =
@@ -47,10 +47,10 @@ internal object Glass {
             setStroke(dp(1).coerceAtLeast(1), Color.argb(0x38, 0x38, 0xBD, 0xF8))
         }
 
-    /** Primary action pill: Electric Cyan -> Royal Blue -> Electric Violet ribbon gradient. */
+    /** Primary action pill: Champagne Gold -> Burnished Bronze -> Molten Coral gradient. */
     fun accentPill(): GradientDrawable = GradientDrawable(
         GradientDrawable.Orientation.LEFT_RIGHT,
-        intArrayOf(0xFF00E5FF.toInt(), 0xFF3B82F6.toInt(), 0xFF8B5CF6.toInt())
+        intArrayOf(0xFFE8B86D.toInt(), 0xFFC98A3E.toInt(), 0xFFFF6B4A.toInt())
     ).apply {
         shape = GradientDrawable.RECTANGLE
         cornerRadius = dp(100).toFloat()

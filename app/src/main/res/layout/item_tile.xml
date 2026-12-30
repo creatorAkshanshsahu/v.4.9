@@ -9,7 +9,7 @@
         android:textColor="#FFF6F8FA" android:textSize="22sp" android:fontFamily="@font/sora_bold"
         android:includeFontPadding="false" android:visibility="gone"/>
     <TextView android:id="@+id/fav" android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:layout_gravity="top|end" android:layout_margin="12dp" android:text="♥" android:textColor="#FF38BDF8"
+        android:layout_gravity="top|end" android:layout_margin="12dp" android:text="♥" android:textColor="#FFF5D69B"
         android:textSize="14sp" android:visibility="gone"/>
     <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:layout_gravity="top|start" android:layout_margin="12dp"
@@ -36,7 +36,7 @@
     </LinearLayout>
     <TextView android:layout_width="28dp" android:layout_height="28dp"
         android:layout_gravity="end|bottom" android:layout_margin="11dp" android:gravity="center"
-        android:background="@drawable/monolith_hero_play" android:text="▶" android:textColor="#06080E"
+        android:background="@drawable/monolith_hero_play" android:text="▶" android:textColor="#070709"
         android:textSize="9.5sp" android:fontFamily="@font/sora_bold" android:includeFontPadding="false"
         android:importantForAccessibility="no"/>
 </com.aktv.app.RoundedCardFrame>

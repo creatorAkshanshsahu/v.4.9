@@ -4,16 +4,16 @@
         <shape android:shape="rectangle">
             <gradient
                 android:angle="0"
-                android:startColor="#FF00E5FF"
-                android:centerColor="#FF38BDF8"
-                android:endColor="#FF8B5CF6"/>
+                android:startColor="#FFE8B86D"
+                android:centerColor="#FFF5D69B"
+                android:endColor="#FFFF6B4A"/>
             <corners android:radius="100dp"/>
             <stroke android:width="2dp" android:color="#FFFFFFFF"/>
         </shape>
     </item>
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="#FFF8FAFC"/>
+            <solid android:color="#FFF7F5F0"/>
             <corners android:radius="100dp"/>
         </shape>
     </item>

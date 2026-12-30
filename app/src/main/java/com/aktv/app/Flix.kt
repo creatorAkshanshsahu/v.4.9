@@ -10,23 +10,23 @@ package com.aktv.app
  * the rules are unit-tested here without a device.
  */
 internal object FlixColors {
-    val SCREEN_TOP = 0xFF06080E.toInt()
-    val SCREEN_MID = 0xFF0E1320.toInt()
-    val SCREEN_BOT = 0xFF05070C.toInt()
-    val CONTAINER = 0xDF06080E.toInt()
-    val INK = 0xFF06080E.toInt()
-    val PAPER = 0xFFF8FAFC.toInt()
-    val DIM = 0xFF94A3B8.toInt()
-    val MUTED = 0xFF64748B.toInt()
-    val FAINT = 0xFF94A3B8.toInt()
-    val PILL = 0xFF0E1320.toInt()
-    val PILL_HI = 0xFF151C2E.toInt()
-    val TAB_IDLE = 0xFF94A3B8.toInt()
+    val SCREEN_TOP = 0xFF070709.toInt()
+    val SCREEN_MID = 0xFF111115.toInt()
+    val SCREEN_BOT = 0xFF060608.toInt()
+    val CONTAINER = 0xDF070709.toInt()
+    val INK = 0xFF070709.toInt()
+    val PAPER = 0xFFF7F5F0.toInt()
+    val DIM = 0xFFA8A59E.toInt()
+    val MUTED = 0xFF8B877E.toInt()
+    val FAINT = 0xFFA8A59E.toInt()
+    val PILL = 0xFF111115.toInt()
+    val PILL_HI = 0xFF191920.toInt()
+    val TAB_IDLE = 0xFFA8A59E.toInt()
     val CHIP = 0x1AFFFFFF
     val CHIP_SELECTED = Accent.BRAND
     val CARD = 0x17FFFFFF
-    val CAPTION = 0xFFE2E8F0.toInt()
-    val POSTER_META = 0xFF94A3B8.toInt()
+    val CAPTION = 0xFFEDE9E2.toInt()
+    val POSTER_META = 0xFFA8A59E.toInt()
     val GOLD = Accent.GOLD
     val RED = Accent.LIVE_DOT
 }

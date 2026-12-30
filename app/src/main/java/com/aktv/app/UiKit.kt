@@ -61,68 +61,68 @@ internal object ImmersiveUi {
 }
 
 /**
- * STREAMR Prism Cinema palette: deep obsidian slate ground, electric cyan primary,
- * royal blue mid-stop, electric violet secondary, and crisp magenta peak.
+ * STREAMR 8.0 Aura Cinema palette: Carbon Obsidian ground, Champagne Gold primary,
+ * Soft Ivory Gold highlight, Burnished Bronze mid-stop, and Molten Coral peak.
  */
 object Accent {
-    val ABYSS = 0xFF06080E.toInt()
-    val NIGHT = 0xFF04060A.toInt()
-    val SURFACE = 0xFF0E1320.toInt()
-    val SURFACE_HI = 0xFF151C2E.toInt()
-    /** Primary Electric Cyan: active scrubbers, focus rings, progress bars, hero accents. */
-    val BRAND = 0xFF00E5FF.toInt()
-    /** Sky Cyan focus highlight: active rims and spatial glass edges. */
-    val BRAND_LIGHT = 0xFF38BDF8.toInt()
-    /** Royal Blue mid-stop: gradient bridge between cyan and violet. */
-    val BRAND_DEEP = 0xFF3B82F6.toInt()
+    val ABYSS = 0xFF070709.toInt()
+    val NIGHT = 0xFF040406.toInt()
+    val SURFACE = 0xFF111115.toInt()
+    val SURFACE_HI = 0xFF191920.toInt()
+    /** Primary Champagne Gold: active scrubbers, focus rings, progress bars, hero accents. */
+    val BRAND = 0xFFE8B86D.toInt()
+    /** Soft Ivory Gold focus highlight: active rims and hairline glass edges. */
+    val BRAND_LIGHT = 0xFFF5D69B.toInt()
+    /** Burnished Amber Bronze mid-stop: gradient bridge between champagne gold and molten coral. */
+    val BRAND_DEEP = 0xFFC98A3E.toInt()
     val CRIMSON = BRAND
     val CRIMSON_BRIGHT = BRAND_LIGHT
     val CRIMSON_DEEP = BRAND_DEEP
-    val WINE = 0xFF131A29.toInt()
+    val WINE = 0xFF1B1614.toInt()
     /** Specular highlight in gloss gradients. */
     val GLOSS_HI = 0xFFFFFFFF.toInt()
     val SIGNAL = BRAND_LIGHT
-    /** Subtle Magenta peak matching the play triangle inside the ribbon logo. */
-    val ION = 0xFFD946EF.toInt()
-    val INDIGO = 0xFF8B5CF6.toInt()
-    val DEEP = 0xFF0A0F1A.toInt()
-    /** LIVE wears crisp electric ruby-rose so broadcast badges stand apart from cyan/violet chrome. */
-    val LIVE = 0xFF38BDF8.toInt()
-    /** Electric ruby dot for pulsing LIVE channel beacons. */
-    val LIVE_DOT = 0xFFFF3B5C.toInt()
-    /** Subtle warm amber kept strictly for ★ rating stars and 4K UHD semantic tags. */
-    val GOLD = 0xFFF5B942.toInt()
-    val TEXT = 0xFFF8FAFC.toInt()
-    val DIM = 0xFF94A3B8.toInt()
-    val FAINT = 0xFF64748B.toInt()
+    /** Molten Coral optical flare accent matching the Aperture Monolith play core. */
+    val ION = 0xFFFF6B4A.toInt()
+    val INDIGO = 0xFFFF6B4A.toInt()
+    val DEEP = 0xFF0C0B0E.toInt()
+    /** LIVE wears crisp Soft Ivory Gold over obsidian with a Signal Crimson pulsing dot. */
+    val LIVE = 0xFFF5D69B.toInt()
+    /** Signal Crimson dot for pulsing LIVE channel beacons. */
+    val LIVE_DOT = 0xFFFF4757.toInt()
+    /** Warm Champagne Gold kept for rating stars and 4K UHD semantic tags. */
+    val GOLD = 0xFFE8B86D.toInt()
+    val TEXT = 0xFFF7F5F0.toInt()
+    val DIM = 0xFFA8A59E.toInt()
+    val FAINT = 0xFF8B877E.toInt()
 
-    /** Electric Cyan highlight for creator credit & spatial edge glints. */
-    val ACID = 0xFF00E5FF.toInt()
-    /** Electric Violet for secondary glass gradients. */
-    val VIOLET = 0xFF8B5CF6.toInt()
-    /** Deep Obsidian-Indigo atmospheric bloom. */
-    val INDIGO_GLOW = 0xFF131A29.toInt()
+    /** Champagne Gold highlight for creator credit & spatial edge glints. */
+    val ACID = 0xFFE8B86D.toInt()
+    /** Molten Coral secondary accent for active focus warmth and cinema gradients. */
+    val VIOLET = 0xFFFF6B4A.toInt()
+    /** Deep Obsidian-Espresso atmospheric bloom. */
+    val INDIGO_GLOW = 0xFF1B1614.toInt()
     /** Status colours for server pre-checks and scan badges. */
-    val OK = 0xFF34D399.toInt()
-    val WARN = 0xFFF5B942.toInt()
-    val BAD = 0xFFF87171.toInt()
+    val OK = 0xFF2DD4A0.toInt()
+    val WARN = 0xFFF5A623.toInt()
+    val BAD = 0xFFEF4444.toInt()
 
-    /** Prism Cinema gradient: Electric Cyan -> Royal Blue -> Electric Violet. */
+    /** Aura Cinema gradient: Champagne Gold -> Burnished Bronze -> Molten Coral. */
     fun aurora(): IntArray = intArrayOf(BRAND, BRAND_DEEP, VIOLET)
 
-    /** Gloss stops: Sky Cyan -> Electric Cyan -> Royal Blue edge. */
+    /** Gloss stops: Soft Ivory Gold -> Champagne Gold -> Burnished Bronze edge. */
     fun glossStops(): IntArray = intArrayOf(BRAND_LIGHT, BRAND, BRAND_DEEP)
 
-    /** Wordmark stops, left to right: Crisp White -> Electric Cyan -> Sky Cyan. */
-    val WORDMARK_STOPS = intArrayOf(0xFFFFFFFF.toInt(), 0xFF38BDF8.toInt(), 0xFF8B5CF6.toInt())
+    /** Wordmark stops, left to right: Warm Pearl Ivory -> Soft Ivory Gold -> Burnished Bronze. */
+    val WORDMARK_STOPS = intArrayOf(0xFFFFFFFF.toInt(), 0xFFF5D69B.toInt(), 0xFFC98A3E.toInt())
 
-    /** Subtle Titanium-Steel channel card arc: 205..240 degrees. */
-    const val ARC_START = 205f
-    const val ARC_SPAN = 35f
+    /** Warm Amber-Bronze-Champagne channel card arc: 24..54 degrees. */
+    const val ARC_START = 24f
+    const val ARC_SPAN = 30f
 
     /**
-     * Makes any logo colour usable as a cyber card tint. Sampled hues are folded onto the
-     * cyan-to-magenta arc (`190..345`) so channel artwork varies without warm brown/olive clashes.
+     * Makes any logo colour usable as a warm Aura Cinema card tint. Sampled hues are folded onto the
+     * Amber-Bronze-Champagne arc (`24..54`) so channel artwork varies without harsh clashes.
      */
     fun normalize(c: Int?): Int {
         if (c == null) return BRAND
@@ -132,7 +132,7 @@ object Accent {
         return ColorUtils.HSLToColor(floatArrayOf(hue, max(hsl[1], 0.65f), hsl[2].coerceIn(0.36f, 0.52f)))
     }
 
-    /** Fold any hue onto the cyber arc (`190..345` degrees). */
+    /** Fold any hue onto the warm Amber-Bronze-Champagne arc (`24..54` degrees). */
     fun projectHue(hue: Float): Float {
         val h = ((hue % 360f) + 360f) % 360f
         val within = ((h - ARC_START) % 360f + 360f) % 360f
@@ -151,7 +151,7 @@ object Accent {
         return ColorUtils.HSLToColor(hsl)
     }
 
-    /** Stable cyber tint for logo-less channels: same name -> same colour along the cyan-magenta arc. */
+    /** Stable warm tint for logo-less channels: same name -> same colour along the 24..54° arc. */
     fun fromName(name: String): Int {
         var h = 7
         for (ch in name.lowercase()) h = (h * 31 + ch.code) and 0x7fffffff
@@ -195,11 +195,11 @@ object Ui {
      * List-row background driven by view state: electric cyan ring + cyber glass when focused,
      * magenta tint when activated, [rest] otherwise.
      */
-    fun focusBg(dp: Float, radiusDp: Float, rest: Int = Color.TRANSPARENT, active: Int = 0x333B82F6) =
+    fun focusBg(dp: Float, radiusDp: Float, rest: Int = Color.TRANSPARENT, active: Int = 0x33C98A3E) =
         StateListDrawable().apply {
             addState(
                 intArrayOf(android.R.attr.state_focused),
-                pill(dp, 0x380E1B30, radiusDp).apply { setStroke((2 * dp).toInt().coerceAtLeast(2), Accent.BRAND) }
+                pill(dp, 0x38282018, radiusDp).apply { setStroke((2 * dp).toInt().coerceAtLeast(2), Accent.BRAND) }
             )
             addState(intArrayOf(android.R.attr.state_activated), pill(dp, active, radiusDp))
             addState(intArrayOf(), pill(dp, rest, radiusDp))

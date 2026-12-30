@@ -171,18 +171,18 @@
                             android:layout_marginTop="12dp" android:orientation="horizontal" android:gravity="center_vertical">
                             <TextView android:id="@+id/heroPlayLabel" android:layout_width="wrap_content" android:layout_height="40dp"
                                 android:gravity="center" android:paddingStart="24dp" android:paddingEnd="24dp"
-                                android:background="@drawable/monolith_hero_play" android:maxLines="1" android:text="▶   Watch" android:textColor="#06080E"
+                                android:background="@drawable/monolith_hero_play" android:maxLines="1" android:text="▶   Watch" android:textColor="#070709"
                                 android:textSize="13sp" android:fontFamily="@font/sora_bold" android:includeFontPadding="false"/>
                             <TextView android:id="@+id/heroMyListBtn" android:layout_width="wrap_content" android:layout_height="40dp"
                                 android:layout_marginStart="10dp" android:gravity="center" android:paddingStart="20dp" android:paddingEnd="20dp"
                                 android:background="@drawable/monolith_glass_pill"
-                                android:maxLines="1" android:text="+   My List" android:textColor="#FFF8FAFC"
+                                android:maxLines="1" android:text="+   My List" android:textColor="#FFF7F5F0"
                                 android:textSize="13sp" android:fontFamily="@font/sora_semibold" android:includeFontPadding="false"
                                 android:focusable="true" android:clickable="true" android:visibility="gone"/>
                             <TextView android:id="@+id/heroMuteBtn" android:layout_width="wrap_content" android:layout_height="40dp"
                                 android:layout_marginStart="10dp" android:gravity="center" android:paddingStart="16dp" android:paddingEnd="16dp"
                                 android:background="@drawable/monolith_glass_pill"
-                                android:maxLines="1" android:text="🔇  Trailer" android:textColor="#FFF8FAFC"
+                                android:maxLines="1" android:text="🔇  Trailer" android:textColor="#FFF7F5F0"
                                 android:textSize="12sp" android:fontFamily="@font/sora_semibold" android:includeFontPadding="false"
                                 android:focusable="true" android:clickable="true" android:visibility="gone"/>
                         </LinearLayout>
@@ -287,16 +287,16 @@
                 android:letterSpacing="0.28" android:fontFamily="@font/rajdhani_bold"/>
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:layout_marginTop="4dp" android:text="Stories beyond the screen"
-                android:textColor="#94A3B8" android:textSize="13sp" android:fontFamily="@font/manrope"/>
+                android:textColor="#A8A59E" android:textSize="13sp" android:fontFamily="@font/manrope"/>
         </LinearLayout>
         <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:layout_gravity="bottom|center_horizontal" android:layout_marginBottom="36dp"
             android:orientation="vertical" android:gravity="center">
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="AN EXPERIENCE BY" android:textColor="#64748B" android:textSize="10sp"
+                android:text="AN EXPERIENCE BY" android:textColor="#8B877E" android:textSize="10sp"
                 android:letterSpacing="0.22" android:fontFamily="@font/sora_semibold"/>
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:layout_marginTop="2dp" android:text="AKSHANSH SAHU" android:textColor="#E2E8F0"
+                android:layout_marginTop="2dp" android:text="AKSHANSH SAHU" android:textColor="#EDE9E2"
                 android:textSize="13sp" android:letterSpacing="0.14" android:fontFamily="@font/sora_bold"/>
         </LinearLayout>
     </FrameLayout>

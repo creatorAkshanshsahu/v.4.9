@@ -136,7 +136,7 @@
                 <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:orientation="horizontal" android:gravity="center_vertical">
                     <TextView android:id="@+id/infoKicker" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:text="LIVE BROADCAST" android:textColor="#FF38BDF8" android:textSize="11sp"
+                        android:text="LIVE BROADCAST" android:textColor="#FFF5D69B" android:textSize="11sp"
                         android:fontFamily="@font/sora_bold" android:letterSpacing="0.16" android:includeFontPadding="false"/>
                     <TextView android:id="@+id/infoCat" android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:layout_marginStart="10dp" android:textColor="@color/text_dim" android:textSize="12sp"
@@ -148,7 +148,7 @@
                     android:letterSpacing="-0.01" android:includeFontPadding="false"/>
                 <TextView android:id="@+id/infoNow" android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:layout_marginTop="5dp" android:maxLines="1" android:ellipsize="end" android:maxWidth="1100dp"
-                    android:textColor="#FF00E5FF" android:textSize="15sp" android:fontFamily="@font/sora_semibold"
+                    android:textColor="#FFE8B86D" android:textSize="15sp" android:fontFamily="@font/sora_semibold"
                     android:includeFontPadding="false" android:visibility="gone"/>
                 <TextView android:id="@+id/infoDesc" android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:layout_marginTop="4dp" android:maxLines="1" android:ellipsize="end" android:maxWidth="1100dp"
@@ -163,14 +163,14 @@
                     android:layout_height="wrap_content" android:layout_marginTop="10dp"
                     android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
                     <TextView android:id="@+id/infoStart" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:minWidth="48dp" android:textColor="#FFE2E8F0" android:textSize="11.5sp"
+                        android:minWidth="48dp" android:textColor="#FFEDE9E2" android:textSize="11.5sp"
                         android:fontFamily="@font/sora_semibold" android:includeFontPadding="false"/>
                     <ProgressBar android:id="@+id/infoProgress" style="?android:attr/progressBarStyleHorizontal"
                         android:layout_width="0dp" android:layout_height="4dp" android:layout_weight="1"
                         android:layout_marginStart="12dp" android:layout_marginEnd="12dp"
                         android:minHeight="4dp" android:maxHeight="4dp" android:max="1000"/>
                     <TextView android:id="@+id/infoEnd" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:textColor="#FFE2E8F0" android:textSize="11.5sp"
+                        android:textColor="#FFEDE9E2" android:textSize="11.5sp"
                         android:fontFamily="@font/sora_semibold" android:includeFontPadding="false"/>
                 </LinearLayout>
                 <TextView android:id="@+id/infoHint" android:layout_width="wrap_content" android:layout_height="wrap_content"

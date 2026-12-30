@@ -1,5 +1,5 @@
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Mobile edition: obsidian slate ground matching the cyan-blue-violet Streamr ribbon logo. -->
+    <!-- Mobile edition: Carbon Obsidian ground matching the Champagne Gold × Molten Coral Aperture Monolith S logo. -->
     <background android:drawable="@color/mobile_launcher_bg"/>
     <foreground android:drawable="@drawable/ic_launcher_foreground"/>
 </adaptive-icon>

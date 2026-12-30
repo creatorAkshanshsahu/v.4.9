@@ -1,9 +1,9 @@
-<!-- Prism Cinema pill for guide & action buttons. -->
+<!-- Aura Cinema pill for guide & action buttons. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
         <shape>
             <gradient android:type="linear" android:angle="0"
-                android:startColor="#FF00E5FF" android:centerColor="#FF3B82F6" android:endColor="#FF8B5CF6"/>
+                android:startColor="#FFE8B86D" android:centerColor="#FFC98A3E" android:endColor="#FFFF6B4A"/>
             <corners android:radius="100dp"/>
             <stroke android:width="2dp" android:color="#FFFFFFFF"/>
         </shape>
@@ -11,9 +11,9 @@
     <item android:state_activated="true">
         <shape>
             <gradient android:type="linear" android:angle="0"
-                android:startColor="#3300E5FF" android:endColor="#338B5CF6"/>
+                android:startColor="#33E8B86D" android:endColor="#33FF6B4A"/>
             <corners android:radius="100dp"/>
-            <stroke android:width="1dp" android:color="#9938BDF8"/>
+            <stroke android:width="1dp" android:color="#99F5D69B"/>
         </shape>
     </item>
     <item>

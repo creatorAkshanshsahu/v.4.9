@@ -29,8 +29,6 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
 import com.aktv.app.remote.CinemaRemoteKeyMap
-import com.aktv.app.sync.AudioSyncProcessor
-import com.aktv.app.sync.AudioSyncStore
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -153,8 +151,7 @@ object CinemaFilters {
         UHD_HDR("4K HDR"),
         HINDI("Hindi Dubbed"),
         INDIAN("Indian Cinema"),
-        TOP_RATED("Top Rated"),
-        SYNC_VERIFIED("Sync Verified")
+        TOP_RATED("Top Rated")
     }
 
     fun shelvesFor(tab: Tab, chip: FilterChip): List<Movies.Shelf> {
@@ -192,24 +189,7 @@ object CinemaFilters {
             FilterChip.TOP_RATED -> base.filter {
                 it.catalog == "imdbRating" || it.catalog == "top" || it.catalog == "trending_day"
             }.ifEmpty { base.take(4) }
-            FilterChip.SYNC_VERIFIED -> emptyList() // Populated directly from AudioSyncStore
         }
-    }
-
-    /** Formats a short saved lip-sync badge for Cinema poster cards (e.g. "Sync +75ms"). */
-    fun syncBadge(offsetMs: Long?): String? {
-        if (offsetMs == null) return null
-        return when {
-            offsetMs == 0L -> "Synced"
-            offsetMs > 0L -> "Sync +${offsetMs}ms"
-            else -> "Sync ${offsetMs}ms"
-        }
-    }
-
-    /** Maps a title to the key format written by MoviePlayerActivity / AudioSyncStore. */
-    fun syncTitleKey(title: Movies.Title): String {
-        val playerType = if (title.isSeries) "tv" else "movie"
-        return "$playerType:${title.tmdb}"
     }
 }
 
@@ -220,23 +200,23 @@ object CinemaFilters {
  *  - Exactly 4 tabs: Discover · Movies · Series · Watchlist + Voice Search & Settings
  *  - Gold `CINEMA` badge distinguishing Movie-Only edition from Full TV
  *  - Zero Live TV / EPG / IPTV / Stalker references or background warming overhead
- *  - Direct reuse of `MoviePlayerActivity` (+ live `AudioSyncProcessor`), `DetailActivity`,
+ *  - Direct reuse of `MoviePlayerActivity` (with automatic `elst` audio sync), `DetailActivity`,
  *    `Movies` TMDB shelves, `VoiceSearchHelper`, `StreamrApp` RGB_565 image pipeline, and `VodIoPool`
  */
 class CinemaHomeActivity : Activity() {
 
     companion object {
         private const val REQ_VOICE_SEARCH = 4107
-        private const val COLOR_ABYSS = 0xFF06080E.toInt()
-        private const val COLOR_SURFACE = 0xFF0E1320.toInt()
-        private const val COLOR_SURFACE_HI = 0xFF151C2E.toInt()
-        private const val COLOR_CYAN = 0xFF00E5FF.toInt()
-        private const val COLOR_GOLD = 0xFFF5B942.toInt()
-        private const val COLOR_GREEN = 0xFF22C55E.toInt()
-        private const val COLOR_TEXT = 0xFFF8FAFC.toInt()
-        private const val COLOR_DIM = 0xFF94A3B8.toInt()
-        private const val COLOR_FAINT_AA = 0xFF7E92AE.toInt()
-        private const val COLOR_BORDER = 0x2E38BDF8.toInt()
+        private const val COLOR_ABYSS = 0xFF070709.toInt()
+        private const val COLOR_SURFACE = 0xFF111115.toInt()
+        private const val COLOR_SURFACE_HI = 0xFF191920.toInt()
+        private const val COLOR_ACCENT = 0xFFE8B86D.toInt() // Aura Champagne Gold primary accent
+        private const val COLOR_CORAL = 0xFFFF6B4A.toInt() // Aura Molten Coral cinema highlight
+        private const val COLOR_GREEN = 0xFF2DD4A0.toInt()
+        private const val COLOR_TEXT = 0xFFF7F5F0.toInt()
+        private const val COLOR_DIM = 0xFFA8A59E.toInt()
+        private const val COLOR_FAINT_AA = 0xFF8B877E.toInt()
+        private const val COLOR_BORDER = 0x2EE8B86D.toInt()
     }
 
     private val ui = Handler(Looper.getMainLooper())
@@ -252,7 +232,6 @@ class CinemaHomeActivity : Activity() {
     private var activeFilter: CinemaFilters.FilterChip = CinemaFilters.FilterChip.ALL
     private var heroTitle: Movies.Title? = null
     private var activeDialog: Dialog? = null
-    private var savedOffsets: Map<String, Long> = emptyMap()
 
     private val tabButtons = LinkedHashMap<CinemaFilters.Tab, TextView>()
     private val filterButtons = LinkedHashMap<CinemaFilters.FilterChip, TextView>()
@@ -285,16 +264,14 @@ class CinemaHomeActivity : Activity() {
         CrashLog.install(this)
         // Configure TMDB disk cache without triggering any Live TV / EPG / Stalker / IPTV work.
         Movies.diskDir = cacheDir.resolve("tmdb").apply { mkdirs() }
-        savedOffsets = AudioSyncStore.savedTitleOffsets(this)
         buildUi()
         selectTab(CinemaFilters.Tab.DISCOVER, focusHero = false)
     }
 
     override fun onResume() {
         super.onResume()
-        savedOffsets = AudioSyncStore.savedTitleOffsets(this)
         heroTitle?.let { updateHeroWatchlistButton(it) }
-        if (activeTab == CinemaFilters.Tab.WATCHLIST || activeFilter == CinemaFilters.FilterChip.SYNC_VERIFIED) {
+        if (activeTab == CinemaFilters.Tab.WATCHLIST) {
             reloadContent()
         }
     }
@@ -318,7 +295,7 @@ class CinemaHomeActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(px(28), px(16), px(28), px(12))
-            setBackgroundColor(0xE606080E.toInt())
+            setBackgroundColor(0xE6070709.toInt())
         }
 
         // Brand Lockup: STREAMR + Gold CINEMA badge
@@ -347,11 +324,11 @@ class CinemaHomeActivity : Activity() {
                 textSize = 10f
                 typeface = soraBold
                 letterSpacing = 0.12f
-                setTextColor(COLOR_GOLD)
+                setTextColor(COLOR_CORAL)
                 background = GradientDrawable().apply {
                     cornerRadius = 99f * dp
                     setColor(0x22F5B942)
-                    setStroke(px(1).coerceAtLeast(1), COLOR_GOLD)
+                    setStroke(px(1).coerceAtLeast(1), COLOR_CORAL)
                 }
                 setPadding(px(8), px(3), px(8), px(3))
             }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = px(8) })
@@ -421,13 +398,13 @@ class CinemaHomeActivity : Activity() {
         heroContainer.addView(View(this).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(0xFA06080E.toInt(), 0xCC06080E.toInt(), 0x3306080E)
+                intArrayOf(0xFA070709.toInt(), 0xCC070709.toInt(), 0x33070709)
             )
         }, FrameLayout.LayoutParams(-1, -1))
         heroContainer.addView(View(this).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.BOTTOM_TOP,
-                intArrayOf(COLOR_ABYSS, 0x9906080E.toInt(), 0x0006080E)
+                intArrayOf(COLOR_ABYSS, 0x99070709.toInt(), 0x00070709)
             )
         }, FrameLayout.LayoutParams(-1, -1))
 
@@ -448,7 +425,7 @@ class CinemaHomeActivity : Activity() {
             setTextColor(COLOR_ABYSS)
             background = GradientDrawable().apply {
                 cornerRadius = 99f * dp
-                setColor(COLOR_GOLD)
+                setColor(COLOR_CORAL)
             }
             setPadding(px(10), px(3), px(10), px(3))
         }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = px(8) })
@@ -457,11 +434,11 @@ class CinemaHomeActivity : Activity() {
             textSize = 10f
             typeface = soraBold
             letterSpacing = 0.12f
-            setTextColor(COLOR_CYAN)
+            setTextColor(COLOR_ACCENT)
             background = GradientDrawable().apply {
                 cornerRadius = 99f * dp
-                setColor(0x2200E5FF)
-                setStroke(px(1).coerceAtLeast(1), 0x8800E5FF.toInt())
+                setColor(0x22E8B86D)
+                setStroke(px(1).coerceAtLeast(1), 0x88E8B86D.toInt())
             }
             setPadding(px(10), px(3), px(10), px(3))
         })
@@ -478,7 +455,7 @@ class CinemaHomeActivity : Activity() {
         heroText.addView(heroTitleView)
 
         heroMetaView = TextView(this).apply {
-            text = "Pure cinema interface · Zero Live TV / EPG clutter · Frame-accurate lip-sync"
+            text = "Pure cinema interface · Zero Live TV / EPG clutter · Auto audio sync"
             textSize = 12.5f
             typeface = manrope
             setTextColor(COLOR_DIM)
@@ -487,7 +464,7 @@ class CinemaHomeActivity : Activity() {
         heroText.addView(heroMetaView)
 
         heroDescView = TextView(this).apply {
-            text = "Instant 4K playback, dual-audio Hindi/English tracks, and live ±25 ms lip-sync calibration saved per title and server."
+            text = "Instant 4K playback with automatic Hindi & English audio synchronization."
             textSize = 13f
             typeface = manrope
             setTextColor(COLOR_DIM)
@@ -593,7 +570,7 @@ class CinemaHomeActivity : Activity() {
             background = GradientDrawable().apply {
                 cornerRadius = 99f * dp
                 setColor(if (focused) COLOR_SURFACE_HI else COLOR_SURFACE)
-                setStroke(px(if (focused) 2 else 1).coerceAtLeast(1), if (focused) COLOR_CYAN else COLOR_BORDER)
+                setStroke(px(if (focused) 2 else 1).coerceAtLeast(1), if (focused) COLOR_ACCENT else COLOR_BORDER)
             }
         }
         style(false)
@@ -615,14 +592,14 @@ class CinemaHomeActivity : Activity() {
                 cornerRadius = 99f * dp
                 setColor(
                     when {
-                        primary -> COLOR_GOLD
+                        primary -> COLOR_CORAL
                         focused -> COLOR_SURFACE_HI
                         else -> 0x33FFFFFF
                     }
                 )
                 setStroke(
                     px(if (focused) 2 else 1).coerceAtLeast(1),
-                    if (focused) COLOR_CYAN else if (primary) COLOR_GOLD else 0x55FFFFFF
+                    if (focused) COLOR_ACCENT else if (primary) COLOR_CORAL else 0x55FFFFFF
                 )
             }
             scaleX = if (focused) 1.04f else 1f
@@ -639,13 +616,13 @@ class CinemaHomeActivity : Activity() {
             cornerRadius = 99f * dp
             setColor(
                 when {
-                    selected -> COLOR_GOLD
+                    selected -> COLOR_CORAL
                     focused -> COLOR_SURFACE_HI
                     else -> Color.TRANSPARENT
                 }
             )
             if (focused && !selected) {
-                setStroke(px(2).coerceAtLeast(1), COLOR_CYAN)
+                setStroke(px(2).coerceAtLeast(1), COLOR_ACCENT)
             } else if (focused && selected) {
                 setStroke(px(2).coerceAtLeast(1), COLOR_TEXT)
             }
@@ -658,7 +635,7 @@ class CinemaHomeActivity : Activity() {
             cornerRadius = 99f * dp
             setColor(
                 when {
-                    selected -> COLOR_GOLD
+                    selected -> COLOR_CORAL
                     focused -> COLOR_SURFACE_HI
                     else -> COLOR_SURFACE
                 }
@@ -666,8 +643,8 @@ class CinemaHomeActivity : Activity() {
             setStroke(
                 px(if (focused) 2 else 1).coerceAtLeast(1),
                 when {
-                    focused -> COLOR_CYAN
-                    selected -> COLOR_GOLD
+                    focused -> COLOR_ACCENT
+                    selected -> COLOR_CORAL
                     else -> COLOR_BORDER
                 }
             )
@@ -709,12 +686,9 @@ class CinemaHomeActivity : Activity() {
             if (title.year.isNotBlank()) add(title.year)
             if (title.rating.isNotBlank()) add("★ ${title.rating}")
             if (title.genres.isNotEmpty()) add(title.genres.take(3).joinToString(" · "))
-            savedOffsets[CinemaFilters.syncTitleKey(title)]?.let { offset ->
-                CinemaFilters.syncBadge(offset)?.let { add(it) }
-            }
         }
         heroMetaView.text = metaParts.joinToString("  ·  ").ifBlank { "STREAMR Cinema Feature" }
-        heroDescView.text = title.description.ifBlank { "Instant 4K playback with frame-accurate lip-sync calibration." }
+        heroDescView.text = title.description.ifBlank { "Instant 4K playback with automatic Hindi & English audio sync." }
         updateHeroWatchlistButton(title)
         val bgUrl = StreamrApp.fastLandscapeCardUrl(title.background.ifBlank { title.poster })
         if (bgUrl.isNotBlank()) {
@@ -732,7 +706,6 @@ class CinemaHomeActivity : Activity() {
     private fun reloadContent() {
         val seq = loadSeq.incrementAndGet()
         shelvesContainer.removeAllViews()
-        savedOffsets = AudioSyncStore.savedTitleOffsets(this)
         statusLine.visibility = View.VISIBLE
         statusLine.text = "Loading ${activeTab.label}…"
 
@@ -742,10 +715,6 @@ class CinemaHomeActivity : Activity() {
         if (currentTab == CinemaFilters.Tab.WATCHLIST) {
             val saved = CinemaWatchlist.load(this)
             val recent = Movies.recent(prefs)
-            val syncIds = savedOffsets.keys
-            val synced = (saved + recent)
-                .distinctBy { "${it.type}:${it.tmdb}" }
-                .filter { CinemaFilters.syncTitleKey(it) in syncIds }
             statusLine.visibility = View.GONE
             if (saved.isEmpty() && recent.isEmpty()) {
                 addEmptyState(
@@ -755,27 +724,6 @@ class CinemaHomeActivity : Activity() {
             } else {
                 if (saved.isNotEmpty()) addShelfRow("Saved Watchlist", saved)
                 if (recent.isNotEmpty()) addShelfRow("Continue Watching", recent)
-                if (synced.isNotEmpty()) addShelfRow("Sync Verified", synced)
-            }
-            return
-        }
-
-        if (currentChip == CinemaFilters.FilterChip.SYNC_VERIFIED) {
-            val candidates = (CinemaWatchlist.load(this) + Movies.recent(prefs))
-                .distinctBy { "${it.type}:${it.tmdb}" }
-                .filter {
-                    val matchesTab = if (currentTab == CinemaFilters.Tab.SERIES) it.isSeries else !it.isSeries
-                    matchesTab && CinemaFilters.syncTitleKey(it) in savedOffsets.keys
-                }
-            statusLine.visibility = View.GONE
-            if (candidates.isEmpty()) {
-                addEmptyState(
-                    "No sync-verified titles yet",
-                    "Calibrate lip-sync inside the player with ±25 ms nudges and tap Save to pin titles here."
-                )
-            } else {
-                addShelfRow("Sync Verified (${candidates.size})", candidates)
-                updateHero(candidates.first())
             }
             return
         }
@@ -909,7 +857,7 @@ class CinemaHomeActivity : Activity() {
             card.addView(View(parent.context).apply {
                 background = GradientDrawable(
                     GradientDrawable.Orientation.BOTTOM_TOP,
-                    intArrayOf(0xEE06080E.toInt(), 0x7706080E, 0x0006080E)
+                    intArrayOf(0xEE070709.toInt(), 0x77070709, 0x00070709)
                 )
             }, FrameLayout.LayoutParams(-1, px(84), Gravity.BOTTOM))
 
@@ -957,13 +905,7 @@ class CinemaHomeActivity : Activity() {
             holder.titleTv.text = item.name
             holder.metaTv.text = listOf(item.year, if (item.isSeries) "Series" else "4K")
                 .filter { it.isNotBlank() }.joinToString(" · ")
-            val badge = CinemaFilters.syncBadge(savedOffsets[CinemaFilters.syncTitleKey(item)])
-            if (badge != null) {
-                holder.badgeTv.text = badge
-                holder.badgeTv.visibility = View.VISIBLE
-            } else {
-                holder.badgeTv.visibility = View.GONE
-            }
+            holder.badgeTv.visibility = View.GONE
             val posterUrl = StreamrApp.fastPosterUrl(item.poster, constrained)
             if (posterUrl.isNotBlank()) {
                 holder.poster.load(posterUrl) { crossfade(false) }
@@ -976,7 +918,7 @@ class CinemaHomeActivity : Activity() {
                     setColor(COLOR_SURFACE)
                     setStroke(
                         px(if (focused) 2 else 1).coerceAtLeast(1),
-                        if (focused) COLOR_CYAN else COLOR_BORDER
+                        if (focused) COLOR_ACCENT else COLOR_BORDER
                     )
                 }
                 v.scaleX = if (focused) 1.05f else 1f
@@ -1005,7 +947,7 @@ class CinemaHomeActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
                 cornerRadius = 18f * dp
-                setColor(0xF506080E.toInt())
+                setColor(0xF5070709.toInt())
                 setStroke(px(1).coerceAtLeast(1), COLOR_BORDER)
             }
             setPadding(px(22), px(20), px(22), px(20))
@@ -1081,7 +1023,7 @@ class CinemaHomeActivity : Activity() {
                                 v.background = GradientDrawable().apply {
                                     cornerRadius = 10f * dp
                                     setColor(if (f) COLOR_SURFACE_HI else Color.TRANSPARENT)
-                                    if (f) setStroke(px(1).coerceAtLeast(1), COLOR_CYAN)
+                                    if (f) setStroke(px(1).coerceAtLeast(1), COLOR_ACCENT)
                                 }
                             }
                             setOnClickListener {
@@ -1158,7 +1100,7 @@ class CinemaHomeActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
                 cornerRadius = 18f * dp
-                setColor(0xF506080E.toInt())
+                setColor(0xF5070709.toInt())
                 setStroke(px(1).coerceAtLeast(1), COLOR_BORDER)
             }
             setPadding(px(22), px(20), px(22), px(20))
@@ -1189,7 +1131,7 @@ class CinemaHomeActivity : Activity() {
                     v.background = GradientDrawable().apply {
                         cornerRadius = 12f * dp
                         setColor(if (f) COLOR_SURFACE_HI else COLOR_SURFACE)
-                        setStroke(px(if (f) 2 else 1).coerceAtLeast(1), if (f) COLOR_CYAN else COLOR_BORDER)
+                        setStroke(px(if (f) 2 else 1).coerceAtLeast(1), if (f) COLOR_ACCENT else COLOR_BORDER)
                     }
                 }
                 setOnClickListener { onClick(this) }
@@ -1205,26 +1147,11 @@ class CinemaHomeActivity : Activity() {
             btn.text = "Preferred Audio: ${if (next == "en") "English" else "Hindi"}"
         }
 
-        val outputLatency = AudioSyncStore.getOutputLatencyMs(this)
-        addSettingButton("Global HDMI/BT Output Latency: ${AudioSyncStore.formatBadge(outputLatency)}") { btn ->
-            val current = AudioSyncStore.getOutputLatencyMs(this)
-            val next = if (current >= 100L) -100L else (current + AudioSyncProcessor.STEP_MS)
-            AudioSyncStore.saveOutputLatencyMs(this, next)
-            btn.text = "Global HDMI/BT Output Latency: ${AudioSyncStore.formatBadge(next)}"
-        }
-
         val dvEnabled = NativePlaybackPolicy.isDolbyVisionEnabled(this)
         addSettingButton("Dolby Vision Engine: ${if (dvEnabled) "ON" else "OFF"}") { btn ->
             val next = !NativePlaybackPolicy.isDolbyVisionEnabled(this)
             NativePlaybackPolicy.setDolbyVisionEnabled(this, next)
             btn.text = "Dolby Vision Engine: ${if (next) "ON" else "OFF"}"
-        }
-
-        addSettingButton("Clear Saved Audio Sync Offsets") {
-            AudioSyncStore.clearAll(this)
-            savedOffsets = emptyMap()
-            Toast.makeText(this, "Cleared all saved lip-sync offsets", Toast.LENGTH_SHORT).show()
-            reloadContent()
         }
 
         panel.addView(TextView(this).apply {

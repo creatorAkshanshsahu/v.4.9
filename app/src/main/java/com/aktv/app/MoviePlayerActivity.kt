@@ -42,10 +42,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.DefaultTimeBar
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.TrackSelectionDialogBuilder
-import com.aktv.app.remote.CinemaRemoteKeyMap
 import com.aktv.app.sync.AudioSyncProcessor
-import com.aktv.app.sync.AudioSyncStore
-import com.aktv.app.sync.FramerateDriftHint
+import com.aktv.app.sync.EditListSessionTracker
+import com.aktv.app.sync.Fmp4EditListSync
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
@@ -152,11 +151,10 @@ class MoviePlayerActivity : Activity() {
     private val recovery = VodRecovery()
     private val spatialAudio by lazy { SpatialAudioEngine(this) }
     private val audioSyncProcessor = AudioSyncProcessor()
-    private val driftHint = FramerateDriftHint()
-    private var syncPill: TextView? = null
-    private var syncDrawerDialog: Dialog? = null
-    private var lastResolvedSyncKey: AudioSyncStore.SyncKey? = null
-    private var syncManuallyAdjustedKey: AudioSyncStore.SyncKey? = null
+    private val fmp4SyncTracker = EditListSessionTracker()
+    private var lastAppliedAutoSyncLang: String? = null
+    @Volatile private var activeAutoSyncLang: String = "hi"
+    @Volatile private var activeSyncPlayer: ExoPlayer? = null
     private val sourceRecovery = VodStartupPolicy()
     /** One probe per provider per playback session; retries reuse the order it produced. */
     private val probed = HashSet<FrostProvider>()
@@ -302,7 +300,7 @@ class MoviePlayerActivity : Activity() {
             colors = intArrayOf(0xCC2A2418.toInt(), 0xD912141B.toInt())
             gradientType = GradientDrawable.RADIAL_GRADIENT
             gradientRadius = 42f * dp
-            setStroke(px(1).coerceAtLeast(2), 0xCC00E5FF.toInt())
+            setStroke(px(1).coerceAtLeast(2), 0xCCE8B86D.toInt())
         }
         view.findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)?.background = kosmaPlayRing
         for (idName in listOf("exo_rew_with_amount", "exo_ffwd_with_amount", "exo_rew", "exo_ffwd")) {
@@ -346,7 +344,7 @@ class MoviePlayerActivity : Activity() {
             setOnClickListener { finish() }
             setOnFocusChangeListener { v, focused ->
                 (v.background as? GradientDrawable)?.apply {
-                    setColor(if (focused) 0xFFF8FAFC.toInt() else 0xCC0E1320.toInt())
+                    setColor(if (focused) 0xFFF7F5F0.toInt() else 0xCC111115.toInt())
                     setStroke(px(1).coerceAtLeast(2), if (focused) Accent.BRAND else 0x42FFFFFF)
                 }
                 (v as ImageView).setColorFilter(if (focused) Accent.ABYSS else Color.WHITE)
@@ -403,7 +401,7 @@ class MoviePlayerActivity : Activity() {
         }
         titles.addView(heading, LinearLayout.LayoutParams(-1, -2))
         episodeLine = TextView(this).apply {
-            textSize = if (compactH) 10.5f else 11.5f; letterSpacing = 0.14f; setTextColor(0xFF94A3B8.toInt()); maxLines = 1
+            textSize = if (compactH) 10.5f else 11.5f; letterSpacing = 0.14f; setTextColor(0xFFA8A59E.toInt()); maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             typeface = rajdhani
             setShadowLayer(px(6).toFloat(), 0f, px(1).toFloat(), 0xAA000000.toInt())
@@ -424,17 +422,17 @@ class MoviePlayerActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         timeLine = TextView(this).apply {
-            textSize = if (compactH) 12.5f else 14f; letterSpacing = 0.06f; setTextColor(0xFFE2E8F0.toInt()); maxLines = 1
+            textSize = if (compactH) 12.5f else 14f; letterSpacing = 0.06f; setTextColor(0xFFEDE9E2.toInt()); maxLines = 1
             typeface = rajdhani
             setShadowLayer(px(6).toFloat(), 0f, px(1).toFloat(), 0xAA000000.toInt())
         }
         info.addView(timeLine, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = px(10) })
         status = TextView(this).apply {
-            textSize = 11f; setTextColor(0xFFF8FAFC.toInt()); maxLines = 1
+            textSize = 11f; setTextColor(0xFFF7F5F0.toInt()); maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             background = GradientDrawable().apply {
                 cornerRadius = 100f * dp
-                setColor(0xBF0F1219.toInt())
+                setColor(0xBF111115.toInt())
                 setStroke(px(1).coerceAtLeast(1), 0x2EFFFFFF)
             }
             setPadding(px(12), px(5), px(12), px(5))
@@ -458,7 +456,7 @@ class MoviePlayerActivity : Activity() {
             }
         }
         vodPosLabel = TextView(this).apply {
-            text = "00:00"; textSize = 12f; setTextColor(0xFFF8FAFC.toInt())
+            text = "00:00"; textSize = 12f; setTextColor(0xFFF7F5F0.toInt())
             typeface = rajdhani; letterSpacing = 0.06f; includeFontPadding = false
             minWidth = px(48)
         }
@@ -517,11 +515,6 @@ class MoviePlayerActivity : Activity() {
         // Panchayat-style bottom-right utility pill strip: Audio · Quality · IMAX · Screen · Next · Retry
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val audioPill = button("Audio") { showQuickAudioMenu() }.also(row::addView)
-        button("Lip-Sync") { showAudioSyncDrawer() }.also {
-            syncPill = it
-            row.addView(it)
-        }
-        updateSyncPillLabel()
         val qualityPill = button("Quality") { showQualityDialog() }.also(row::addView)
         lateinit var imaxPill: TextView
         imaxPill = button(if (imaxMode) "IMAX: On" else "IMAX") {
@@ -760,14 +753,14 @@ class MoviePlayerActivity : Activity() {
                 cornerRadius = 100f * dp
                 setColor(when {
                     focused -> 0xFFF6F8FA.toInt()
-                    primary -> 0x3800E5FF
+                    primary -> 0x38E8B86D
                     else -> 0xD914151E.toInt()
                 })
                 setStroke(
                     px(1).coerceAtLeast(1),
                     when {
                         focused -> Accent.BRAND
-                        primary -> 0xCC00E5FF.toInt()
+                        primary -> 0xCCE8B86D.toInt()
                         else -> 0x3DE7EDF4
                     }
                 )
@@ -1161,18 +1154,18 @@ class MoviePlayerActivity : Activity() {
             } else {
                 FrostMedia.buffers(profile, fastFirstFrame = source.format == VodFormat.MP4, constrainedTv = constrainedTv)
             }
-            // Apply persisted per-(title, server, language) lip-sync offset before creating ExoPlayer.
-            val initialSyncKey = currentSyncKey(source)
-            lastResolvedSyncKey = initialSyncKey
-            syncManuallyAdjustedKey = null
-            val savedSyncMs = AudioSyncStore.resolveOffsetMs(this, initialSyncKey)
-            audioSyncProcessor.setOffsetMs(savedSyncMs)
-            driftHint.reset()
-            updateSyncPillLabel()
+            // Reset automatic fMP4 edit-list audio sync for this stream session.
+            // AudioSyncProcessor stays wired invisibly so VidGold/punkflix 2-entry `elst`
+            // empty-edit delays (e.g. Minions & Monsters Hindi +702 ms, Monster +192 ms)
+            // are aligned automatically with zero manual UI.
+            fmp4SyncTracker.reset()
+            lastAppliedAutoSyncLang = null
+            activeAutoSyncLang = resolvePreferredAudioLang(source)
+            audioSyncProcessor.setOffsetMs(0L)
             val owner = ExoPlayer.Builder(this, NativePlaybackPolicy.renderers(this, profile, audioSyncProcessor))
                 .setTrackSelector(selector).setLoadControl(loadControl)
                 .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build()
-            player = owner; view.player = owner
+            player = owner; activeSyncPlayer = owner; view.player = owner
             DolbyVisionEngine.applyToPlayerView(this, view)
             runCatching { spatialAudio.attach(owner) }
             owner.setHandleAudioBecomingNoisy(true)
@@ -1183,7 +1176,18 @@ class MoviePlayerActivity : Activity() {
             val mediaSource = if (source.credentialOrigin == XtreamClient.XTREAM_ORIGIN_TAG) {
                 XtreamClient.vodMediaSource(source.url, source.identity)
             } else {
-                FrostMedia.create(source)
+                FrostMedia.create(source, fmp4SyncTracker) { initLang, droppedOffsetMs ->
+                    // Thread-safe: NEVER read ExoPlayer properties (audioFormat/currentTracks) from OkHttp thread.
+                    if (activeSyncPlayer === owner) {
+                        val targetLang = activeAutoSyncLang
+                        val normInit = Fmp4EditListSync.normalizeLanguage(initLang)
+                        val shouldApply = normInit == targetLang ||
+                            (normInit == "und" && fmp4SyncTracker.snapshotCount() <= 1)
+                        if (shouldApply) {
+                            audioSyncProcessor.setOffsetMs(droppedOffsetMs)
+                        }
+                    }
+                }
             }
             owner.setMediaSource(mediaSource, lastPosition)
             owner.playWhenReady = desiredPlay
@@ -1372,11 +1376,8 @@ class MoviePlayerActivity : Activity() {
                 }
             }
             val selectedLangOverride = if (switchedToHindi) "hi" else selectedAudioLangCode(tracks)
-            if (selectedLangOverride != null) {
-                val resolvedKey = currentSyncKey(currentSource, selectedLangOverride)
-                if (resolvedKey != lastResolvedSyncKey && resolvedKey != syncManuallyAdjustedKey) {
-                    applyPersistedSyncOffset(selectedLangOverride)
-                }
+            if (selectedLangOverride != null && selectedLangOverride != lastAppliedAutoSyncLang) {
+                applyAutomaticSyncOffset(selectedLangOverride)
             }
             val minimum = if (television || isUltraHdSource(currentSource)) C.FORMAT_EXCEEDS_CAPABILITIES else C.FORMAT_HANDLED
             for (type in listOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO)) {
@@ -1681,7 +1682,7 @@ class MoviePlayerActivity : Activity() {
         baseStroke: Int,
         baseFill: Int,
         radiusDp: Float = 12f,
-        focusFill: Int = 0xFF1E293B.toInt(),
+        focusFill: Int = 0xFF191920.toInt(),
         focusStroke: Int = 0xFFFFFFFF.toInt()
     ) {
         row.isFocusable = true
@@ -1738,15 +1739,15 @@ class MoviePlayerActivity : Activity() {
             typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_bold)
         }, LinearLayout.LayoutParams(0, -2, 1f))
         header.addView(TextView(this).apply {
-            text = "✕"; textSize = 16f; setTextColor(0xFF94A3B8.toInt())
+            text = "✕"; textSize = 16f; setTextColor(0xFFA8A59E.toInt())
             isFocusable = true; isClickable = true; setPadding(px(10), px(4), px(6), px(4))
             setOnClickListener { dialog?.dismiss() }
         })
         panel.addView(header)
-        panel.addView(View(this).apply { setBackgroundColor(0xFF1E293B.toInt()) }, LinearLayout.LayoutParams(-1, px(1).coerceAtLeast(1)))
+        panel.addView(View(this).apply { setBackgroundColor(0xFF26231F.toInt()) }, LinearLayout.LayoutParams(-1, px(1).coerceAtLeast(1)))
 
         fun sectionHeader(label: String) = TextView(this).apply {
-            text = label; textSize = 11f; letterSpacing = 0.08f; setTextColor(0xFF64748B.toInt())
+            text = label; textSize = 11f; letterSpacing = 0.08f; setTextColor(0xFF8B877E.toInt())
             typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
             setPadding(px(4), px(14), px(4), px(6))
         }
@@ -1764,7 +1765,7 @@ class MoviePlayerActivity : Activity() {
                 typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
             }, LinearLayout.LayoutParams(0, -2, 1f))
             rowView.addView(TextView(this).apply {
-                text = "$valueText  ›"; textSize = 14f; setTextColor(0xFF94A3B8.toInt())
+                text = "$valueText  ›"; textSize = 14f; setTextColor(0xFFA8A59E.toInt())
             })
             return rowView
         }
@@ -1775,7 +1776,7 @@ class MoviePlayerActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(px(12), px(12), px(12), px(12))
                 layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(4) }
-                wireDialogRowFocus(this, active = state, baseStroke = if (state) 0x8038BDF8.toInt() else 0x1AFFFFFF, baseFill = Color.TRANSPARENT, radiusDp = 10f)
+                wireDialogRowFocus(this, active = state, baseStroke = if (state) 0x80F5D69B.toInt() else 0x1AFFFFFF, baseFill = Color.TRANSPARENT, radiusDp = 10f)
             }
             rowView.addView(TextView(this).apply {
                 text = titleText; textSize = 15f; setTextColor(Color.WHITE)
@@ -1784,19 +1785,19 @@ class MoviePlayerActivity : Activity() {
             val pill = TextView(this).apply {
                 text = if (state) "ON" else "OFF"
                 textSize = 12f
-                setTextColor(if (state) 0xFF04131C.toInt() else 0xFF94A3B8.toInt())
+                setTextColor(if (state) 0xFF070709.toInt() else 0xFFA8A59E.toInt())
                 setPadding(px(12), px(4), px(12), px(4))
                 background = GradientDrawable().apply {
                     cornerRadius = 12f * dp
-                    setColor(if (state) 0xFF06B6D4.toInt() else 0xFF1E293B.toInt())
+                    setColor(if (state) 0xFFE8B86D.toInt() else 0xFF26231F.toInt())
                 }
             }
             rowView.addView(pill)
             rowView.setOnClickListener {
                 state = !state
                 pill.text = if (state) "ON" else "OFF"
-                pill.setTextColor(if (state) 0xFF04131C.toInt() else 0xFF94A3B8.toInt())
-                (pill.background as? GradientDrawable)?.setColor(if (state) 0xFF06B6D4.toInt() else 0xFF1E293B.toInt())
+                pill.setTextColor(if (state) 0xFF070709.toInt() else 0xFFA8A59E.toInt())
+                (pill.background as? GradientDrawable)?.setColor(if (state) 0xFFE8B86D.toInt() else 0xFF26231F.toInt())
                 onToggle(state)
             }
             return rowView
@@ -1807,7 +1808,6 @@ class MoviePlayerActivity : Activity() {
         panel.addView(firstSettingRow)
         panel.addView(settingRow("Quality", currentQualityDisplay()) { showQualityDialog() })
         panel.addView(settingRow("Audio", currentAudioDisplay()) { showQuickAudioMenu() })
-        panel.addView(settingRow("Lip-Sync", AudioSyncStore.formatBadge(audioSyncProcessor.getOffsetMs())) { showAudioSyncDrawer() })
         panel.addView(settingRow("Subtitle", currentSubtitleDisplay()) {
             val owner = player
             if (owner == null || owner.currentTracks.groups.none { it.type == C.TRACK_TYPE_TEXT }) {
@@ -2163,7 +2163,7 @@ class MoviePlayerActivity : Activity() {
         }, LinearLayout.LayoutParams(0, -2, 1f))
         val closeQualityBtn = TextView(this).apply {
             id = View.generateViewId()
-            text = "✕"; textSize = 16f; setTextColor(0xFF94A3B8.toInt())
+            text = "✕"; textSize = 16f; setTextColor(0xFFA8A59E.toInt())
             setPadding(px(10), px(6), px(10), px(6))
             wireDialogRowFocus(this, active = false, baseStroke = 0x22FFFFFF, baseFill = Color.TRANSPARENT, radiusDp = 8f)
             setOnClickListener { dialog?.dismiss() }
@@ -2235,7 +2235,7 @@ class MoviePlayerActivity : Activity() {
         if (serverVariants.size > 1) {
             listBox.addView(TextView(this).apply {
                 text = "SOURCE ($activeScraper)"
-                textSize = 11f; letterSpacing = 0.08f; setTextColor(0xFF94A3B8.toInt())
+                textSize = 11f; letterSpacing = 0.08f; setTextColor(0xFFA8A59E.toInt())
                 setPadding(px(4), px(4), px(4), px(6))
                 typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_bold)
             })
@@ -2256,7 +2256,7 @@ class MoviePlayerActivity : Activity() {
                         this,
                         active = active,
                         baseStroke = if (active) Accent.BRAND else 0x2CE7EDF4.toInt(),
-                        baseFill = if (active) 0xFF0B1C28.toInt() else Accent.SURFACE,
+                        baseFill = if (active) 0xFF241D14.toInt() else Accent.SURFACE,
                         radiusDp = 12f
                     )
                     setOnClickListener {
@@ -2287,7 +2287,7 @@ class MoviePlayerActivity : Activity() {
                     typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
                 })
                 col.addView(TextView(this).apply {
-                    text = subText; textSize = 11f; setTextColor(0xFF94A3B8.toInt())
+                    text = subText; textSize = 11f; setTextColor(0xFFA8A59E.toInt())
                 })
                 row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
                 if (active) row.addView(TextView(this).apply { text = "✓"; textSize = 15f; setTextColor(Accent.BRAND) })
@@ -2296,7 +2296,7 @@ class MoviePlayerActivity : Activity() {
             }
             listBox.addView(TextView(this).apply {
                 text = "VIDEO RESOLUTION"
-                textSize = 11f; letterSpacing = 0.08f; setTextColor(0xFF94A3B8.toInt())
+                textSize = 11f; letterSpacing = 0.08f; setTextColor(0xFFA8A59E.toInt())
                 setPadding(px(4), px(8), px(4), px(6))
                 typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_bold)
             })
@@ -2311,7 +2311,7 @@ class MoviePlayerActivity : Activity() {
                     this,
                     active = true,
                     baseStroke = Accent.BRAND,
-                    baseFill = 0xFF0B1C28.toInt(),
+                    baseFill = 0xFF241D14.toInt(),
                     radiusDp = 12f
                 )
                 setOnClickListener {
@@ -2327,7 +2327,7 @@ class MoviePlayerActivity : Activity() {
             })
             hCol.addView(TextView(this).apply {
                 text = "Choose any file size (FSL R2 / Pixel / HubCloud)"
-                textSize = 11f; setTextColor(0xFF94A3B8.toInt())
+                textSize = 11f; setTextColor(0xFFA8A59E.toInt())
             })
             hubRow.addView(hCol, LinearLayout.LayoutParams(0, -2, 1f))
             hubRow.addView(TextView(this).apply { text = "›"; textSize = 18f; setTextColor(Accent.BRAND) })
@@ -2438,7 +2438,7 @@ class MoviePlayerActivity : Activity() {
             syncImaxUi()
             textSize = 12f; gravity = Gravity.CENTER
             setPadding(px(8), px(9), px(8), px(9))
-            wireDialogRowFocus(this, active = imaxMode, baseStroke = if (imaxMode) Accent.BRAND else 0x2CE7EDF4.toInt(), baseFill = if (imaxMode) 0xFF0E1B30.toInt() else 0xFF0E1320.toInt(), radiusDp = 12f)
+            wireDialogRowFocus(this, active = imaxMode, baseStroke = if (imaxMode) Accent.BRAND else 0x2CE7EDF4.toInt(), baseFill = if (imaxMode) 0xFF241D14.toInt() else 0xFF111115.toInt(), radiusDp = 12f)
             setOnClickListener {
                 val msg = toggleImaxMode()
                 syncImaxUi()
@@ -2548,7 +2548,7 @@ class MoviePlayerActivity : Activity() {
             typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_bold)
         }, LinearLayout.LayoutParams(0, -2, 1f))
         val closeBtn = TextView(this).apply {
-            text = "✕"; textSize = 16f; setTextColor(0xFF94A3B8.toInt())
+            text = "✕"; textSize = 16f; setTextColor(0xFFA8A59E.toInt())
             setPadding(px(10), px(6), px(10), px(6))
             wireDialogRowFocus(this, active = false, baseStroke = 0x22FFFFFF, baseFill = Color.TRANSPARENT, radiusDp = 8f)
             setOnClickListener { dialog?.dismiss() }
@@ -2614,7 +2614,7 @@ class MoviePlayerActivity : Activity() {
                                 else -> 0x2CE7EDF4.toInt()
                             },
                             baseFill = when {
-                                active -> 0xFF0B1C28.toInt()
+                                active -> 0xFF241D14.toInt()
                                 isKnownExpired -> 0xFF1A1114.toInt()
                                 else -> 0xFF13141B.toInt()
                             },
@@ -2706,7 +2706,7 @@ class MoviePlayerActivity : Activity() {
                             "4k-Hub Direct · ${if (item.hevc) "HEVC" else "H.264"} · Auto-checks backup sizes if expired"
                         }
                         textSize = 11f
-                        setTextColor(if (isKnownExpired) 0xFFF87171.toInt() else 0xFF94A3B8.toInt())
+                        setTextColor(if (isKnownExpired) 0xFFF87171.toInt() else 0xFFA8A59E.toInt())
                     })
                     row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
                     if (active) row.addView(TextView(this@MoviePlayerActivity).apply { text = "✓"; textSize = 15f; setTextColor(Accent.BRAND) })
@@ -2720,7 +2720,7 @@ class MoviePlayerActivity : Activity() {
                     wireDialogRowFocus(
                         this,
                         active = false,
-                        baseStroke = 0x5500E5FF,
+                        baseStroke = 0x55E8B86D,
                         baseFill = 0xFF13151C.toInt(),
                         radiusDp = 12f
                     )
@@ -2765,7 +2765,7 @@ class MoviePlayerActivity : Activity() {
         }
         header.addView(testBtn, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = px(10) })
         header.addView(TextView(this).apply {
-            text = "✕"; textSize = 16f; setTextColor(0xFF94A3B8.toInt())
+            text = "✕"; textSize = 16f; setTextColor(0xFFA8A59E.toInt())
             isFocusable = true; isClickable = true; setPadding(px(8), px(4), px(4), px(4))
             setOnClickListener { dialog?.dismiss() }
         })
@@ -2793,7 +2793,7 @@ class MoviePlayerActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8) }
                 background = settingsPanelCard(
                     strokeColor = if (active) Accent.BRAND else if (isDown) 0xFF7F1D1D.toInt() else 0x2CE7EDF4.toInt(),
-                    fillColor = if (active) 0xFF0E1B30.toInt() else 0xFF0E1320.toInt(),
+                    fillColor = if (active) 0xFF241D14.toInt() else 0xFF111115.toInt(),
                     radiusDp = 14f
                 )
                 setOnFocusChangeListener { v, focused ->
@@ -2810,7 +2810,7 @@ class MoviePlayerActivity : Activity() {
             })
             left.addView(TextView(this).apply {
                 text = subText; textSize = 12f; typeface = Typeface.MONOSPACE
-                setTextColor(if (isDown) 0xFFF87171.toInt() else 0xFF94A3B8.toInt())
+                setTextColor(if (isDown) 0xFFF87171.toInt() else 0xFFA8A59E.toInt())
             })
             card.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
             when {
@@ -2826,11 +2826,11 @@ class MoviePlayerActivity : Activity() {
                 badgeTone == 1 -> card.addView(TextView(this).apply { text = badgeText; textSize = 11f; setTextColor(Accent.GOLD) })
                 badgeTone == 3 -> card.addView(TextView(this).apply { text = badgeText; textSize = 11f; setTextColor(Accent.GOLD) })
                 else -> card.addView(TextView(this).apply {
-                    text = badgeText; textSize = 11f; setTextColor(0xFF34D399.toInt())
+                    text = badgeText; textSize = 11f; setTextColor(0xFF2DD4A0.toInt())
                     setPadding(px(8), px(3), px(8), px(3))
                     background = GradientDrawable().apply {
                         cornerRadius = 6f * dp; setColor(0x1E10B981)
-                        setStroke(px(1), 0x5534D399)
+                        setStroke(px(1), 0x552DD4A0)
                     }
                 })
             }
@@ -3287,7 +3287,7 @@ class MoviePlayerActivity : Activity() {
                             else -> if (langCode.isNotBlank() && langCode != "und") b.setPreferredAudioLanguage(langCode)
                         }
                         owner.trackSelectionParameters = b.build()
-                        applyPersistedSyncOffset(chosenPref)
+                        applyAutomaticSyncOffset(chosenPref)
                         Toast.makeText(this, "Audio: $trackDisplay", Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -3308,9 +3308,6 @@ class MoviePlayerActivity : Activity() {
                 }
             }
         }
-        items.add("Lip-Sync Calibration  ·  ${AudioSyncStore.formatBadge(audioSyncProcessor.getOffsetMs())}" to {
-            showAudioSyncDrawer()
-        })
         if (items.isEmpty()) {
             Toast.makeText(this, "No selectable audio tracks yet.", Toast.LENGTH_SHORT).show()
             return
@@ -3347,316 +3344,27 @@ class MoviePlayerActivity : Activity() {
         val activeFmt = player?.audioFormat
         normalizeAudioLang(activeFmt?.language, activeFmt?.label)?.let { return it }
         player?.currentTracks?.let { selectedAudioLangCode(it)?.let { code -> return code } }
+        return resolvePreferredAudioLang(source)
+    }
+
+    private fun resolvePreferredAudioLang(source: FrostSource? = currentSource): String {
+        val pref = Fmp4EditListSync.normalizeLanguage(prefs.getString("preferred_audio_lang", "hi"))
         val srcLang = source?.language?.trim()?.lowercase(Locale.ROOT).orEmpty()
-        if (srcLang.contains("hindi")) return "hi"
-        if (srcLang.contains("english")) return "en"
-        return prefs.getString("preferred_audio_lang", "hi").orEmpty().ifBlank { "hi" }
+        return when {
+            pref != "und" -> pref
+            srcLang.contains("hindi") -> "hi"
+            srcLang.contains("english") -> "en"
+            else -> "hi"
+        }
     }
 
-    private fun currentSyncKey(source: FrostSource? = currentSource, langOverride: String? = null): AudioSyncStore.SyncKey {
-        val serverKey = source?.scraperName?.takeIf { it.isNotBlank() } ?: source?.provider?.id ?: provider.id
-        val lang = langOverride?.takeIf { it.isNotBlank() } ?: currentAudioLangCode(source)
-        return AudioSyncStore.SyncKey(
-            titleId = "${title.type}:${title.id}",
-            serverKey = serverKey,
-            languageCode = lang
-        )
-    }
-
-    private fun applyPersistedSyncOffset(langOverride: String? = null) {
-        val key = currentSyncKey(currentSource, langOverride)
-        lastResolvedSyncKey = key
-        syncManuallyAdjustedKey = null
-        val resolved = AudioSyncStore.resolveOffsetMs(this, key)
-        audioSyncProcessor.setOffsetMs(resolved)
-        driftHint.reset()
-        updateSyncPillLabel()
-    }
-
-    private fun updateSyncPillLabel() {
-        val pill = syncPill ?: return
-        val offset = audioSyncProcessor.getOffsetMs()
-        pill.text = when {
-            offset == 0L -> "Lip-Sync"
-            offset > 0L -> "Sync +${offset}ms"
-            else -> "Sync ${offset}ms"
-        }
-        pill.setTextColor(if (offset != 0L) 0xFFF5B942.toInt() else Color.WHITE)
-    }
-
-    /**
-     * Right-anchored live +/-25 ms Lip-Sync Calibration drawer (mirrors wireframe 03 panel 4).
-     * Leaves dimAmount = 0f so 4K video continues playing live while nudging audio timing.
-     */
-    private fun showAudioSyncDrawer() {
-        val syncKey = currentSyncKey(currentSource)
-        val langDisplay = when (syncKey.languageCode) {
-            "hi" -> "Hindi"
-            "en" -> "English"
-            else -> syncKey.languageCode.uppercase(Locale.ROOT)
-        }
-        val rajdhani = androidx.core.content.res.ResourcesCompat.getFont(this, R.font.rajdhani_bold)
-        val soraBold = androidx.core.content.res.ResourcesCompat.getFont(this, R.font.sora_bold)
-        val soraSemi = androidx.core.content.res.ResourcesCompat.getFont(this, R.font.sora_semibold)
-        val manrope = androidx.core.content.res.ResourcesCompat.getFont(this, R.font.manrope_var)
-
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                cornerRadius = 18f * dp
-                setColor(0xEB06080E.toInt())
-                setStroke(px(1).coerceAtLeast(1), 0x66F5B942.toInt())
-            }
-            setPadding(px(20), px(18), px(20), px(18))
-        }
-
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        header.addView(TextView(this).apply {
-            text = "Lip-Sync Calibration"
-            textSize = 18f
-            setTextColor(0xFFF8FAFC.toInt())
-            typeface = soraBold
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        val closeBtn = TextView(this).apply {
-            text = "✕"; textSize = 16f; setTextColor(0xFF94A3B8.toInt())
-            isFocusable = true; isClickable = true; setPadding(px(8), px(4), px(4), px(4))
-            setOnClickListener { syncDrawerDialog?.dismiss() }
-        }
-        header.addView(closeBtn)
-        panel.addView(header)
-
-        panel.addView(TextView(this).apply {
-            text = "${titleName.ifBlank { "Now Playing" }}  ·  ${syncKey.serverKey}  ·  Track $langDisplay"
-            textSize = 11.5f
-            setTextColor(0xFF94A3B8.toInt())
-            typeface = manrope
-            maxLines = 2
-            setPadding(0, px(4), 0, px(12))
-        })
-
-        val readoutBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                cornerRadius = 14f * dp
-                setColor(0xFF0E1320.toInt())
-                setStroke(px(1).coerceAtLeast(1), 0x44F5B942)
-            }
-            setPadding(px(16), px(14), px(16), px(14))
-        }
-        val offsetReadout = TextView(this).apply {
-            textSize = 36f
-            typeface = rajdhani
-            letterSpacing = 0.05f
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-        }
-        val offsetCaption = TextView(this).apply {
-            textSize = 11.5f
-            typeface = manrope
-            gravity = Gravity.CENTER
-            setPadding(0, px(4), 0, 0)
-        }
-        readoutBox.addView(offsetReadout)
-        readoutBox.addView(offsetCaption)
-        panel.addView(readoutBox, LinearLayout.LayoutParams(-1, -2))
-
-        val driftBanner = TextView(this).apply {
-            text = "Repeated nudges detected — possible 23.976 vs 24.000 fps progressive drift."
-            textSize = 11f
-            typeface = manrope
-            setTextColor(0xFFF59E0B.toInt())
-            background = GradientDrawable().apply {
-                cornerRadius = 10f * dp
-                setColor(0x22F59E0B)
-                setStroke(px(1).coerceAtLeast(1), 0x55F59E0B)
-            }
-            setPadding(px(10), px(7), px(10), px(7))
-            visibility = View.GONE
-        }
-        panel.addView(driftBanner, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(10) })
-
-        fun renderOffsetUi() {
-            val offsetMs = audioSyncProcessor.getOffsetMs()
-            val outputLatencyMs = AudioSyncStore.getOutputLatencyMs(this)
-            offsetReadout.text = when {
-                offsetMs > 0L -> "+$offsetMs ms"
-                else -> "$offsetMs ms"
-            }
-            offsetReadout.setTextColor(if (offsetMs == 0L) 0xFF22C55E.toInt() else 0xFFF5B942.toInt())
-            val frames = kotlin.math.abs(offsetMs) / (1000.0 / 24.0)
-            val baseCaption = when {
-                offsetMs == 0L -> "In sync · 0.0 frames @ 24 fps"
-                offsetMs > 0L -> String.format(Locale.US, "Audio delayed %.1f frames @ 24 fps", frames)
-                else -> String.format(Locale.US, "Audio advanced %.1f frames @ 24 fps", frames)
-            }
-            offsetCaption.text = if (outputLatencyMs != 0L) {
-                val signedLatency = if (outputLatencyMs > 0L) "+${outputLatencyMs}ms" else "${outputLatencyMs}ms"
-                "$baseCaption · incl. $signedLatency global"
-            } else {
-                baseCaption
-            }
-            offsetCaption.setTextColor(if (offsetMs == 0L) 0xFF94A3B8.toInt() else 0xFFE2E8F0.toInt())
-            updateSyncPillLabel()
-        }
-
-        fun applyDelta(deltaMs: Long) {
-            val next = (audioSyncProcessor.getOffsetMs() + deltaMs)
-                .coerceIn(AudioSyncProcessor.MIN_OFFSET_MS, AudioSyncProcessor.MAX_OFFSET_MS)
-            audioSyncProcessor.setOffsetMs(next)
-            syncManuallyAdjustedKey = syncKey
-            if (driftHint.recordAdjustment(deltaMs)) {
-                driftBanner.visibility = View.VISIBLE
-            }
-            renderOffsetUi()
-        }
-
-        fun resetOffset() {
-            audioSyncProcessor.setOffsetMs(0L)
-            syncManuallyAdjustedKey = syncKey
-            driftHint.reset()
-            driftBanner.visibility = View.GONE
-            renderOffsetUi()
-        }
-
-        renderOffsetUi()
-
-        val nudgeRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, px(12), 0, px(12))
-        }
-        fun makeNudgeButton(label: String, active: Boolean, onClick: () -> Unit) = TextView(this).apply {
-            text = label
-            textSize = 13f
-            typeface = soraSemi
-            gravity = Gravity.CENTER
-            setTextColor(if (active) 0xFF06080E.toInt() else 0xFFF8FAFC.toInt())
-            setPadding(px(10), px(10), px(10), px(10))
-            wireDialogRowFocus(
-                this,
-                active = active,
-                baseStroke = if (active) 0xFF00E5FF.toInt() else 0x2E38BDF8.toInt(),
-                baseFill = if (active) 0xFF00E5FF.toInt() else 0xFF151C2E.toInt(),
-                radiusDp = 12f,
-                focusFill = if (active) 0xFF00E5FF.toInt() else 0xFF1E293B.toInt(),
-                focusStroke = if (active) 0xFFFFFFFF.toInt() else 0xFF00E5FF.toInt()
-            )
-            setOnClickListener { onClick() }
-        }
-        val minusBtn = makeNudgeButton("◄ -25 ms", active = false) { applyDelta(-AudioSyncProcessor.STEP_MS) }
-        val resetBtn = makeNudgeButton("0 Reset", active = false) { resetOffset() }
-        val plusBtn = makeNudgeButton("+25 ms ►", active = true) { applyDelta(AudioSyncProcessor.STEP_MS) }
-        nudgeRow.addView(minusBtn, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = px(6) })
-        nudgeRow.addView(resetBtn, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = px(6) })
-        nudgeRow.addView(plusBtn, LinearLayout.LayoutParams(0, -2, 1f))
-        panel.addView(nudgeRow)
-
-        val saveTitleBtn = TextView(this).apply {
-            text = "✓  Save for This Title + Server + $langDisplay"
-            textSize = 12.5f
-            typeface = soraSemi
-            gravity = Gravity.CENTER
-            setTextColor(0xFF22C55E.toInt())
-            setPadding(px(12), px(11), px(12), px(11))
-            wireDialogRowFocus(this, active = false, baseStroke = 0x6622C55E.toInt(), baseFill = 0x1A22C55E.toInt(), radiusDp = 12f)
-            setOnClickListener {
-                val totalMs = audioSyncProcessor.getOffsetMs()
-                val latencyMs = AudioSyncStore.getOutputLatencyMs(this@MoviePlayerActivity)
-                val baseMs = AudioSyncStore.baseOffsetFromTotal(totalMs, latencyMs)
-                AudioSyncStore.saveTitleOffset(this@MoviePlayerActivity, syncKey, baseMs)
-                syncManuallyAdjustedKey = null
-                lastResolvedSyncKey = syncKey
-                val detail = if (latencyMs != 0L) " (base ${AudioSyncStore.formatBadge(baseMs)})" else ""
-                Toast.makeText(this@MoviePlayerActivity, "Saved ${AudioSyncStore.formatBadge(totalMs)}$detail for $langDisplay", Toast.LENGTH_SHORT).show()
-            }
-        }
-        panel.addView(saveTitleBtn, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8) })
-
-        val saveServerBtn = TextView(this).apply {
-            text = "Save as Default for ${syncKey.serverKey} ($langDisplay)"
-            textSize = 12f
-            typeface = manrope
-            gravity = Gravity.CENTER
-            setTextColor(0xFFE2E8F0.toInt())
-            setPadding(px(12), px(9), px(12), px(9))
-            wireDialogRowFocus(this, active = false, baseStroke = 0x2E38BDF8.toInt(), baseFill = 0xFF0E1320.toInt(), radiusDp = 12f)
-            setOnClickListener {
-                val totalMs = audioSyncProcessor.getOffsetMs()
-                val latencyMs = AudioSyncStore.getOutputLatencyMs(this@MoviePlayerActivity)
-                val baseMs = AudioSyncStore.baseOffsetFromTotal(totalMs, latencyMs)
-                AudioSyncStore.saveServerOffset(this@MoviePlayerActivity, syncKey.serverKey, syncKey.languageCode, baseMs)
-                syncManuallyAdjustedKey = null
-                lastResolvedSyncKey = syncKey
-                Toast.makeText(this@MoviePlayerActivity, "Server default saved: ${AudioSyncStore.formatBadge(baseMs)}", Toast.LENGTH_SHORT).show()
-            }
-        }
-        panel.addView(saveServerBtn, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(10) })
-
-        panel.addView(TextView(this).apply {
-            text = "D-pad ◄/► nudges ±25 ms · 0 resets · Applies to PCM / FFmpeg-decoded audio (stereo, 5.1 & 7.1)."
-            textSize = 10.5f
-            typeface = manrope
-            setTextColor(0xFF7E92AE.toInt())
-            gravity = Gravity.CENTER
-        })
-
-        val drawer = Dialog(this).apply {
-            requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-            setContentView(panel)
-            window?.apply {
-                setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-                clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                setDimAmount(0f)
-                setGravity(Gravity.END or Gravity.CENTER_VERTICAL)
-                attributes = attributes.apply {
-                    x = px(20)
-                }
-            }
-            setOnKeyListener { _, keyCode, event ->
-                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
-                when (val action = CinemaRemoteKeyMap.map(keyCode, CinemaRemoteKeyMap.Context.SYNC_DRAWER)) {
-                    is CinemaRemoteKeyMap.Action.AdjustAudioSyncMs -> {
-                        applyDelta(action.deltaMs)
-                        true
-                    }
-                    CinemaRemoteKeyMap.Action.ResetAudioSync -> {
-                        resetOffset()
-                        true
-                    }
-                    CinemaRemoteKeyMap.Action.DismissOrBack -> {
-                        dismiss()
-                        true
-                    }
-                    CinemaRemoteKeyMap.Action.TogglePlayPause -> {
-                        player?.let {
-                            val next = !it.playWhenReady
-                            desiredPlay = next
-                            it.playWhenReady = next
-                        }
-                        true
-                    }
-                    CinemaRemoteKeyMap.Action.OpenAudioMenu -> {
-                        dismiss()
-                        showQuickAudioMenu()
-                        true
-                    }
-                    CinemaRemoteKeyMap.Action.ShowPlaybackDiagnostics -> {
-                        dismiss()
-                        showDetails()
-                        true
-                    }
-                    else -> false
-                }
-            }
-        }
-        syncDrawerDialog = drawer
-        showDialog(drawer)
-        drawer.window?.setLayout(minOf(px(360), (resources.displayMetrics.widthPixels * 0.44f).toInt()), -2)
-        plusBtn.post { plusBtn.requestFocus() }
+    private fun applyAutomaticSyncOffset(langCode: String) {
+        val norm = Fmp4EditListSync.normalizeLanguage(langCode)
+        val effective = if (norm != "und") norm else langCode
+        lastAppliedAutoSyncLang = effective
+        activeAutoSyncLang = effective
+        val autoMs = fmp4SyncTracker.offsetForLanguage(effective) ?: 0L
+        audioSyncProcessor.setOffsetMs(autoMs)
     }
 
     private fun showTracks() {
@@ -3675,7 +3383,7 @@ class MoviePlayerActivity : Activity() {
             typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_bold)
         }, LinearLayout.LayoutParams(0, -2, 1f))
         header.addView(TextView(this).apply {
-            text = "✕"; textSize = 16f; setTextColor(0xFF94A3B8.toInt())
+            text = "✕"; textSize = 16f; setTextColor(0xFFA8A59E.toInt())
             isFocusable = true; isClickable = true; setPadding(px(8), px(4), px(4), px(4))
             setOnClickListener { dialog?.dismiss() }
         })
@@ -3687,7 +3395,7 @@ class MoviePlayerActivity : Activity() {
         }
         fun addSectionTitle(titleTxt: String) {
             listBox.addView(TextView(this).apply {
-                text = titleTxt; textSize = 12f; setTextColor(0xFF94A3B8.toInt())
+                text = titleTxt; textSize = 12f; setTextColor(0xFFA8A59E.toInt())
                 typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MoviePlayerActivity, R.font.sora_semibold)
                 setPadding(px(4), px(6), px(4), px(6))
             })
@@ -3701,7 +3409,7 @@ class MoviePlayerActivity : Activity() {
                     this,
                     active = active,
                     baseStroke = if (active) Accent.BRAND else 0x2CE7EDF4.toInt(),
-                    baseFill = if (active) 0xFF0B1C28.toInt() else Accent.SURFACE,
+                    baseFill = if (active) 0xFF241D14.toInt() else Accent.SURFACE,
                     radiusDp = 12f
                 )
                 setOnClickListener { dialog?.dismiss(); onClick() }
@@ -3753,15 +3461,11 @@ class MoviePlayerActivity : Activity() {
                             else -> if (langCode.isNotBlank() && langCode != "und") b.setPreferredAudioLanguage(langCode)
                         }
                         owner.trackSelectionParameters = b.build()
-                        applyPersistedSyncOffset(chosenPref)
+                        applyAutomaticSyncOffset(chosenPref)
                     }
                 }
                 audioCount++
             }
-        }
-        addSectionTitle("LIP-SYNC")
-        addOptionRow("Lip-Sync Calibration", AudioSyncStore.formatBadge(audioSyncProcessor.getOffsetMs()), audioSyncProcessor.getOffsetMs() != 0L) {
-            showAudioSyncDrawer()
         }
         val langHintRx = Regex("(?i)(hindi|tamil|telugu|english|multi|dual|original|french|arabic|spanish|dub)")
         val langServers = (ogCache + sources + OgNative.cached(title))
@@ -3865,7 +3569,6 @@ class MoviePlayerActivity : Activity() {
         dialog?.dismiss(); dialog = value
         value.setOnDismissListener {
             if (dialog === value) dialog = null
-            if (syncDrawerDialog === value) syncDrawerDialog = null
         }
         value.show()
         value.window?.setLayout((resources.displayMetrics.widthPixels * 0.88f).toInt(), -2)
@@ -4063,11 +3766,13 @@ class MoviePlayerActivity : Activity() {
     private fun releasePlayer() {
         runCatching { spatialAudio.detach() }
         surfaceWait?.let { (holder, callback) -> runCatching { holder.removeCallback(callback) } }; surfaceWait = null
-        val old = player; player = null
+        val old = player; player = null; activeSyncPlayer = null
         if (::view.isInitialized) view.player = null
         runCatching { old?.release() }
-        lastResolvedSyncKey = null
-        syncManuallyAdjustedKey = null
+        fmp4SyncTracker.reset()
+        lastAppliedAutoSyncLang = null
+        activeAutoSyncLang = resolvePreferredAudioLang(null)
+        audioSyncProcessor.setOffsetMs(0L)
         frame = false; frameAt = 0L; framePosition = 0L; sourceConfirmed = false; attemptAt = 0; bufferingAt = 0
     }
 
@@ -4164,5 +3869,5 @@ class MoviePlayerActivity : Activity() {
         runCatching { dialog?.dismiss() }; releasePlayer(); ui.removeCallbacksAndMessages(null)
         super.onStop()
     }
-    override fun onDestroy() { runCatching { dialog?.dismiss() }; dialog = null; syncDrawerDialog = null; cancelActivePrecheck(); resolver.cancel(); io.shutdownNow(); ui.removeCallbacksAndMessages(null); super.onDestroy() }
+    override fun onDestroy() { runCatching { dialog?.dismiss() }; dialog = null; cancelActivePrecheck(); resolver.cancel(); io.shutdownNow(); ui.removeCallbacksAndMessages(null); super.onDestroy() }
 }
