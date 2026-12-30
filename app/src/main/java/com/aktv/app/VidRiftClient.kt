@@ -79,14 +79,16 @@ internal object VidRiftClient {
     private val serverSourceCache = ConcurrentHashMap<String, CachedSources>()
     private val hlsMasterCache = ConcurrentHashMap<String, HlsMasterInfo>()
 
-    private val baseHttp = OkHttpClient.Builder()
-        .dns(CatalogDns(fallbackDns = GoogleDohDns()))
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(7, TimeUnit.SECONDS)
-        .callTimeout(10, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .build()
+    private val baseHttp by lazy {
+        OkHttpClient.Builder()
+            .dns(CatalogDns(fallbackDns = GoogleDohDns()))
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(7, TimeUnit.SECONDS)
+            .callTimeout(10, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
 
     private class MemoryCookieJar : CookieJar {
         private val store = ConcurrentHashMap<String, List<Cookie>>()

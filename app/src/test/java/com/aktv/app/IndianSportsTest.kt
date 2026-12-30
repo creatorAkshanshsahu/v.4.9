@@ -129,11 +129,53 @@ class IndianSportsTest {
     fun `excludes Star Sports Select without Hindi or regional tag`() {
         val drop = listOf(
             Sample("Star Sports Select 1 HD", "Sports"),
+            Sample("Star Sports 1 Select HD", "Sports"),
             Sample("Star Sports Select 2", "IN | Sports"),
             Sample("Star Sport Select 1 FHD", "Sports"),
             Sample("StarSportsSelect1HD", "Sports"),
             Sample("Star Sports Select 2 HD", "India Sports"),
             Sample("Select 1 HD", "Star Sports Select")
+        )
+        for (s in drop) {
+            assertTrue(
+                "Expected isEnglishOrForeignSports TRUE for '${s.name}' (${s.category})",
+                IndianSports.isEnglishOrForeignSports(s.name, s.category)
+            )
+            assertFalse(
+                "Expected DROP for '${s.name}' (${s.category})",
+                IndianSports.isIndianSportsChannel(s.name, s.category, s.subtitle)
+            )
+        }
+
+        val keep = listOf(
+            Sample("Star Sports Select 1 Hindi HD", "Sports"),
+            Sample("Star Sports Select 1 हिंदी", "Sports"),
+            Sample("StarSportsSelect1Hindi", "Sports"),
+            Sample("Star Sports Select 2 Tamil", "Sports"),
+            Sample("Star Sports Select 1 Telugu", "IN | Sports")
+        )
+        for (s in keep) {
+            assertFalse(
+                "Expected isEnglishOrForeignSports FALSE for '${s.name}' (${s.category})",
+                IndianSports.isEnglishOrForeignSports(s.name, s.category)
+            )
+            assertTrue(
+                "Expected KEEP for '${s.name}' (${s.category})",
+                IndianSports.isIndianSportsChannel(s.name, s.category, s.subtitle)
+            )
+        }
+    }
+
+    @Test
+    fun `handles dotted or glued English markers foreign quality tags and Devanagari Hindi`() {
+        val drop = listOf(
+            Sample("Star Sports 1 Eng.", "Sports"),
+            Sample("Star Sports 1 (Eng.)", "Sports"),
+            Sample("Star Sports 1 ENGHD", "Sports"),
+            Sample("StarSports1Eng4K", "Sports"),
+            Sample("Star Sports 1 HD UK", "Sports"),
+            Sample("Star Sports 1 FHD PK", "Sports"),
+            Sample("Ten Sports 2 HD PK", "Sports")
         )
         for (s in drop) {
             assertFalse(
@@ -143,9 +185,9 @@ class IndianSportsTest {
         }
 
         val keep = listOf(
-            Sample("Star Sports Select 1 Hindi HD", "Sports"),
-            Sample("Star Sports Select 2 Tamil", "Sports"),
-            Sample("Star Sports Select 1 Telugu", "IN | Sports")
+            Sample("Star Sports 1 हिंदी", "Sports"),
+            Sample("StarSports1Hindi", "Sports"),
+            Sample("StarSports1Tamil", "Sports")
         )
         for (s in keep) {
             assertTrue(

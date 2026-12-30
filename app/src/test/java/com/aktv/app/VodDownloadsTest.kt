@@ -461,4 +461,74 @@ class VodDownloadsTest {
         val ranked = VodDownloads.rankDownloadCandidates(listOf(hls, mkv, mp4))
         assertEquals(listOf("m", "k", "h"), ranked.map { it.identity })
     }
+
+    @Test
+    fun `progressive download fetches all chunks when server caps 206 partial content responses`() {
+        val payload = fakeMp4Bytes(96 * 1024)
+        val chunkSize = 32 * 1024
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path != "/chunked.mp4") return MockResponse().setResponseCode(404)
+                val range = request.getHeader("Range")
+                val start = range?.removePrefix("bytes=")?.substringBefore('-')?.toIntOrNull() ?: 0
+                val endExclusive = minOf(start + chunkSize, payload.size)
+                return MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("Content-Type", "video/mp4")
+                    .setHeader("Content-Range", "bytes $start-${endExclusive - 1}/${payload.size}")
+                    .setBody(Buffer().write(payload.copyOfRange(start, endExclusive)))
+            }
+        }
+        val src = FrostSource(
+            provider = FrostProvider.OG,
+            identity = "chunked_206",
+            url = server.url("/chunked.mp4").toString(),
+            format = VodFormat.MP4,
+            quality = "1080p",
+            language = "",
+            hevc = false,
+            headers = emptyMap(),
+            subtitles = emptyList()
+        )
+        val out = VodDownloads.downloadProgressive(FrostHttp.client(src), src, File(tmpDir, "chunked.mp4"), AtomicBoolean(false)) { _, _ -> }
+        assertEquals(payload.size.toLong(), out.length())
+        assertTrue(out.readBytes().contentEquals(payload))
+    }
+
+    @Test
+    fun `progressive download clears poison part file on HTTP 416 mismatch and restarts cleanly`() {
+        val payload = fakeMp4Bytes(96 * 1024)
+        val dest = File(tmpDir, "stale416.mp4")
+        val url = server.url("/stale416.mp4").toString()
+        // Corrupt oversized/mismatched .part file larger than remote size (or undersized).
+        File(dest.absolutePath + ".part").writeBytes(ByteArray(payload.size + 4096) { 0x44 })
+        File(dest.absolutePath + ".part.url").writeText(url)
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(416)
+                .setHeader("Content-Range", "bytes */${payload.size}")
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "video/mp4")
+                .setBody(Buffer().write(payload))
+        )
+        val src = FrostSource(
+            provider = FrostProvider.OG,
+            identity = "stale_416",
+            url = url,
+            format = VodFormat.MP4,
+            quality = "1080p",
+            language = "",
+            hevc = false,
+            headers = emptyMap(),
+            subtitles = emptyList()
+        )
+        val out = VodDownloads.downloadProgressive(FrostHttp.client(src), src, dest, AtomicBoolean(false)) { _, _ -> }
+        assertEquals(2, server.requestCount)
+        assertEquals(payload.size.toLong(), out.length())
+        assertTrue(out.readBytes().contentEquals(payload))
+    }
 }

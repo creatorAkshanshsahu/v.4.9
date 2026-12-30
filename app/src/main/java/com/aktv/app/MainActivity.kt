@@ -106,7 +106,7 @@ class MainActivity : AppCompatActivity() {
         @Transient var sonySports: Boolean = false
         @Transient var subtitleHint: String = ""
         @Transient var directStreams: List<TgStream> = emptyList()
-        @Transient var sourceLabel: String = ""
+        @Volatile @Transient var sourceLabel: String = ""
         @Transient var cachedLogo: String? = null
         @Transient var cachedFallbackLogo: String? = null
         val key: String get() = when {
@@ -223,12 +223,13 @@ class MainActivity : AppCompatActivity() {
     private val heroChannelCarouselCards = mutableListOf<View>()
     // Tracks which view set currently owns R.id.heroCarouselStrip ("movie" vs "channel") to prevent stale cards after tab switches.
     private var heroCarouselMode: String = ""
-    private val vodDownloadListener: () -> Unit = {
+    @Volatile private var providerListsSnapshot: List<Pair<String, List<Channel>>> = emptyList()
+    private val vodDownloadListener: (Boolean) -> Unit = { force ->
         if (!isFinishing && !isDestroyed && vodTab) {
             val now = SystemClock.uptimeMillis()
-            if (now - lastVodDlNotifyMs >= 1_200L) {
+            if (force || now - lastVodDlNotifyMs >= 1_200L) {
                 lastVodDlNotifyMs = now
-                scheduleRefreshRowsKeepFocus(requestFocus = false, delayMs = 350L)
+                scheduleRefreshRowsKeepFocus(requestFocus = false, delayMs = if (force) 120L else 350L)
             }
         }
     }
@@ -4764,24 +4765,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
     /** Rebuilds the O(1) channel key index and sorted Indian Sports (NO English) cache off the UI thread. */
-    private fun rebuildChannelIndexAsync() {
+    private fun rebuildChannelIndexAsync(snapshotFromCaller: Boolean = true) {
+        if (snapshotFromCaller) {
+            providerListsSnapshot = listOf(
+                "Live" to all,
+                "24/7" to allV2,
+                "JioTV" to allJio,
+                "TATA" to tataJio,
+                "maxTV" to allPortal,
+                "Fusion" to allPortal2,
+                "StarShare" to allXtream,
+                "SonyLIV" to allSonySports,
+                "ZEE5" to allZee5,
+                "TG TV" to allPlaylist
+            )
+        }
         indianSportsPending.set(true)
         if (!indianSportsRunning.compareAndSet(false, true)) return
         submit(io) {
             try {
                 while (indianSportsPending.getAndSet(false)) {
-                    val lists: List<Pair<String, List<Channel>>> = listOf(
-                        "Live" to all,
-                        "24/7" to allV2,
-                        "JioTV" to allJio,
-                        "TATA" to tataJio,
-                        "maxTV" to allPortal,
-                        "Fusion" to allPortal2,
-                        "StarShare" to allXtream,
-                        "SonyLIV" to allSonySports,
-                        "ZEE5" to allZee5,
-                        "TG TV" to allPlaylist
-                    )
+                    val lists = providerListsSnapshot
                     val idx = HashMap<String, Channel>(4096)
                     val sportsCandidates = ArrayList<Channel>(256)
                     val seenSports = HashSet<String>(256)
@@ -4841,7 +4845,7 @@ class MainActivity : AppCompatActivity() {
                 indianSportsRunning.set(false)
                 // Close race window if an update arrived right after the while condition returned false.
                 if (indianSportsPending.get() && !isFinishing && !isDestroyed) {
-                    rebuildChannelIndexAsync()
+                    rebuildChannelIndexAsync(snapshotFromCaller = false)
                 }
             }
         }
@@ -5592,7 +5596,7 @@ class MainActivity : AppCompatActivity() {
     /** The cards hold the title, facts/category badge, live programme info (when available), and the play row. */
     private fun applyFlixHeroTrim() {
         val ch = (heroTile as? Tile.Ch)?.c
-        val spotlightMode = !BuildConfig.MOBILE && !compact && tab in setOf(2, 6, 9, 10, 11, 12)
+        val spotlightMode = !BuildConfig.MOBILE && !compact && (tab in setOf(2, 6, 9, 10, 11, 12) || ch != null)
         val hasLogo = ch != null && resolveChannelLogo(ch).isNotBlank()
         heroMono.visibility = if (ch != null && !hasLogo && !spotlightMode) View.VISIBLE else View.GONE
         heroDot.visibility = if (heroTile != null || tab == 9) View.VISIBLE else View.GONE
@@ -5818,7 +5822,7 @@ class MainActivity : AppCompatActivity() {
                     heroChips.addView(chip("Account").apply { setOnClickListener { showStarShareDialog() } })
                 }
                 val channelLogo = resolveChannelLogo(t.c)
-                if (!BuildConfig.MOBILE && !compact && tab in setOf(2, 6, 9, 10, 11, 12)) {
+                if (!BuildConfig.MOBILE && !compact) {
                     heroLogo.visibility = View.GONE
                     heroMono.visibility = View.GONE
                 } else if (channelLogo.isBlank()) {
@@ -5974,8 +5978,8 @@ class MainActivity : AppCompatActivity() {
             val chAccent = if (ch != null) accentOf(ch) else Accent.BRAND
             updateChannelHeroSpotlight(ch, chAccent)
             updateChannelHeroCarousel(ch)
-            // Keep clean left stack on channel tabs by moving the logo into the right-side spotlight card.
-            if (!BuildConfig.MOBILE && !compact && tab in setOf(2, 6, 9, 10, 11, 12)) {
+            // Keep clean left stack on TV channel heroes by moving the logo into the right-side spotlight card.
+            if (!BuildConfig.MOBILE && !compact && (tab in setOf(2, 6, 9, 10, 11, 12) || ch != null)) {
                 heroLogo.visibility = View.GONE
                 heroMono.visibility = View.GONE
             }
@@ -9914,7 +9918,7 @@ class MainActivity : AppCompatActivity() {
                             size(220, 220); crossfade(false); placeholder(null)
                             listener(
                                 onError = { _, _ ->
-                                    if (tileLogo != fallbackLogo && fallbackLogo.isNotBlank()) {
+                                    if (v.tag == t.c.key && tileLogo != fallbackLogo && fallbackLogo.isNotBlank()) {
                                         logo.load(fallbackLogo) {
                                             size(220, 220); crossfade(false); placeholder(null)
                                             listener(onError = { _, _ ->

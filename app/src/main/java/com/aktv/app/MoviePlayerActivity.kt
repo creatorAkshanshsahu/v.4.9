@@ -586,24 +586,27 @@ class MoviePlayerActivity : Activity() {
         overlay.addView(skipIntroBtn, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply {
             rightMargin = px(28); bottomMargin = px(if (compactH) 114 else 138)
         })
-        io.submit {
-            val intro = VidRiftClient.fetchSkipIntro(title.id, title.isSeries, title.season, title.episode)
-            if (intro != null) {
-                ui.post {
-                    if (isDestroyed) return@post
-                    skipIntroBtn.setOnClickListener {
-                        player?.seekTo(intro.second)
-                        skipIntroBtn.visibility = View.GONE
-                    }
-                    val pollSkip = object : Runnable {
-                        override fun run() {
-                            if (isDestroyed) return
-                            val pos = player?.currentPosition ?: -1L
-                            skipIntroBtn.visibility = if (pos in intro.first..intro.second) View.VISIBLE else View.GONE
-                            ui.postDelayed(this, 1000L)
+        val isPureLocalPlayback = directSources.isNotEmpty() && directSources.all { it.url.startsWith("file://", true) }
+        if (!isPureLocalPlayback) {
+            io.submit {
+                val intro = VidRiftClient.fetchSkipIntro(title.id, title.isSeries, title.season, title.episode)
+                if (intro != null) {
+                    ui.post {
+                        if (isDestroyed) return@post
+                        skipIntroBtn.setOnClickListener {
+                            player?.seekTo(intro.second)
+                            skipIntroBtn.visibility = View.GONE
                         }
+                        val pollSkip = object : Runnable {
+                            override fun run() {
+                                if (isDestroyed) return
+                                val pos = player?.currentPosition ?: -1L
+                                skipIntroBtn.visibility = if (pos in intro.first..intro.second) View.VISIBLE else View.GONE
+                                ui.postDelayed(this, 1000L)
+                            }
+                        }
+                        ui.post(pollSkip)
                     }
-                    ui.post(pollSkip)
                 }
             }
         }

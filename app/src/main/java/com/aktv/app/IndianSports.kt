@@ -41,31 +41,28 @@ internal object IndianSports {
         RegexOption.IGNORE_CASE
     )
 
-    // Explicit English-feed markers on channel name or category (also catches glued "StarSports1ENG" / "Ten1English" without hitting "England"/"Bengal")
+    // Explicit English-feed markers on channel name or category (also catches glued "StarSports1ENG", "ENGHD", "Eng." without hitting "England"/"Bengal")
     private val ENGLISH_TAG_RX = Regex(
-        """(?i)(?:english|(?:^|[|\[(\s:\-/,_0-9])eng(?:$|[|\])\s:\-/,_]))"""
+        """(?i)(?:english|(?:^|[|\[(\s:\-/,_0-9])eng(?=$|[|\])\s:\-/,_.]|(?:hd|fhd|sd|uhd|4k)(?=$|[^a-z])))"""
     )
 
     // Star Sports Select feeds are English-only in India unless explicitly tagged Hindi/regional
     private val STAR_SPORTS_SELECT_RX = Regex(
-        """(?i)(?:^|[^a-z])star\s*sports?\s*select(?=$|[^a-z])"""
+        """(?i)(?:^|[^a-z])star\s*sports?(?:\s*[12])?\s*select(?=$|[^a-z])"""
     )
 
-    // Explicit Indian language markers (non-English)
+    // Explicit Indian language markers (non-English); avoid ASCII \b around Devanagari "हिंदी" or digit-glued names like "StarSports1Hindi".
     private val HINDI_TAG_RX = Regex(
-        """\b(?:HINDI|HIN|हिंदी)\b""",
-        RegexOption.IGNORE_CASE
+        """(?i)(?:(?:^|[^a-z])(?:hindi|hin)(?=$|[^a-z])|हिंदी)"""
     )
 
     private val REGIONAL_INDIAN_TAG_RX = Regex(
-        """\b(?:TAMIL|TAMIZH|TAM|TELUGU|TELGU|TEL|KANNADA|KAN|MALAYALAM|MALYALAM|MAL|BENGALI|BANGLA|BEN|MARATHI|MAR|GUJARATI|GUJRATI|GUJ|PUNJABI|PUN|ODIA|ORIYA|ASSAMESE|ASSAM|BHOJPURI|RAJASTHANI|HARYANVI)\b""",
-        RegexOption.IGNORE_CASE
+        """(?i)(?:^|[^a-z])(?:tamil|tamizh|tam|telugu|telgu|tel|kannada|kan|malayalam|malyalam|mal|bengali|bangla|ben|marathi|mar|gujarati|gujrati|guj|punjabi|pun|odia|oriya|assamese|assam|bhojpuri|rajasthani|haryanvi)(?=$|[^a-z])"""
     )
 
     // Confirmed Indian sports broadcasters / properties (never Willow — Willow is US/Canada English cricket)
     private val INDIAN_SPORTS_BRAND_RX = Regex(
-        """\b(?:STAR\s*SPORTS|SPORTS\s*18|SPORTS18|SONY\s*(?:SPORTS|TEN|SIX)|TEN\s*[1-5]|DD\s*SPORTS|EUROSPORT\s*INDIA|JIOCINEMA|JIO\s*(?:TV|SPORTS|HOTSTAR)|HOTSTAR|FANCODE|FAN\s*CODE|PRO\s*KABADDI|PKL|IPL|WPL|BCCI|ISL|INDIAN\s*SUPER\s*LEAGUE|KHEL|STAR\s*SPORTS\s*FIRST|VIACOM\s*18|COLORS\s*KHEL|DISCOVERY\s*SPORT\s*INDIA|DSPORT\s*INDIA|SONYLIV|SONY\s*LIV|SPN)\b""",
-        RegexOption.IGNORE_CASE
+        """(?i)(?:(?:^|[^a-z])star\s*sports?(?=$|[^a-z]|(?:select|khel|first|hindi|hin|tamil|telugu|kannada|malayalam|bengali|bangla|marathi|gujarati|punjabi|odia|hd|fhd|sd|uhd|4k))|\b(?:SPORTS\s*18|SPORTS18|SONY\s*(?:SPORTS|TEN|SIX)|TEN\s*[1-5]|DD\s*SPORTS|EUROSPORT\s*INDIA|JIOCINEMA|JIO\s*(?:TV|SPORTS|HOTSTAR)|HOTSTAR|FANCODE|FAN\s*CODE|PRO\s*KABADDI|PKL|IPL|WPL|BCCI|ISL|INDIAN\s*SUPER\s*LEAGUE|KHEL|STAR\s*SPORTS\s*FIRST|VIACOM\s*18|COLORS\s*KHEL|DISCOVERY\s*SPORT\s*INDIA|DSPORT\s*INDIA|SONYLIV|SONY\s*LIV|SPN)\b)"""
     )
 
     // Case-sensitive for short country codes ("IN"/"IND") so English preposition "in" ("Live in HD Sports") never matches!
@@ -79,7 +76,7 @@ internal object IndianSports {
     )
 
     private val STRICT_FOREIGN_RX = Regex(
-        """\b(?:SKY\s*SPORTS?|TNT\s*SPORTS?|BT\s*SPORT|BEIN\s*SPORTS?|FOX\s*SPORTS?|TSN|SPORTSNET|DAZN|OPTUS|SUPERSPORT|PTV\s*SPORTS?|A\s*SPORTS?|GEO\s*SUPER|T\s*SPORTS?|ASTRO\s*CRICKET|WILLOW(?:\s*(?:USA|CA|HD|CRICKET|TV|EXTRA|2))?|TEN\s*SPORTS?\s*(?:\d\s*)?(?:PK|PAK|PAKISTAN)|STAR\s*SPORTS?\s*(?:\d\s*)?(?:PK|PAK|PAKISTAN|UK|BD|SL)|ESPN\s*INDIA\s*ENGLISH)\b""",
+        """\b(?:SKY\s*SPORTS?|TNT\s*SPORTS?|BT\s*SPORT|BEIN\s*SPORTS?|FOX\s*SPORTS?|TSN|SPORTSNET|DAZN|OPTUS|SUPERSPORT|PTV\s*SPORTS?|A\s*SPORTS?|GEO\s*SUPER|T\s*SPORTS?|ASTRO\s*CRICKET|WILLOW(?:\s*(?:USA|CA|HD|CRICKET|TV|EXTRA|2))?|TEN\s*SPORTS?\s*(?:\d\s*)?(?:(?:UHD|FHD|HD|SD|4K)\s*)?(?:PK|PAK|PAKISTAN)|STAR\s*SPORTS?\s*(?:\d\s*)?(?:(?:UHD|FHD|HD|SD|4K)\s*)?(?:PK|PAK|PAKISTAN|UK|BD|SL)|ESPN\s*INDIA\s*ENGLISH)\b""",
         RegexOption.IGNORE_CASE
     )
 

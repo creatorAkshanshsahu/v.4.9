@@ -115,11 +115,15 @@ internal object VodDownloads {
         }
     }
 
+    private val CONTENT_RANGE_RX = Regex("""bytes\s+(\d+)-(\d+)/(\d+|\*)""", RegexOption.IGNORE_CASE)
+    private val CONTENT_RANGE_UNSAT_RX = Regex("""bytes\s+\*/(\d+)""", RegexOption.IGNORE_CASE)
+    private const val MAX_RANGE_CHUNKS = 4096
+
     private val executor = Executors.newFixedThreadPool(2) { r ->
         Thread(r, "streamr-vod-dl").apply { isDaemon = true }
     }
     private val cancelFlags = ConcurrentHashMap<String, AtomicBoolean>()
-    private val listeners = CopyOnWriteArrayList<() -> Unit>()
+    private val listeners = CopyOnWriteArrayList<(Boolean) -> Unit>()
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var lastNotifyMs = 0L
     @Volatile private var cachedEntries: List<Entry>? = null
@@ -127,11 +131,11 @@ internal object VodDownloads {
 
     private fun isCurrent(id: String, flag: AtomicBoolean): Boolean = cancelFlags[id] === flag
 
-    fun addListener(listener: () -> Unit) {
+    fun addListener(listener: (force: Boolean) -> Unit) {
         listeners.addIfAbsent(listener)
     }
 
-    fun removeListener(listener: () -> Unit) {
+    fun removeListener(listener: (force: Boolean) -> Unit) {
         listeners.remove(listener)
     }
 
@@ -140,7 +144,7 @@ internal object VodDownloads {
         if (!force && now - lastNotifyMs < 500L) return
         lastNotifyMs = now
         mainHandler.post {
-            for (l in listeners) runCatching { l() }
+            for (l in listeners) runCatching { l(force) }
         }
     }
 
@@ -339,8 +343,19 @@ internal object VodDownloads {
     }
 
     @Synchronized
+    private fun currentRaw(context: Context): List<Entry> {
+        val path = indexFile(context).absolutePath
+        val cached = cachedEntries
+        if (cached != null && cachedIndexPath == path) return cached
+        return listRaw(context).also {
+            cachedEntries = it
+            cachedIndexPath = path
+        }
+    }
+
+    @Synchronized
     private fun upsert(context: Context, entry: Entry) {
-        val current = listRaw(context).filterNot { it.id == entry.id }
+        val current = currentRaw(context).filterNot { it.id == entry.id }
         saveAll(context, listOf(entry) + current)
     }
 
@@ -752,74 +767,122 @@ internal object VodDownloads {
             runCatching { partFile.delete() }
             runCatching { urlSidecar.delete() }
         }
-        val existingBytes = if (partFile.isFile) partFile.length() else 0L
 
-        val reqBuilder = Request.Builder().url(source.url)
-        if (existingBytes > 0L) {
-            reqBuilder.header("Range", "bytes=$existingBytes-")
-        }
+        var retried416 = false
+        var restartedRange = false
+        var chunks = 0
+        while (chunks < MAX_RANGE_CHUNKS) {
+            chunks++
+            val existingBytes = if (partFile.isFile) partFile.length() else 0L
+            val reqBuilder = Request.Builder().url(source.url)
+            if (existingBytes > 0L) {
+                reqBuilder.header("Range", "bytes=$existingBytes-")
+            }
 
-        client.newCall(reqBuilder.build()).execute().use { resp ->
-            if (resp.code == 416 && existingBytes >= MIN_VALID_MEDIA_BYTES) {
-                // Already downloaded in full.
-                runCatching { urlSidecar.delete() }
-                return finalizeProgressiveFile(partFile, destFile)
-            }
-            if (resp.code == 403 || resp.code == 404 || resp.code == 410 || resp.code == 451) {
-                throw NonResumableDownloadException("HTTP ${resp.code}")
-            }
-            if (resp.code !in 200..299 && resp.code != 206) {
-                throw IOException("HTTP ${resp.code}")
-            }
-            val ct = resp.header("Content-Type")
-            if (isHtmlOrErrorContentType(ct)) {
-                throw NonResumableDownloadException("Server returned $ct instead of video")
-            }
-            val body = resp.body ?: throw IOException("Empty response body")
-            // Only append when server actually honors the exact Range start offset we asked for.
-            val contentRange = resp.header("Content-Range").orEmpty()
-            val rangeStartMatches = if (contentRange.isBlank()) true else contentRange.startsWith("bytes $existingBytes-", ignoreCase = true)
-            val append = resp.code == 206 && existingBytes > 0L && rangeStartMatches
-            val contentLen = body.contentLength()
-            val totalBytes = when {
-                append && contentLen > 0L -> existingBytes + contentLen
-                contentLen > 0L -> contentLen
-                else -> -1L
-            }
-            var written = if (append) existingBytes else 0L
-            var checkedHead = append
-
-            runCatching { urlSidecar.writeText(source.url) }
-            FileOutputStream(partFile, append).use { out ->
-                val input = body.byteStream()
-                val buf = ByteArray(64 * 1024)
-                while (true) {
-                    if (cancelFlag.get() || Thread.currentThread().isInterrupted) {
-                        throw DownloadCancelledException()
+            var needNextChunk = false
+            client.newCall(reqBuilder.build()).execute().use { resp ->
+                if (resp.code == 416) {
+                    val unsatTotal = CONTENT_RANGE_UNSAT_RX.find(resp.header("Content-Range").orEmpty())
+                        ?.groupValues?.get(1)?.toLongOrNull()
+                    if (existingBytes >= MIN_VALID_MEDIA_BYTES &&
+                        (unsatTotal == null || unsatTotal == existingBytes) &&
+                        isPlayableFile(partFile)
+                    ) {
+                        runCatching { urlSidecar.delete() }
+                        return finalizeProgressiveFile(partFile, destFile)
                     }
-                    val n = input.read(buf)
-                    if (n == -1) break
-                    if (!checkedHead && n > 0) {
-                        checkedHead = true
-                        if (looksLikeTextErrorOrManifest(buf, n)) {
-                            throw NonResumableDownloadException("Server returned a webpage/playlist instead of video")
-                        }
+                    // Stale/corrupt/undersized .part file — wipe it so we restart cleanly instead of looping on 416.
+                    runCatching { partFile.delete() }
+                    runCatching { urlSidecar.delete() }
+                    if (!retried416) {
+                        retried416 = true
+                        needNextChunk = true
+                        return@use
                     }
-                    out.write(buf, 0, n)
-                    written += n
-                    onProgress(written, totalBytes)
+                    throw IOException("HTTP 416")
                 }
-                out.flush()
-            }
+                if (resp.code == 403 || resp.code == 404 || resp.code == 410 || resp.code == 451) {
+                    throw NonResumableDownloadException("HTTP ${resp.code}")
+                }
+                if (resp.code !in 200..299 && resp.code != 206) {
+                    throw IOException("HTTP ${resp.code}")
+                }
+                val ct = resp.header("Content-Type")
+                if (isHtmlOrErrorContentType(ct)) {
+                    throw NonResumableDownloadException("Server returned $ct instead of video")
+                }
+                val body = resp.body ?: throw IOException("Empty response body")
+                val contentRange = resp.header("Content-Range").orEmpty()
+                val crMatch = if (resp.code == 206) CONTENT_RANGE_RX.find(contentRange) else null
+                val rangeStart = crMatch?.groupValues?.get(1)?.toLongOrNull()
+                val rangeEnd = crMatch?.groupValues?.get(2)?.toLongOrNull()
+                val rangeTotal = crMatch?.groupValues?.get(3)?.toLongOrNull()
+                val rangeStartMatches = when {
+                    rangeStart != null -> rangeStart == existingBytes
+                    contentRange.isBlank() -> true
+                    else -> contentRange.startsWith("bytes $existingBytes-", ignoreCase = true)
+                }
+                val append = resp.code == 206 && existingBytes > 0L && rangeStartMatches
+                if (resp.code == 206 && existingBytes > 0L && !rangeStartMatches) {
+                    if (restartedRange) throw IOException("Server returned mismatched byte range")
+                    restartedRange = true
+                }
+                val contentLen = body.contentLength()
+                val totalBytes = when {
+                    rangeTotal != null && rangeTotal > 0L -> rangeTotal
+                    append && contentLen > 0L -> existingBytes + contentLen
+                    contentLen > 0L -> contentLen
+                    else -> -1L
+                }
+                var written = if (append) existingBytes else 0L
+                var chunkWritten = 0L
+                var checkedHead = append
 
-            if (totalBytes > 0L && written < totalBytes) {
-                throw IOException("Incomplete download (${formatBytes(written)} of ${formatBytes(totalBytes)})")
+                runCatching { urlSidecar.writeText(source.url) }
+                FileOutputStream(partFile, append).use { out ->
+                    val input = body.byteStream()
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        if (cancelFlag.get() || Thread.currentThread().isInterrupted) {
+                            throw DownloadCancelledException()
+                        }
+                        val n = input.read(buf)
+                        if (n == -1) break
+                        if (!checkedHead && n > 0) {
+                            checkedHead = true
+                            if (looksLikeTextErrorOrManifest(buf, n)) {
+                                throw NonResumableDownloadException("Server returned a webpage/playlist instead of video")
+                            }
+                        }
+                        out.write(buf, 0, n)
+                        written += n
+                        chunkWritten += n
+                        onProgress(written, totalBytes)
+                    }
+                    out.flush()
+                }
+
+                if (resp.code == 206 && rangeTotal != null && rangeTotal > 0L && written < rangeTotal) {
+                    if (chunkWritten <= 0L) {
+                        throw IOException("Incomplete download (${formatBytes(written)} of ${formatBytes(rangeTotal)})")
+                    }
+                    if (rangeEnd != null && rangeStart != null && chunkWritten < (rangeEnd - rangeStart + 1L)) {
+                        throw IOException("Incomplete download (${formatBytes(written)} of ${formatBytes(rangeTotal)})")
+                    }
+                    needNextChunk = true
+                    return@use
+                }
+                if (totalBytes > 0L && written < totalBytes) {
+                    throw IOException("Incomplete download (${formatBytes(written)} of ${formatBytes(totalBytes)})")
+                }
+                runCatching { urlSidecar.delete() }
+                val finalFile = finalizeProgressiveFile(partFile, destFile)
+                onProgress(written, written)
+                return finalFile
             }
-            runCatching { urlSidecar.delete() }
-            val finalFile = finalizeProgressiveFile(partFile, destFile)
-            onProgress(written, written)
-            return finalFile
+            if (!needNextChunk) break
         }
+        throw IOException("Too many range chunks while downloading")
     }
 
     private fun finalizeProgressiveFile(partFile: File, destFile: File): File {
