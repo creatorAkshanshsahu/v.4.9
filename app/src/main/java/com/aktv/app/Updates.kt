@@ -119,8 +119,11 @@ internal object UpdateManifest {
         actualApkSha: (() -> String?)? = null
     ): String? {
         val known = maxOf(installedCode, handedOverCode)
+        if (installedCode == known) {
+            val actual = actualApkSha?.invoke()
+            if (!actual.isNullOrBlank()) return actual
+        }
         if (handedOverCode == known && !storedSha.isNullOrBlank()) return storedSha
-        if (installedCode == known && actualApkSha != null) return actualApkSha()
         return null
     }
 

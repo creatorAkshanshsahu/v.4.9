@@ -1,11 +1,13 @@
 package com.aktv.app
 
+import android.app.Activity
 import android.app.ActivityManager
 import android.app.Application
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.graphics.Bitmap
 import android.os.Build
+import android.os.Bundle
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
@@ -15,12 +17,31 @@ import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Global application singleton configuring STREAMR's high-speed DoH + RGB_565 poster pipeline
  * and proactive low-memory cache trimming for 32-bit / 2 GB Android TVs and phones.
  */
 class StreamrApp : Application(), ImageLoaderFactory {
+
+    override fun onCreate() {
+        super.onCreate()
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityResumed(activity: Activity) {
+                lifecycleTrackingActive = true
+                resumedActivityCount.incrementAndGet()
+            }
+            override fun onActivityPaused(activity: Activity) {
+                resumedActivityCount.updateAndGet { (it - 1).coerceAtLeast(0) }
+            }
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
+    }
 
     override fun newImageLoader(): ImageLoader {
         val constrained = isMemoryConstrained(this)
@@ -86,6 +107,25 @@ class StreamrApp : Application(), ImageLoaderFactory {
     }
 
     companion object {
+        private val resumedActivityCount = AtomicInteger(0)
+
+        @Volatile
+        private var lifecycleTrackingActive: Boolean = false
+
+        /**
+         * Returns `true` when any STREAMR activity (MainActivity, DetailActivity,
+         * MoviePlayerActivity, CinemaHomeActivity) is currently resumed.
+         */
+        fun isAppInForeground(): Boolean = resumedActivityCount.get() > 0
+
+        /**
+         * Returns the authoritative in-process foreground state once lifecycle tracking
+         * has observed at least one resumed activity, or `null` to fall back to
+         * AccessibilityEvent window tracking.
+         */
+        fun foregroundStateForService(): Boolean? =
+            if (lifecycleTrackingActive) resumedActivityCount.get() > 0 else null
+
         fun isMemoryConstrained(context: Context): Boolean {
             if (Build.SUPPORTED_64_BIT_ABIS.isEmpty()) return true
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false

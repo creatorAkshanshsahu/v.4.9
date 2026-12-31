@@ -147,6 +147,16 @@ class MainActivity : AppCompatActivity() {
     private var trailerLoadingUntilMs = 0L
     private var activeTrailerTitleKey = ""
     private var activeTrailerKey = ""
+    private var trailerBufferStallTarget: Movies.Title? = null
+    private val trailerBufferWatchdog = Runnable {
+        val stalled = trailerBufferStallTarget ?: return@Runnable
+        trailerBufferStallTarget = null
+        if (isFinishing || isDestroyed || heroCollapsed || searchShown || layer.visibility == View.VISIBLE) return@Runnable
+        if ((heroTile as? Tile.Mv)?.m?.let { titleIdentity(it) == titleIdentity(stalled) } != true) return@Runnable
+        android.util.Log.w("AktvTrailer", "bufferStallWatchdog fired title=${stalled.name} -> next hero")
+        stopPreview(destroyWebView = true)
+        advanceHeroFromTrailer(stalled)
+    }
     private val trailerFallbackPolicy = TrailerFallbackPolicy()
     private val voiceSearchLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
@@ -1971,6 +1981,13 @@ class MainActivity : AppCompatActivity() {
             }
             row.addView(lbl)
             row.setOnClickListener { spec.action() }
+            if (spec.label == "Voice") {
+                row.isLongClickable = true
+                row.setOnLongClickListener {
+                    showRemoteMicSetupDialog()
+                    true
+                }
+            }
             row.setOnFocusChangeListener { _, hasFocus ->
                 if (hasFocus) setLumaHeroExpanded(true)
                 styleLumaSidebar()
@@ -5722,18 +5739,78 @@ class MainActivity : AppCompatActivity() {
         runCatching { flixBellBadge.visibility = if (pendingUpdate != null) View.VISIBLE else View.GONE }
     }
 
-    /** The profile chip: this build, the update answer, and the accounts that need attention. */
+    /** The profile chip: this build, the update answer, Remote Mic status, and the accounts that need attention. */
     private fun showAboutSheet() {
         if (isFinishing || isDestroyed) return
         aboutDialog?.dismiss()
-        aboutDialog = AlertDialog.Builder(this)
-            .setTitle("STREAMR $appVersion")
-            .setMessage("Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT} · ${Build.MODEL.take(48)}\n" +
+        val micEnabled = RemoteVoiceKeyService.isEnabled(this)
+        val dp = resources.displayMetrics.density
+        val padH = (24f * dp).toInt()
+        val padV = (12f * dp).toInt()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(padH, padV, padH, (4f * dp).toInt())
+        }
+        val infoView = TextView(this).apply {
+            text = "Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT} · ${Build.MODEL.take(48)}\n" +
                 "StarShare: ${if (xtreamAccount().isConfigured) "signed in" else "not signed in"}\n" +
                 "maxTV: ${if (stalkerAccount().portal.isNotBlank()) "portal saved" else "no portal saved"}\n" +
-                "Fusion: ${if (stalkerAccount2() != null) "subscription on board" else "not on board"}")
+                "Fusion: ${if (stalkerAccount2() != null) "subscription on board" else "not on board"}\n" +
+                "Remote Mic: ${if (micEnabled) "enabled in Accessibility" else "not enabled (uses Google Assistant)"}"
+            textSize = 14f
+            setTextColor(0xFFE5E7EB.toInt())
+            setLineSpacing(4f * dp, 1f)
+        }
+        container.addView(infoView)
+        val micBtn = TextView(this).apply {
+            text = if (micEnabled) "Remote Mic Settings (Enabled)" else "Enable Remote Mic Button"
+            textSize = 13.5f
+            gravity = Gravity.CENTER
+            isFocusable = true
+            isClickable = true
+            setTextColor(0xFFFFFFFF.toInt())
+            setPadding((16f * dp).toInt(), (10f * dp).toInt(), (16f * dp).toInt(), (10f * dp).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 8f * dp
+                setColor(if (micEnabled) 0xFF1F2937.toInt() else Accent.BRAND)
+                setStroke((1.5f * dp).toInt(), if (micEnabled) 0xFF4B5563.toInt() else 0xFFFFFFFF.toInt())
+            }
+            setOnFocusChangeListener { v, hasFocus ->
+                v.animate().scaleX(if (hasFocus) 1.03f else 1f).scaleY(if (hasFocus) 1.03f else 1f).setDuration(120).start()
+            }
+            setOnClickListener {
+                aboutDialog?.dismiss()
+                RemoteVoiceKeyService.openAccessibilitySettings(this@MainActivity)
+            }
+        }
+        container.addView(micBtn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = (14f * dp).toInt() })
+        aboutDialog = AlertDialog.Builder(this)
+            .setTitle("STREAMR $appVersion")
+            .setView(container)
             .setPositiveButton("Check update") { _, _ -> checkForUpdates(interactive = true, force = true) }
             .setNeutralButton("StarShare") { _, _ -> showStarShareDialog() }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showRemoteMicSetupDialog() {
+        if (isFinishing || isDestroyed) return
+        val enabled = RemoteVoiceKeyService.isEnabled(this)
+        val msg = if (enabled) {
+            "STREAMR Remote Mic Button is ON.\n\n" +
+                "Pressing the Jio remote mic button while inside STREAMR opens in-app voice search. " +
+                "Every other app keeps Google Assistant."
+        } else {
+            "STREAMR Remote Mic Button is currently OFF.\n\n" +
+                "Turn on \"STREAMR Remote Mic Button\" in TV Accessibility settings so your Jio remote mic button " +
+                "opens STREAMR voice search while STREAMR is open (Google Assistant stays unchanged everywhere else)."
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Remote Mic Button · ${if (enabled) "ON" else "OFF"}")
+            .setMessage(msg)
+            .setPositiveButton(if (enabled) "Accessibility Settings" else "Open Accessibility") { _, _ ->
+                RemoteVoiceKeyService.openAccessibilitySettings(this)
+            }
             .setNegativeButton("Close", null)
             .show()
     }
@@ -9576,6 +9653,7 @@ class MainActivity : AppCompatActivity() {
     }
     private fun releasePreviewPlayer(destroyWebView: Boolean = true) {
         previewStall?.let { ui.removeCallbacks(it) }; previewStall = null
+        ui.removeCallbacks(trailerBufferWatchdog); trailerBufferStallTarget = null
         trailerActive = false
         trailerLoading = false
         trailerPending = false
@@ -9622,6 +9700,7 @@ class MainActivity : AppCompatActivity() {
         if (!trailerFallbackPolicy.shouldAttempt(trailerKey)) {
             android.util.Log.i("AktvTrailer", "skip: policy rejected key=$trailerKey")
             fallbackToStreamPreview(m, token)
+            scheduleTrailerFailAdvance(m)
             return
         }
         // Clear any native ExoPlayer preview without firing an async about:blank on a reused WebView
@@ -9705,7 +9784,12 @@ class MainActivity : AppCompatActivity() {
                         heroPreview.visibility = View.VISIBLE
                         if (buffering) {
                             heroPreview.alpha = 0.01f
+                            ui.removeCallbacks(trailerBufferWatchdog)
+                            trailerBufferStallTarget = m
+                            ui.postDelayed(trailerBufferWatchdog, 14_000L)
                         } else {
+                            ui.removeCallbacks(trailerBufferWatchdog)
+                            trailerBufferStallTarget = null
                             heroPreview.animate().alpha(1f).setDuration(260).start()
                         }
                     }
@@ -9812,6 +9896,7 @@ class MainActivity : AppCompatActivity() {
         // Never spawn heavy home-screen ExoPlayer + scraper fallback on constrained 2 GB RAM TVs.
         if (safeMode || constrainedDevice) {
             stopPreview(destroyWebView = false)
+            scheduleHeroRotation(reset = false)
             return
         }
         previewPv.visibility = View.GONE
@@ -9828,7 +9913,10 @@ class MainActivity : AppCompatActivity() {
             synchronized(previewUrlCache) { previewUrlCache[cacheKey] = found }
             runOnUiThread {
                 if (!previewMovieIsCurrent(m, token)) return@runOnUiThread
-                if (found != null) playMoviePreview(found, m, token) else stopPreview()
+                if (found != null) playMoviePreview(found, m, token) else {
+                    stopPreview()
+                    scheduleHeroRotation(reset = false)
+                }
             }
         }
     }

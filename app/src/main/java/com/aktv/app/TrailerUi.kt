@@ -181,10 +181,12 @@ object JioHotstarFormat {
                     if(st===2||st===3||st===-1||st===5){
                       _stallTicks++;
                       if(_done)notifyBuffering(true);
+                      ${if (ambientCrop && !showControls) "if(st===2&&(_stallTicks===2||_stallTicks===5)){try{p.playVideo();}catch(e){}}if(_done&&_stallTicks>=13){_ended=true;stopHb();try{if(window.AktvTrailer&&AktvTrailer.onFailed){AktvTrailer.onFailed();}}catch(e){}}" else ""}
                     }else if(st===1){
                       if(_lastTime>=0&&Math.abs(cur-_lastTime)<0.08){
                         _stallTicks++;
                         if(_done&&_stallTicks>=2)notifyBuffering(true);
+                        ${if (ambientCrop && !showControls) "if(_done&&_stallTicks>=13){_ended=true;stopHb();try{if(window.AktvTrailer&&AktvTrailer.onFailed){AktvTrailer.onFailed();}}catch(e){}}" else ""}
                       }else{
                         _stallTicks=0;
                         if(_done&&_isBuffering)notifyBuffering(false);
@@ -236,7 +238,7 @@ object JioHotstarFormat {
                           fitCover();syncAudio(g.target);killCaptions(g.target);
                           if(!_done&&_startTime<0){try{_startTime=g.target.getCurrentTime();}catch(e){_startTime=0;}}
                           if(_playTimer)clearTimeout(_playTimer);
-                          var _settleMs=_done?450:${if (ambientCrop) 3200 else 850};
+                          var _settleMs=_done?${if (ambientCrop) 950 else 450}:${if (ambientCrop) 3200 else 850};
                           _playTimer=setTimeout(function(){
                             _playTimer=null;
                             if(!_done){checkReveal(g.target);}

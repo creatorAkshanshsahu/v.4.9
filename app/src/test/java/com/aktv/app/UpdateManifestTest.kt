@@ -88,15 +88,25 @@ class UpdateManifestTest {
         assertEquals("d".repeat(64), shaDifferentApk)
         assertTrue(UpdateManifest.isNewer(63, release, shaDifferentApk))
 
-        // When the in-app updater itself handed over the current code, storedSha stays valid.
-        val shaSameHandover = UpdateManifest.effectiveInstalledSha(
+        // When the in-app updater handed over the current code and actual APK is unreadable, storedSha stays valid.
+        val shaSameHandoverFallback = UpdateManifest.effectiveInstalledSha(
             installedCode = 63,
             handedOverCode = 63,
             storedSha = sha64,
-            actualApkSha = { "e".repeat(64) }
+            actualApkSha = { null }
         )
-        assertEquals(sha64, shaSameHandover)
-        assertFalse(UpdateManifest.isNewer(63, release, shaSameHandover))
+        assertEquals(sha64, shaSameHandoverFallback)
+        assertFalse(UpdateManifest.isNewer(63, release, shaSameHandoverFallback))
+
+        // When installedCode == handedOverCode == known, actual on-disk APK SHA wins over a stale storedSha.
+        val shaOnDiskWins = UpdateManifest.effectiveInstalledSha(
+            installedCode = 63,
+            handedOverCode = 63,
+            storedSha = staleSha,
+            actualApkSha = { sha64 }
+        )
+        assertEquals(sha64, shaOnDiskWins)
+        assertFalse(UpdateManifest.isNewer(63, release, shaOnDiskWins))
     }
 
     @Test fun `the ABI tag follows a 64-bit install`() {
