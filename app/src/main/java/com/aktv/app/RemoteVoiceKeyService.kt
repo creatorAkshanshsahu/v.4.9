@@ -155,20 +155,42 @@ class RemoteVoiceKeyService : AccessibilityService() {
             }
         }
 
+        internal fun isUsableAccessibilityTarget(packageName: String?, className: String?): Boolean {
+            if (packageName.isNullOrBlank() || className.isNullOrBlank()) return false
+            if (packageName == "com.google.android.tv.frameworkpackagestubs") return false
+            if (className.contains("Stubs\$SettingsStub") || className.endsWith("EmptyStubActivity")) return false
+            return true
+        }
+
         fun openAccessibilitySettings(context: Context) {
-            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+            val accessibilityIntent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            val opened = runCatching {
-                context.startActivity(intent)
-                true
-            }.getOrDefault(false)
-            if (!opened) {
-                Toast.makeText(
-                    context,
-                    "Open TV Settings → Accessibility → STREAMR Remote Mic Button",
-                    Toast.LENGTH_LONG
-                ).show()
+            val resolved = runCatching {
+                context.packageManager.resolveActivity(accessibilityIntent, 0)?.activityInfo
+            }.getOrNull()
+            val openedDirect = if (isUsableAccessibilityTarget(resolved?.packageName, resolved?.name)) {
+                runCatching {
+                    context.startActivity(accessibilityIntent)
+                    true
+                }.getOrDefault(false)
+            } else {
+                false
+            }
+            if (!openedDirect) {
+                val settingsIntent = Intent(Settings.ACTION_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                val openedSettings = runCatching {
+                    context.startActivity(settingsIntent)
+                    true
+                }.getOrDefault(false)
+                val msg = if (openedSettings) {
+                    "In TV Settings → Accessibility → STREAMR Remote Mic Button"
+                } else {
+                    "Open TV Settings → Accessibility → STREAMR Remote Mic Button"
+                }
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
             }
         }
     }

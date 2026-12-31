@@ -99,4 +99,28 @@ class RemoteVoiceKeyServiceTest {
             tracker.onKey(KeyEvent.KEYCODE_VOICE_ASSIST, KeyEvent.ACTION_UP, 0, null, "com.android.systemui", own)
         )
     }
+
+    @Test
+    fun `rejects Android TV stub accessibility targets and accepts real settings`() {
+        assertFalse(
+            RemoteVoiceKeyService.isUsableAccessibilityTarget(
+                "com.google.android.tv.frameworkpackagestubs",
+                "com.google.android.tv.frameworkpackagestubs.Stubs\$SettingsStub"
+            )
+        )
+        assertFalse(
+            RemoteVoiceKeyService.isUsableAccessibilityTarget(
+                "com.android.tv.settings",
+                "com.android.tv.settings.EmptyStubActivity"
+            )
+        )
+        assertFalse(RemoteVoiceKeyService.isUsableAccessibilityTarget(null, null))
+        assertFalse(RemoteVoiceKeyService.isUsableAccessibilityTarget("", "SomeActivity"))
+        assertTrue(
+            RemoteVoiceKeyService.isUsableAccessibilityTarget(
+                "com.android.settings",
+                "com.android.settings.Settings\$AccessibilitySettingsActivity"
+            )
+        )
+    }
 }

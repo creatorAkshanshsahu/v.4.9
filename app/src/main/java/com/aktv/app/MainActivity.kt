@@ -5765,17 +5765,42 @@ class MainActivity : AppCompatActivity() {
         val micBtn = TextView(this).apply {
             text = if (micEnabled) "Remote Mic Settings (Enabled)" else "Enable Remote Mic Button"
             textSize = 13.5f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             isFocusable = true
             isClickable = true
-            setTextColor(0xFFFFFFFF.toInt())
+            setTextColor(if (micEnabled) 0xFFFFFFFF.toInt() else 0xFF0A0C10.toInt())
             setPadding((16f * dp).toInt(), (10f * dp).toInt(), (16f * dp).toInt(), (10f * dp).toInt())
-            background = android.graphics.drawable.GradientDrawable().apply {
+            val bg = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = 8f * dp
                 setColor(if (micEnabled) 0xFF1F2937.toInt() else Accent.BRAND)
-                setStroke((1.5f * dp).toInt(), if (micEnabled) 0xFF4B5563.toInt() else 0xFFFFFFFF.toInt())
+                setStroke(
+                    if (micEnabled) (1.5f * dp).toInt() else 0,
+                    if (micEnabled) 0xFF4B5563.toInt() else android.graphics.Color.TRANSPARENT
+                )
             }
+            background = bg
             setOnFocusChangeListener { v, hasFocus ->
+                bg.setColor(
+                    when {
+                        micEnabled && hasFocus -> 0xFF374151.toInt()
+                        micEnabled -> 0xFF1F2937.toInt()
+                        hasFocus -> Accent.BRAND_LIGHT
+                        else -> Accent.BRAND
+                    }
+                )
+                bg.setStroke(
+                    when {
+                        hasFocus -> (2.5f * dp).toInt()
+                        micEnabled -> (1.5f * dp).toInt()
+                        else -> 0
+                    },
+                    when {
+                        hasFocus -> 0xFFFFFFFF.toInt()
+                        micEnabled -> 0xFF4B5563.toInt()
+                        else -> android.graphics.Color.TRANSPARENT
+                    }
+                )
                 v.animate().scaleX(if (hasFocus) 1.03f else 1f).scaleY(if (hasFocus) 1.03f else 1f).setDuration(120).start()
             }
             setOnClickListener {
