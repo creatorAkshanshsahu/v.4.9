@@ -12,53 +12,71 @@ object CinemaWatchlist {
     private const val KEY_ITEMS = "items_json"
     private const val MAX_ITEMS = 120
 
+    private val lock = Any()
+    @Volatile private var cachedRawJson: String? = null
+    @Volatile private var cachedItems: List<Movies.Title> = emptyList()
+    @Volatile private var cachedKeys: Set<String> = emptySet()
+
     private fun keyOf(title: Movies.Title): String = "${title.type}:${title.tmdb}"
 
     fun load(context: Context): List<Movies.Title> {
         val raw = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .getString(KEY_ITEMS, null).orEmpty()
-        if (raw.isBlank()) return emptyList()
-        return runCatching {
-            val arr = JSONArray(raw)
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val o = arr.optJSONObject(i) ?: continue
-                    val tmdb = o.optInt("tmdb", 0)
-                    val type = o.optString("type", "movie").ifBlank { "movie" }
-                    val name = o.optString("name", "").trim()
-                    if (tmdb <= 0 || name.isBlank()) continue
-                    val genresArr = o.optJSONArray("genres")
-                    val genres = buildList {
-                        if (genresArr != null) {
-                            for (g in 0 until genresArr.length()) {
-                                val label = genresArr.optString(g).trim()
-                                if (label.isNotBlank()) add(label)
+        if (raw == cachedRawJson) return cachedItems
+        synchronized(lock) {
+            if (raw == cachedRawJson) return cachedItems
+            val parsed = if (raw.isBlank()) {
+                emptyList()
+            } else {
+                runCatching {
+                    val arr = JSONArray(raw)
+                    buildList {
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val tmdb = o.optInt("tmdb", 0)
+                            val type = o.optString("type", "movie").ifBlank { "movie" }
+                            val name = o.optString("name", "").trim()
+                            if (tmdb <= 0 || name.isBlank()) continue
+                            val genresArr = o.optJSONArray("genres")
+                            val genres = buildList {
+                                if (genresArr != null) {
+                                    for (g in 0 until genresArr.length()) {
+                                        val label = genresArr.optString(g).trim()
+                                        if (label.isNotBlank()) add(label)
+                                    }
+                                }
                             }
+                            add(
+                                Movies.Title(
+                                    imdb = o.optString("imdb", ""),
+                                    tmdb = tmdb,
+                                    type = type,
+                                    name = name,
+                                    poster = o.optString("poster", ""),
+                                    background = o.optString("background", ""),
+                                    logo = o.optString("logo", ""),
+                                    year = o.optString("year", ""),
+                                    rating = o.optString("rating", ""),
+                                    genres = genres,
+                                    description = o.optString("description", ""),
+                                    runtime = o.optString("runtime", "")
+                                )
+                            )
                         }
                     }
-                    add(
-                        Movies.Title(
-                            imdb = o.optString("imdb", ""),
-                            tmdb = tmdb,
-                            type = type,
-                            name = name,
-                            poster = o.optString("poster", ""),
-                            background = o.optString("background", ""),
-                            logo = o.optString("logo", ""),
-                            year = o.optString("year", ""),
-                            rating = o.optString("rating", ""),
-                            genres = genres,
-                            description = o.optString("description", ""),
-                            runtime = o.optString("runtime", "")
-                        )
-                    )
-                }
+                }.getOrDefault(emptyList())
             }
-        }.getOrDefault(emptyList())
+            cachedItems = parsed
+            cachedKeys = parsed.mapTo(HashSet(parsed.size * 2 + 1)) { keyOf(it) }
+            cachedRawJson = raw
+            return parsed
+        }
     }
 
-    fun contains(context: Context, title: Movies.Title): Boolean =
-        load(context).any { keyOf(it) == keyOf(title) }
+    fun contains(context: Context, title: Movies.Title): Boolean {
+        load(context)
+        return keyOf(title) in cachedKeys
+    }
 
     fun toggle(context: Context, title: Movies.Title): Boolean {
         val current = load(context).toMutableList()
@@ -78,6 +96,11 @@ object CinemaWatchlist {
     }
 
     fun clear(context: Context) {
+        synchronized(lock) {
+            cachedItems = emptyList()
+            cachedKeys = emptySet()
+            cachedRawJson = ""
+        }
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit().clear().apply()
     }
 
@@ -99,7 +122,13 @@ object CinemaWatchlist {
                 put("runtime", t.runtime)
             })
         }
+        val serialized = arr.toString()
+        synchronized(lock) {
+            cachedItems = items.toList()
+            cachedKeys = items.mapTo(HashSet(items.size * 2 + 1)) { keyOf(it) }
+            cachedRawJson = serialized
+        }
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            .edit().putString(KEY_ITEMS, arr.toString()).apply()
+            .edit().putString(KEY_ITEMS, serialized).apply()
     }
 }

@@ -246,7 +246,6 @@ internal object HomeChrome {
             lp.width = ((if (compact) 176 else 200) * dp).toInt()
             lp.height = ((if (compact) 99 else 113) * dp).toInt()
             Ui.clipRounded(tile, 12f)
-            tile.findViewById<View>(R.id.trendingImage)?.let { Ui.clipRounded(it, 12f) }
         } else if (!poster) {
             // 16:9 artwork with crisp JioHotstar 12dp rounded glass card clipping.
             lp.width = ((if (compact) 168 else 216) * dp).toInt()
@@ -263,7 +262,6 @@ internal object HomeChrome {
                 art.layoutParams?.apply { this.width = width; height = posterArtHeight(width) }
                 Ui.clipRounded(art, 12f)
             }
-            tile.findViewById<View>(R.id.poster)?.let { img -> Ui.clipRounded(img, 12f) }
             tile.findViewById<TextView>(R.id.posterRank)?.apply {
                 textSize = if (compact) 36f else 42f
             }

@@ -15,6 +15,7 @@ import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -34,9 +35,59 @@ import androidx.core.content.res.ResourcesCompat
  * consistent while remaining lightweight on 2 GB RAM Android TV devices.
  */
 object JioHotstarFormat {
+    /** Valid public HTTPS origin sent as Referer/origin so YouTube IFrame embeds are not rejected with Error 153/150. */
+    const val TRAILER_BASE_URL = "https://www.themoviedb.org"
+
     private val KEY_REGEX = Regex("[A-Za-z0-9_-]{6,64}")
+    private val WV_TOKEN_RX = Regex(""";\s*wv(?=\))""")
+    private val WV_VERSION_RX = Regex("""\bVersion/\d+(?:\.\d+)*\s+""")
+
+    // Circuit breaker for ambient hero trailer WebViews on 2 GB RAM TVs:
+    // prevents infinite SandboxedProcessService crash/respawn loops without permanently bricking
+    // trailers after benign OS memory kills (didCrash == false).
+    @Volatile private var rendererCrashCount = 0
+    @Volatile private var rendererKillCount = 0
+    @Volatile private var rendererBlockedUntilMs = 0L
+
+    fun canAutoSpawnTrailer(nowMs: Long = android.os.SystemClock.elapsedRealtime()): Boolean =
+        rendererCrashCount < 3 && nowMs >= rendererBlockedUntilMs
+
+    fun recordRendererCrash(
+        didCrash: Boolean = true,
+        nowMs: Long = android.os.SystemClock.elapsedRealtime()
+    ) {
+        if (didCrash) {
+            val count = ++rendererCrashCount
+            rendererBlockedUntilMs = when (count) {
+                1 -> nowMs + 30_000L
+                2 -> nowMs + 120_000L
+                else -> Long.MAX_VALUE
+            }
+        } else {
+            val count = ++rendererKillCount
+            val cooldownMs = when {
+                count <= 1 -> 20_000L
+                count == 2 -> 45_000L
+                else -> 60_000L
+            }
+            rendererBlockedUntilMs = maxOf(rendererBlockedUntilMs, nowMs + cooldownMs)
+        }
+    }
+
+    fun recordTrailerSuccess() {
+        rendererCrashCount = 0
+        rendererKillCount = 0
+        rendererBlockedUntilMs = 0L
+    }
 
     fun isValidTrailerKey(key: String?): Boolean = key != null && KEY_REGEX.matches(key)
+
+    /** Strips Android WebView `; wv` and `Version/4.0` markers that trigger YouTube embedded player blocks. */
+    fun sanitizeWebViewUserAgent(rawUa: String?): String {
+        val ua = rawUa?.trim().orEmpty()
+        if (ua.isEmpty()) return ""
+        return ua.replace(WV_TOKEN_RX, "").replace(WV_VERSION_RX, "")
+    }
 
     /** Formats a clean JioHotstar middot metadata line: `2026  •  2h 14m  •  Sci-Fi  •  ★ 8.4`. */
     fun metadataLine(
@@ -77,7 +128,8 @@ object JioHotstarFormat {
         muted: Boolean,
         timeoutMs: Int = 6500,
         ambientCrop: Boolean = true,
-        showControls: Boolean = false
+        showControls: Boolean = false,
+        loop: Boolean = false
     ): String? {
         if (!isValidTrailerKey(trailerKey)) return null
         val muteInit = if (muted) 1 else 0
@@ -85,49 +137,131 @@ object JioHotstarFormat {
         val safeTimeout = timeoutMs.coerceIn(2500, 15000)
         val controls = if (showControls) 1 else 0
         val fs = if (showControls) 1 else 0
-        val playerCss = if (ambientCrop) {
-            "#yt{position:absolute;top:50%;left:50%;width:120vw;height:120vh;transform:translate(-50%,-50%);pointer-events:none}"
+        val loopVars = if (loop) "loop:1,playlist:'$trailerKey'," else ""
+        val onEndedJs = if (loop) {
+            "try{g.target.seekTo(0);g.target.playVideo();}catch(e){}"
         } else {
-            "#yt{position:absolute;inset:0;width:100vw;height:100vh}"
+            "if(!_ended){_ended=true;try{if(window.AktvTrailer&&AktvTrailer.onEnded){AktvTrailer.onEnded();}}catch(e){}}"
         }
+        val playerCss = if (ambientCrop) {
+            "#ytWrap{position:absolute;top:50%;left:50%;width:100vw;height:100vh;transform:translate(-50%,-50%);transform-origin:center center;pointer-events:none}#yt{width:100%;height:100%}#edgeFade{position:absolute;inset:0;pointer-events:none;z-index:2;background:linear-gradient(to bottom,#070709 0%,#070709 13%,rgba(7,7,9,0.68) 21%,rgba(7,7,9,0) 35%),linear-gradient(to top,#070709 0%,#070709 14%,rgba(7,7,9,0.68) 24%,rgba(7,7,9,0) 42%)}"
+        } else {
+            "#ytWrap,#yt{position:absolute;inset:0;width:100vw;height:100vh}#edgeFade{display:none}"
+        }
+        val fitCoverJs = if (ambientCrop) {
+            "function fitCover(){try{var wrap=document.getElementById('ytWrap'),fade=document.getElementById('edgeFade');if(!wrap)return;var vw=window.innerWidth||1280,vh=window.innerHeight||720;var target=16/9,aspect=vw/vh,overscan=1.42;var vTop='linear-gradient(to bottom,#070709 0%,#070709 13%,rgba(7,7,9,0.68) 21%,rgba(7,7,9,0) 35%)';var vBot='linear-gradient(to top,#070709 0%,#070709 14%,rgba(7,7,9,0.68) 24%,rgba(7,7,9,0) 42%)';if(aspect>target*1.15){var coverH=Math.round(vh*overscan);var coverW=Math.min(vw,Math.round(coverH*target));if(coverW>=vw){wrap.style.left='50%';wrap.style.right='auto';wrap.style.width='100vw';wrap.style.height=coverH+'px';wrap.style.transform='translate(-50%,-50%)';}else{wrap.style.left='auto';wrap.style.right='0';wrap.style.width=coverW+'px';wrap.style.height=coverH+'px';wrap.style.transform='translateY(-50%)';}if(fade){var leftEdge=Math.max(0,vw-coverW);var s1=leftEdge+Math.round(coverW*0.08);var s2=leftEdge+Math.round(coverW*0.24);var s3=leftEdge+Math.round(coverW*0.42);var s4=leftEdge+Math.round(coverW*0.60);var r1=Math.round(vw*0.92);var hFade='linear-gradient(to right,#070709 0px,#070709 '+s1+'px,rgba(7,7,9,0.88) '+s2+'px,rgba(7,7,9,0.52) '+s3+'px,rgba(7,7,9,0.16) '+s4+'px,rgba(7,7,9,0) '+Math.round(leftEdge+coverW*0.72)+'px,rgba(7,7,9,0) '+r1+'px,#070709 '+vw+'px)';fade.style.background=vTop+','+vBot+','+hFade;}}else{var s=(aspect>target?aspect/target:target/aspect)*overscan;wrap.style.left='50%';wrap.style.right='auto';wrap.style.width='100vw';wrap.style.height='100vh';wrap.style.transform='translate(-50%,-50%) scale('+s.toFixed(3)+')';if(fade)fade.style.background=vTop+','+vBot;}}catch(e){}}window.addEventListener('resize',fitCover);fitCover();"
+        } else {
+            "function fitCover(){}"
+        }
+        val bgHex = if (ambientCrop) "#070709" else "#000"
         return """
             <!DOCTYPE html>
             <html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+            <meta name="referrer" content="strict-origin-when-cross-origin">
             <style>
-              html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden}
+              html,body{margin:0;padding:0;width:100%;height:100%;background:$bgHex;overflow:hidden}
               $playerCss
             </style></head>
-            <body><div id="yt"></div>
+            <body><div id="ytWrap"><div id="yt"></div></div><div id="edgeFade"></div>
             <script>
-              var _done=false;
+              var _done=false,_ended=false,_playTimer=null,_hb=null,_startTime=-1,_lastTime=-1,_stallTicks=0,_isBuffering=false;
               window._aktvMuted=${if (muted) "true" else "false"};
+              $fitCoverJs
+              function syncAudio(p){try{if(window._aktvMuted===true){p.mute();}else if(window._aktvMuted===false){p.unMute();p.setVolume(100);}}catch(e){}}
               function killCaptions(p){try{p.unloadModule("captions")}catch(e){}try{p.unloadModule("cc")}catch(e){}try{p.setOption("captions","track",{})}catch(e){}}
+              function notifyBuffering(b){if(_isBuffering===!!b)return;_isBuffering=!!b;try{if(window.AktvTrailer&&AktvTrailer.onBuffering){AktvTrailer.onBuffering(!!b);}}catch(e){}}
+              function stopHb(){if(_hb){clearInterval(_hb);_hb=null;}}
+              function startHb(p){
+                stopHb();
+                _hb=setInterval(function(){
+                  if(_ended)return stopHb();
+                  try{
+                    var st=p.getPlayerState();
+                    var cur=typeof p.getCurrentTime==='function'?p.getCurrentTime():0;
+                    if(st===2||st===3||st===-1||st===5){
+                      _stallTicks++;
+                      if(_done)notifyBuffering(true);
+                    }else if(st===1){
+                      if(_lastTime>=0&&Math.abs(cur-_lastTime)<0.08){
+                        _stallTicks++;
+                        if(_done&&_stallTicks>=2)notifyBuffering(true);
+                      }else{
+                        _stallTicks=0;
+                        if(_done&&_isBuffering)notifyBuffering(false);
+                      }
+                      _lastTime=cur;
+                    }
+                  }catch(e){}
+                },900);
+              }
+              function checkReveal(p){
+                if(_done||_ended)return;
+                try{
+                  var st=typeof p.getPlayerState==='function'?p.getPlayerState():1;
+                  var cur=typeof p.getCurrentTime==='function'?p.getCurrentTime():0;
+                  if(st!==1){_playTimer=null;return;}
+                  if(_startTime<0){_startTime=cur;}
+                  if(cur>=_startTime+0.15||cur>=1.2){
+                    _done=true;_lastTime=cur;_stallTicks=0;_isBuffering=false;
+                    AktvTrailer.onPlaying();
+                    notifyBuffering(false);
+                    startHb(p);
+                  }else{
+                    _playTimer=setTimeout(function(){checkReveal(p);},350);
+                  }
+                }catch(e){_playTimer=null;}
+              }
               window.onYouTubeIframeAPIReady=function(){
                 try{
                   window._ytp=new YT.Player('yt',{
+                    host:'https://www.youtube.com',
                     width:'100%',height:'100%',videoId:'$trailerKey',
-                    playerVars:{autoplay:1,controls:$controls,modestbranding:1,rel:0,playsinline:1,disablekb:${if (showControls) 0 else 1},fs:$fs,iv_load_policy:3,cc_load_policy:0,cc_lang_pref:'en',loop:1,playlist:'$trailerKey',mute:$muteInit},
+                    playerVars:{autoplay:1,controls:$controls,modestbranding:1,rel:0,playsinline:1,disablekb:${if (showControls) 0 else 1},fs:$fs,iv_load_policy:3,cc_load_policy:0,cc_lang_pref:'en',${loopVars}mute:$muteInit,origin:'$TRAILER_BASE_URL',widget_referrer:'$TRAILER_BASE_URL'},
                     events:{
                       onReady:function(g){
                         try{
+                          fitCover();
                           if(window._aktvMuted===true){g.target.mute();}
                           else if(window._aktvMuted===false){g.target.unMute();g.target.setVolume(100);}
                           else{${muteArg}}
                           killCaptions(g.target);g.target.playVideo();
                         }catch(e){}
-                        setTimeout(function(){killCaptions(g.target);},400);
+                        setTimeout(function(){fitCover();syncAudio(g.target);killCaptions(g.target);},400);
                         setTimeout(function(){killCaptions(g.target);},1200);
                       },
                       onStateChange:function(g){
-                        if(g.data===1){killCaptions(g.target);if(!_done){_done=true;AktvTrailer.onPlaying();}}
-                        else if(g.data===0){try{g.target.seekTo(0);g.target.playVideo();}catch(e){}}
+                        if(g.data===1){
+                          fitCover();syncAudio(g.target);killCaptions(g.target);
+                          if(!_done&&_startTime<0){try{_startTime=g.target.getCurrentTime();}catch(e){_startTime=0;}}
+                          if(_playTimer)clearTimeout(_playTimer);
+                          var _settleMs=_done?450:${if (ambientCrop) 2600 else 850};
+                          _playTimer=setTimeout(function(){
+                            _playTimer=null;
+                            if(!_done){checkReveal(g.target);}
+                            else{
+                              _stallTicks=0;
+                              try{_lastTime=g.target.getCurrentTime();}catch(e){}
+                              notifyBuffering(false);
+                              startHb(g.target);
+                            }
+                          },_settleMs);
+                        }
+                        else if(g.data===2||g.data===3||g.data===-1||g.data===5){
+                          if(_playTimer){clearTimeout(_playTimer);_playTimer=null;}
+                          if(_done)notifyBuffering(true);
+                        }
+                        else if(g.data===0){
+                          stopHb();
+                          if(_playTimer){clearTimeout(_playTimer);_playTimer=null;}
+                          $onEndedJs
+                        }
                       },
-                      onError:function(){if(!_done){_done=true;AktvTrailer.onFailed();}}
+                      onError:function(g){console.warn('AktvTrailer YT error:'+((g&&g.data)||'unknown'));stopHb();if(_playTimer){clearTimeout(_playTimer);_playTimer=null;}if(!_done){_done=true;AktvTrailer.onFailed();}}
                     }
                   });
-                }catch(e){if(!_done){_done=true;AktvTrailer.onFailed();}}
+                }catch(e){stopHb();if(!_done){_done=true;AktvTrailer.onFailed();}}
               };
-              setTimeout(function(){if(!_done){_done=true;AktvTrailer.onFailed();}},$safeTimeout);
+              setTimeout(function(){if(!_done){_done=true;stopHb();AktvTrailer.onFailed();}},$safeTimeout);
             </script>
             <script src="https://www.youtube.com/iframe_api" onerror="if(!_done){_done=true;AktvTrailer.onFailed();}"></script>
             </body></html>
@@ -137,7 +271,7 @@ object JioHotstarFormat {
     /** Creates a hardware-friendly, non-interactive WebView configured for background trailer previews. */
     @SuppressLint("SetJavaScriptEnabled")
     fun createTrailerWebView(context: Context): WebView = WebView(context).apply {
-        setBackgroundColor(Color.BLACK)
+        setBackgroundColor(Color.parseColor("#070709"))
         isFocusable = false
         isFocusableInTouchMode = false
         isClickable = false
@@ -150,8 +284,23 @@ object JioHotstarFormat {
             useWideViewPort = true
             loadWithOverviewMode = true
             cacheMode = WebSettings.LOAD_DEFAULT
+            val cleanUa = sanitizeWebViewUserAgent(userAgentString)
+            if (cleanUa.isNotEmpty()) userAgentString = cleanUa
         }
-        webChromeClient = WebChromeClient()
+        webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(msg: android.webkit.ConsoleMessage?): Boolean {
+                val text = msg?.message().orEmpty()
+                if (text.contains("AktvTrailer") || msg?.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) {
+                    android.util.Log.w("AktvTrailer", "js[${msg?.messageLevel()}]: $text")
+                }
+                return super.onConsoleMessage(msg)
+            }
+        }
+        runCatching {
+            // Keep visible trailer renderer IMPORTANT so TCL TGuardMemoryManager does not kill it
+            // in rank 0 while actively playing; waive priority as soon as the WebView is hidden.
+            setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
+        }
     }
 
     /** Safely destroys or blanks a trailer WebView without leaking Activity references. */
@@ -159,8 +308,8 @@ object JioHotstarFormat {
         if (wv == null) return
         try {
             wv.stopLoading()
-            wv.onPause()
             wv.loadUrl("about:blank")
+            wv.onPause()
             if (destroy) {
                 wv.clearHistory()
                 wv.removeJavascriptInterface("AktvTrailer")
@@ -276,6 +425,7 @@ object JioHotstarFormat {
                 activity.runOnUiThread {
                     if (!dialog.isShowing) return@runOnUiThread
                     settled.set(true)
+                    recordTrailerSuccess()
                     spinner.visibility = View.GONE
                     statusTv.visibility = View.GONE
                     wv.animate().alpha(1f).setDuration(280).start()
@@ -313,6 +463,24 @@ object JioHotstarFormat {
                     }
                 }
             }
+
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                recordRendererCrash(didCrash = detail?.didCrash() == true)
+                settled.set(true)
+                val dead = webView
+                webView = null
+                runCatching {
+                    (dead?.parent as? ViewGroup)?.removeView(dead)
+                    dead?.destroy()
+                }
+                activity.runOnUiThread {
+                    if (dialog.isShowing) {
+                        spinner.visibility = View.GONE
+                        statusTv.visibility = View.VISIBLE
+                    }
+                }
+                return true
+            }
         }
 
         dialog.setContentView(root)
@@ -333,7 +501,7 @@ object JioHotstarFormat {
             onClosed?.invoke()
         }
         dialog.show()
-        wv.loadDataWithBaseURL("https://www.youtube-nocookie.com", html, "text/html", "utf-8", null)
+        wv.loadDataWithBaseURL(TRAILER_BASE_URL, html, "text/html", "utf-8", null)
         closeBtn.post { closeBtn.requestFocus() }
         return dialog
     }

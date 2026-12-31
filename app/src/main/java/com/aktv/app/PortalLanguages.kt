@@ -1,5 +1,7 @@
 package com.aktv.app
 
+import java.util.concurrent.ConcurrentHashMap
+
 /**
  * Which live channels belong in English & Hindi sections (JioTV and Stalker portals).
  *
@@ -59,6 +61,8 @@ internal object PortalLanguages {
 
     private val keepPattern = Regex("\\b(" + keep.joinToString("|") + ")\\b")
     private val dropPattern = Regex("\\b(" + drop.joinToString("|") { Regex.escape(it) } + ")\\b")
+    // 1 = keeps, -1 = drops
+    private val genreDecisionCache = ConcurrentHashMap<String, Int>(512)
 
     /** True when the channel belongs in an English & Hindi only catalogue. */
     fun keeps(name: String, genre: String = "", language: String = ""): Boolean {
@@ -66,13 +70,20 @@ internal object PortalLanguages {
         if (dropPattern.containsMatchIn(nameLower) && !keepPattern.containsMatchIn(nameLower)) {
             return false
         }
-        val langLower = normalize(language)
-        if (langLower.isNotEmpty() && dropPattern.containsMatchIn(langLower) && !keepPattern.containsMatchIn(langLower)) {
-            return false
+        if (language.isNotEmpty()) {
+            val langLower = normalize(language)
+            if (langLower.isNotEmpty() && dropPattern.containsMatchIn(langLower) && !keepPattern.containsMatchIn(langLower)) {
+                return false
+            }
         }
-        val genreLower = normalize(genre)
-        if (genreLower.isNotEmpty() && dropPattern.containsMatchIn(genreLower) && !keepPattern.containsMatchIn(genreLower)) {
-            return false
+        if (genre.isNotEmpty()) {
+            val genreDecision = genreDecisionCache[genre] ?: run {
+                val genreLower = normalize(genre)
+                val dec = if (genreLower.isNotEmpty() && dropPattern.containsMatchIn(genreLower) && !keepPattern.containsMatchIn(genreLower)) -1 else 1
+                if (genreDecisionCache.size < 2048) genreDecisionCache[genre] = dec
+                dec
+            }
+            if (genreDecision < 0) return false
         }
         return true
     }
@@ -81,6 +92,23 @@ internal object PortalLanguages {
     fun keepsJio(entry: JioM3uProtocol.Entry): Boolean =
         keeps(entry.name, entry.category, entry.language)
 
-    private fun normalize(value: String): String =
-        value.lowercase().replace('_', ' ').replace(Regex("\\s+"), " ").trim()
+    private fun normalize(value: String): String {
+        if (value.isEmpty()) return ""
+        val sb = StringBuilder(value.length)
+        var prevSpace = true
+        for (i in 0 until value.length) {
+            val ch = value[i]
+            if (ch == '_' || ch.isWhitespace()) {
+                if (!prevSpace) {
+                    sb.append(' ')
+                    prevSpace = true
+                }
+            } else {
+                sb.append(ch.lowercaseChar())
+                prevSpace = false
+            }
+        }
+        if (prevSpace && sb.isNotEmpty()) sb.setLength(sb.length - 1)
+        return sb.toString()
+    }
 }

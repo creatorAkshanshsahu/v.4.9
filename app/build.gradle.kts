@@ -26,7 +26,7 @@ android {
     namespace = "com.aktv.app"
     compileSdk = 35
     buildFeatures { buildConfig = true }
-    defaultConfig { applicationId = "com.akshansh.aktv"; minSdk = 28; targetSdk = 33; versionCode = 234; versionName = "9.1.0-jiohotstar"
+    defaultConfig { applicationId = "com.akshansh.aktv"; minSdk = 28; targetSdk = 33; versionCode = 235; versionName = "9.2.0-jiohotstar"
         resValue("string", "build_run_id", System.getenv("GITHUB_RUN_ID")?.takeIf { it.matches(Regex("[0-9]{1,20}")) } ?: "local")
         buildConfigField("String", "STARSHARE_SERVER", quoteBuildConfig(starshareServer))
         buildConfigField("String", "STARSHARE_USER", quoteBuildConfig(starshareUser))
@@ -109,6 +109,4 @@ dependencies {
     implementation("androidx.palette:palette:1.0.0")
     implementation("com.dylibso.chicory:runtime:1.4.0")
     implementation("com.dylibso.chicory:wasm:1.4.0")
-    "arm32Implementation"("org.mozilla.geckoview:geckoview-armeabi-v7a:123.0.20240213221259")
-    "arm64Implementation"("org.mozilla.geckoview:geckoview-arm64-v8a:123.0.20240213221259")
 }

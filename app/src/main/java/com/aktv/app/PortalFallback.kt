@@ -17,6 +17,7 @@ internal object PortalFallback {
         "urdu", "english", "eng", "bhojpuri"
     )
     private val PANEL_PREFIX_RX = Regex("""^\s*(?:\|+[A-Za-z0-9]{1,8}\|+\s*|[A-Za-z0-9]{1,8}\s*(?:\|+|:)\s*)+""")
+    private val TOKEN_SPLIT_RX = Regex("[^a-z0-9]+")
 
     private fun normalizeRaw(name: String): String = name
         .replace("ᶠᴴᴰ", " FHD")
@@ -60,7 +61,7 @@ internal object PortalFallback {
     /** [key] without quality noise or panel prefixes, so `Star Sports 1 HD Hindi` matches `Star Sports 1 Hindi HD`. */
     fun baseKey(name: String): String {
         val tokens = canonicalTokens(
-            normalizeRaw(name).lowercase().split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
+            normalizeRaw(name).lowercase().split(TOKEN_SPLIT_RX).filter { it.isNotEmpty() }
         )
         if (tokens.isEmpty()) return ""
         val stripped = tokens.filterIndexed { idx, tok -> idx == 0 || tok !in QUALITY }
@@ -69,7 +70,7 @@ internal object PortalFallback {
     }
 
     private fun hasExplicitLanguage(name: String): Boolean =
-        normalizeRaw(name).lowercase().split(Regex("[^a-z0-9]+")).any { it in LANGUAGES }
+        normalizeRaw(name).lowercase().split(TOKEN_SPLIT_RX).any { it in LANGUAGES }
 
     /**
      * Index into [names] of the same channel as [name], or -1. Exact cleaned matches win; quality

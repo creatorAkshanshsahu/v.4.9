@@ -1,35 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Subtle top vignette so eyebrow badges & status never get washed out by bright trailers -->
+    <!-- Top edge dissolve masks YouTube channel/title bar & frames eyebrow badges cleanly -->
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="270"
-                android:startColor="#88070709"
-                android:centerColor="#00070709"
-                android:centerY="0.22"
+                android:startColor="#FF070709"
+                android:centerColor="#66070709"
+                android:centerY="0.18"
                 android:endColor="#00070709"/>
         </shape>
     </item>
-    <!-- JioHotstar left-to-right directional fade behind logo/metadata stack -->
+    <!-- JioHotstar left-to-right directional fade hides any video edge seam behind metadata stack -->
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="0"
-                android:startColor="#FA070709"
-                android:centerColor="#99070709"
-                android:centerX="0.38"
+                android:startColor="#FF070709"
+                android:centerColor="#D8070709"
+                android:centerX="0.42"
                 android:endColor="#00070709"/>
         </shape>
     </item>
-    <!-- Seamless bottom-to-top dissolve right into the #070709 shelf ground -->
+    <!-- Seamless bottom-to-top dissolve masks YouTube watermark strip right into #070709 shelf ground -->
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="90"
                 android:startColor="#FF070709"
-                android:centerColor="#7A070709"
-                android:centerY="0.30"
+                android:centerColor="#99070709"
+                android:centerY="0.34"
                 android:endColor="#00070709"/>
         </shape>
     </item>

@@ -613,6 +613,7 @@ class AuroraView @JvmOverloads constructor(context: Context, attrs: AttributeSet
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (paused && !animate) return
         val buf = buffer ?: return; val c = bufferCanvas ?: return
         val bw = buf.width.toFloat(); val bh = buf.height.toFloat()
         c.drawColor(Accent.ABYSS, PorterDuff.Mode.SRC)
@@ -825,7 +826,7 @@ class SnapLayoutManager(c: Context, orientation: Int) : LinearLayoutManager(c, o
         val d = if (orientation == RecyclerView.HORIZONTAL) child.left - lp.leftMargin - parent.paddingLeft
                 else child.top - lp.topMargin - parent.paddingTop
         if (d == 0) return false
-        val fastRepeat = parent.scrollState == RecyclerView.SCROLL_STATE_SETTLING
+        val fastRepeat = parent.scrollState != RecyclerView.SCROLL_STATE_IDLE
         if (orientation == RecyclerView.HORIZONTAL) {
             if (immediate || fastRepeat) parent.scrollBy(d, 0) else parent.smoothScrollBy(d, 0)
         } else {

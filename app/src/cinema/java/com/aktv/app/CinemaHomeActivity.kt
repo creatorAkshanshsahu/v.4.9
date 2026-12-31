@@ -136,7 +136,7 @@ class CinemaHomeActivity : Activity() {
     private var renderedCarouselKeys: List<String> = emptyList()
     private var activeDialog: Dialog? = null
     private var trailerWebView: android.webkit.WebView? = null
-    private var trailerMuted = true
+    private var trailerMuted = false
     private var trailerToken = 0
     private var activityResumed = false
     private var heroScrolledAway = false
@@ -211,6 +211,13 @@ class CinemaHomeActivity : Activity() {
         executor.shutdownNow()
         ui.removeCallbacksAndMessages(null)
         super.onDestroy()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            stopCinemaHeroTrailer(destroy = true)
+        }
     }
 
     private fun buildUi() {
@@ -316,7 +323,7 @@ class CinemaHomeActivity : Activity() {
             if (away != heroScrolledAway) {
                 heroScrolledAway = away
                 if (away) {
-                    stopCinemaHeroTrailer(destroy = constrained)
+                    stopCinemaHeroTrailer(destroy = false)
                 } else if (activityResumed && heroContainer.visibility == View.VISIBLE && (heroTitle?.tmdb ?: 0) > 0) {
                     ui.removeCallbacks(trailerRunnable)
                     ui.postDelayed(trailerRunnable, if (constrained) 2200L else 1400L)
@@ -364,7 +371,7 @@ class CinemaHomeActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.END
         }
-        heroMuteBtn = makeActionPill("🔇  Unmute", primary = false) {
+        heroMuteBtn = makeActionPill("🔊  Mute", primary = false) {
             trailerMuted = !trailerMuted
             heroMuteBtn.text = if (trailerMuted) "🔇  Unmute" else "🔊  Mute"
             runCatching { trailerWebView?.evaluateJavascript(TrailerFallbackPolicy.buildMuteScript(trailerMuted), null) }
@@ -666,7 +673,7 @@ class CinemaHomeActivity : Activity() {
 
     private fun updateHero(title: Movies.Title) {
         if (titleIdentity(heroTitle) != titleIdentity(title)) {
-            stopCinemaHeroTrailer(destroy = constrained)
+            stopCinemaHeroTrailer(destroy = false)
         }
         heroTitle = title
         heroTitleView.text = title.name
@@ -765,6 +772,15 @@ class CinemaHomeActivity : Activity() {
     private fun startCinemaHeroTrailer() {
         val m = heroTitle ?: return
         if (!activityResumed || heroScrolledAway || isFinishing || isDestroyed || heroContainer.visibility != View.VISIBLE || m.tmdb <= 0) return
+        if (!JioHotstarFormat.canAutoSpawnTrailer()) return
+        if (constrained) {
+            val am = getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+            if (am != null) {
+                val mi = android.app.ActivityManager.MemoryInfo()
+                runCatching { am.getMemoryInfo(mi) }
+                if (mi.lowMemory || (mi.availMem in 1L..(260L * 1024L * 1024L))) return
+            }
+        }
         val mKey = titleIdentity(m)
         val token = ++trailerToken
         val immediateKey = m.trailerKey.takeIf { JioHotstarFormat.isValidTrailerKey(it) }
@@ -786,12 +802,19 @@ class CinemaHomeActivity : Activity() {
     @android.annotation.SuppressLint("AddJavascriptInterface")
     private fun playCinemaTrailerKey(key: String, token: Int) {
         if (!activityResumed || heroScrolledAway || isFinishing || isDestroyed || !trailerPolicy.shouldAttempt(key)) return
-        val html = JioHotstarFormat.buildYouTubeHtml(key, muted = trailerMuted) ?: return
+        val html = JioHotstarFormat.buildYouTubeHtml(
+            key,
+            muted = trailerMuted,
+            timeoutMs = if (constrained) 11_000 else 8_000,
+            ambientCrop = true,
+            loop = false
+        ) ?: return
         val wv = trailerWebView ?: JioHotstarFormat.createTrailerWebView(this).also { created ->
             trailerWebView = created
             heroTrailerHost.addView(created, FrameLayout.LayoutParams(-1, -1))
         }
         val settled = java.util.concurrent.atomic.AtomicBoolean(false)
+        runCatching { wv.stopLoading() }
         runCatching { wv.onResume() }
         // Keep WebView host VISIBLE (alpha=0) while loading so Chromium lays it out at full hero dimensions.
         heroTrailerHost.animate().cancel()
@@ -813,11 +836,34 @@ class CinemaHomeActivity : Activity() {
                 }
             }
             @android.webkit.JavascriptInterface
+            fun onBuffering(buffering: Boolean) {
+                ui.post {
+                    if (!activityResumed || heroScrolledAway || token != trailerToken || trailerWebView !== wv) return@post
+                    if (!settled.get()) return@post
+                    heroTrailerHost.animate().cancel()
+                    heroTrailerHost.visibility = View.VISIBLE
+                    if (buffering) {
+                        heroTrailerHost.alpha = 0.01f
+                    } else {
+                        heroTrailerHost.animate().alpha(1f).setDuration(260).start()
+                    }
+                }
+            }
+            @android.webkit.JavascriptInterface
+            fun onEnded() {
+                ui.post {
+                    if (!activityResumed || heroScrolledAway || token != trailerToken || trailerWebView !== wv) return@post
+                    stopCinemaHeroTrailer(destroy = false)
+                    advanceCinemaHero()
+                }
+            }
+            @android.webkit.JavascriptInterface
             fun onFailed() {
                 ui.post {
                     if (token != trailerToken || trailerWebView !== wv || !settled.compareAndSet(false, true)) return@post
                     trailerPolicy.markFailed(key)
-                    stopCinemaHeroTrailer(destroy = true)
+                    stopCinemaHeroTrailer(destroy = false)
+                    scheduleCinemaFailAdvance()
                 }
             }
         }, "AktvTrailer")
@@ -825,21 +871,56 @@ class CinemaHomeActivity : Activity() {
             override fun onReceivedError(view: android.webkit.WebView?, req: android.webkit.WebResourceRequest?, err: android.webkit.WebResourceError?) {
                 if (req?.isForMainFrame == true && token == trailerToken && settled.compareAndSet(false, true)) {
                     trailerPolicy.markFailed(key)
-                    ui.post { if (token == trailerToken) stopCinemaHeroTrailer(destroy = true) }
+                    ui.post { if (token == trailerToken) { stopCinemaHeroTrailer(destroy = false); scheduleCinemaFailAdvance() } }
                 }
             }
             override fun onReceivedHttpError(view: android.webkit.WebView?, req: android.webkit.WebResourceRequest?, resp: android.webkit.WebResourceResponse?) {
                 if (req?.isForMainFrame == true && token == trailerToken && (resp?.statusCode ?: 0) >= 400 && settled.compareAndSet(false, true)) {
                     trailerPolicy.markFailed(key)
-                    ui.post { if (token == trailerToken) stopCinemaHeroTrailer(destroy = true) }
+                    ui.post { if (token == trailerToken) { stopCinemaHeroTrailer(destroy = false); scheduleCinemaFailAdvance() } }
                 }
             }
+            override fun onRenderProcessGone(view: android.webkit.WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                JioHotstarFormat.recordRendererCrash(didCrash = detail?.didCrash() == true)
+                settled.set(true)
+                if (trailerWebView === view) trailerWebView = null
+                runCatching {
+                    (view?.parent as? android.view.ViewGroup)?.removeView(view)
+                    view?.destroy()
+                }
+                ui.post { stopCinemaHeroTrailer(destroy = false); scheduleCinemaFailAdvance() }
+                return true
+            }
         }
-        wv.loadDataWithBaseURL("https://www.youtube-nocookie.com", html, "text/html", "utf-8", null)
+        wv.loadDataWithBaseURL(JioHotstarFormat.TRAILER_BASE_URL, html, "text/html", "utf-8", null)
+    }
+
+    private val cinemaFailAdvance = Runnable {
+        if (activityResumed && !heroScrolledAway && !isFinishing && !isDestroyed) {
+            advanceCinemaHero()
+        }
+    }
+
+    private fun scheduleCinemaFailAdvance() {
+        ui.removeCallbacks(cinemaFailAdvance)
+        if (heroCarouselPool.size > 1 && activityResumed && !heroScrolledAway) {
+            ui.postDelayed(cinemaFailAdvance, HeroRotation.PERIOD_MS)
+        }
+    }
+
+    private fun advanceCinemaHero() {
+        ui.removeCallbacks(cinemaFailAdvance)
+        val pool = heroCarouselPool.take(5)
+        if (pool.size < 2 || !activityResumed || heroScrolledAway || isFinishing || isDestroyed) return
+        val curKey = titleIdentity(heroTitle)
+        val idx = pool.indexOfFirst { titleIdentity(it) == curKey }.coerceAtLeast(0)
+        val next = pool[(idx + 1) % pool.size]
+        updateHero(next)
     }
 
     private fun stopCinemaHeroTrailer(destroy: Boolean = true) {
         ui.removeCallbacks(trailerRunnable)
+        ui.removeCallbacks(cinemaFailAdvance)
         trailerToken++
         heroTrailerBadge.visibility = View.GONE
         heroMuteBtn.visibility = View.GONE

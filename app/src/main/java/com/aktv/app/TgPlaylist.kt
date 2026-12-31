@@ -96,9 +96,12 @@ internal object TgPlaylist {
      * is keyed by channel number, so only an entry that names one gets a second act — and the JioTV
      * playlist shares TG's numeric namespace, so a numeric id earns that lookup too.
      */
+    private val NUMERIC_ID_RX = Regex("\\d{1,10}")
+    private val ALNUM_ID_RX = Regex("[A-Za-z0-9_-]{1,80}")
+
     fun fallbackProviders(tvgId: String): List<LiveProvider> = when {
-        tvgId.matches(Regex("\\d{1,10}")) -> listOf(LiveProvider.TG, LiveProvider.JIOM3U)
-        tvgId.matches(Regex("[A-Za-z0-9_-]{1,80}")) -> listOf(LiveProvider.TG)
+        tvgId.matches(NUMERIC_ID_RX) -> listOf(LiveProvider.TG, LiveProvider.JIOM3U)
+        tvgId.matches(ALNUM_ID_RX) -> listOf(LiveProvider.TG)
         else -> emptyList()
     }
 }

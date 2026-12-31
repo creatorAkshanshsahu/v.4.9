@@ -215,7 +215,7 @@
                         <TextView android:id="@+id/heroMuteBtn" android:layout_width="wrap_content" android:layout_height="34dp"
                             android:layout_marginBottom="10dp" android:gravity="center" android:paddingStart="12dp" android:paddingEnd="12dp"
                             android:background="@drawable/jio_glass_btn"
-                            android:maxLines="1" android:text="🔇  Unmute" android:textColor="#FFF7F5F0"
+                            android:maxLines="1" android:text="🔊  Mute" android:textColor="#FFF7F5F0"
                             android:textSize="11sp" android:fontFamily="@font/sora_semibold" android:includeFontPadding="false"
                             android:focusable="true" android:clickable="true" android:visibility="gone"/>
                         <LinearLayout android:id="@+id/heroCarouselStrip" android:layout_width="wrap_content" android:layout_height="wrap_content"

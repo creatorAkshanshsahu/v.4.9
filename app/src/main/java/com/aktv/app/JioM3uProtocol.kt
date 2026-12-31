@@ -101,6 +101,7 @@ internal object JioM3uProtocol {
 
     /** A media URL line: starts with http and is not a comment or directive. */
     private val mediaUrl = Regex("""^https?://\S+$""")
+    private val urlIdQuery = Regex("[?&]id=(\\d{1,10})")
 
     fun parse(body: String, base: String = PLAYLIST): List<Entry> {
         val lines = body.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
@@ -148,7 +149,7 @@ internal object JioM3uProtocol {
             }
             if (url != null) {
                 // Some lists carry the channel number only in the address; some carry no id at all.
-                val key = id.ifBlank { Regex("[?&]id=(\\d{1,10})").find(url)?.groupValues?.get(1).orEmpty() }
+                val key = id.ifBlank { urlIdQuery.find(url)?.groupValues?.get(1).orEmpty() }
                 if (key.isNotBlank()) entries.add(Entry(key, name, category, logo, url, licenseKey, licenseType, userAgent, cookie, language))
             }
             i = j

@@ -140,8 +140,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var heroBackdrop: ImageView; private lateinit var heroPreview: View; private lateinit var previewPv: PlayerView
     private var previewPlayer: ExoPlayer? = null; private var previewToken = 0
     private var trailerWebView: android.webkit.WebView? = null
-    private var trailerMuted = true
+    private var trailerMuted = false
     private var trailerActive = false
+    private var trailerLoading = false
+    private var trailerLoadingUntilMs = 0L
+    private var activeTrailerTitleKey = ""
     private val trailerFallbackPolicy = TrailerFallbackPolicy()
     private val voiceSearchLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
@@ -749,6 +752,23 @@ class MainActivity : AppCompatActivity() {
         heroBackdrop = findViewById(R.id.heroBackdrop); heroPreview = findViewById(R.id.heroPreview); previewPv = findViewById(R.id.heroPreviewPv)
 
         // Use selective translucent panels, not blur/backdrop filters; this stays cheap on 32-bit TVs.
+        auroraViewCached = findViewById<AuroraView>(R.id.aurora)?.also {
+            if (constrainedDevice) {
+                it.paused = true
+                it.animate = false
+                it.visibility = View.GONE
+            }
+        }
+        if (constrainedDevice) {
+            // Avoid software blur mask on every hero redraw while video plays behind heroTitle.
+            heroTitle.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
+            // Keep recycled view + Glide bitmap footprint lean on 2 GB 32-bit TVs.
+            tilePool.setMaxRecycledViews(0, 12)
+            tilePool.setMaxRecycledViews(1, 14)
+            tilePool.setMaxRecycledViews(3, 8)
+            tilePool.setMaxRecycledViews(4, 4)
+            tilePool.setMaxRecycledViews(5, 4)
+        }
         layoutHero()
         segs.forEachIndexed { i, tv -> tv.background = segBgs[i] }
         heroOrb.background = orbBg
@@ -889,10 +909,10 @@ class MainActivity : AppCompatActivity() {
         rowsView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
                 val idle = newState == RecyclerView.SCROLL_STATE_IDLE
-                findViewById<AuroraView>(R.id.aurora)?.animate = false
+                (auroraViewCached ?: findViewById<AuroraView>(R.id.aurora)?.also { auroraViewCached = it })?.animate = false
                 if (!idle) {
                     // Eliminate scroll jank: pause hero trailer/EPG/warmup background churn while flinging shelves
-                    ui.removeCallbacks(previewRunnable)
+                    stopPreview(destroyWebView = false)
                     ui.removeCallbacks(heroGuideRunnable)
                     ui.removeCallbacks(sourceWarmupRunnable)
                 } else {
@@ -904,7 +924,7 @@ class MainActivity : AppCompatActivity() {
                             scheduleHeroCollapsed(false)
                         }
                     }
-                    if (vodTab && !heroCollapsed) {
+                    if (vodTab && !heroCollapsed && (!constrainedDevice || !filmCardHoldsHero())) {
                         (heroTile as? Tile.Mv)?.m?.let { scheduleMoviePreview(it) }
                     }
                 }
@@ -1062,21 +1082,24 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
-                // Preload secondary Live TV tabs cleanly in staggered waves after startup/intro settle so UI stays instant.
-                ui.postDelayed({ if (!isFinishing && !isDestroyed && !jioCatalogLoaded && !jioInFlight) loadJioChannels() }, 450)
-                ui.postDelayed({
-                    if (isFinishing || isDestroyed) return@postDelayed
-                    if (!portalLoaded && !portalInFlight) loadPortalChannels()
-                    if (stalkerAccount2() != null && !portal2Loaded && !portal2InFlight) loadPortal2Channels()
-                    if (xtreamAccount().isConfigured && !xtreamLiveLoaded && !xtreamInFlight) loadXtreamCurrentMode(force = false)
-                }, 1_400)
-                ui.postDelayed({
-                    if (isFinishing || isDestroyed) return@postDelayed
-                    if (!sonySportsLoaded && !sonySportsInFlight) loadSonySportsChannels()
-                    if (!zee5Loaded && !zee5InFlight) loadZee5Channels()
-                    if (!playlistLoaded && !playlistInFlight) loadPlaylistChannels()
-                    if (tataJio.isEmpty() && !tataLoaded) loadTataChannels()
-                }, 2_600)
+                // On constrained 2 GB RAM TVs, secondary tabs lazy-load on first open in switchTab()
+                // so cold launch stays lean instead of spawning 10+ concurrent catalog parsers.
+                if (!constrainedDevice) {
+                    ui.postDelayed({ if (!isFinishing && !isDestroyed && !jioCatalogLoaded && !jioInFlight) loadJioChannels() }, 450)
+                    ui.postDelayed({
+                        if (isFinishing || isDestroyed) return@postDelayed
+                        if (!portalLoaded && !portalInFlight) loadPortalChannels()
+                        if (stalkerAccount2() != null && !portal2Loaded && !portal2InFlight) loadPortal2Channels()
+                        if (xtreamAccount().isConfigured && !xtreamLiveLoaded && !xtreamInFlight) loadXtreamCurrentMode(force = false)
+                    }, 1_400)
+                    ui.postDelayed({
+                        if (isFinishing || isDestroyed) return@postDelayed
+                        if (!sonySportsLoaded && !sonySportsInFlight) loadSonySportsChannels()
+                        if (!zee5Loaded && !zee5InFlight) loadZee5Channels()
+                        if (!playlistLoaded && !playlistInFlight) loadPlaylistChannels()
+                        if (tataJio.isEmpty() && !tataLoaded) loadTataChannels()
+                    }, 2_600)
+                }
             }
         }.onFailure { playMsg("Something in the home screen did not start. Everything else is still usable.") }
 
@@ -1109,8 +1132,9 @@ class MainActivity : AppCompatActivity() {
         Movies.diskDir = File(filesDir, "tmdb").apply { mkdirs() }
         Movies.timingListener = { event -> android.util.Log.i("AKTV-VOD", "${event.stage} ${event.elapsedMs}ms cache=${event.cacheHit}") }
         loadHomeTrending()
-        // Pre-build Movies and Series shelves in background shortly after launch so both tabs open already loaded.
-        if (!safeMode) ui.postDelayed({
+        // Pre-build Movies and Series shelves in background only on non-constrained devices;
+        // on 2 GB TVs they load lazily when the user opens Movies/Series.
+        if (!safeMode && !constrainedDevice) ui.postDelayed({
             if (isFinishing || isDestroyed) return@postDelayed
             runCatching {
                 if (vodRows[0].isEmpty() && !vodLoading[0]) loadVod(3)
@@ -1849,7 +1873,7 @@ class MainActivity : AppCompatActivity() {
         sideNav.clipChildren = false
         sideNav.clipToPadding = false
         sideNav.background = JioHotstarFormat.makeRailScrim(expanded = false)
-        sideNav.setPadding((8f * dp).toInt(), (12f * dp).toInt(), (8f * dp).toInt(), (12f * dp).toInt())
+        sideNav.setPadding((8f * dp).toInt(), (10f * dp).toInt(), (8f * dp).toInt(), (10f * dp).toInt())
         (sideNav.layoutParams as? FrameLayout.LayoutParams)?.apply {
             width = railCollapsedPx
             height = ViewGroup.LayoutParams.MATCH_PARENT
@@ -1861,7 +1885,7 @@ class MainActivity : AppCompatActivity() {
         val brandRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding((6f * dp).toInt(), (2f * dp).toInt(), (4f * dp).toInt(), (10f * dp).toInt())
+            setPadding((6f * dp).toInt(), (2f * dp).toInt(), (4f * dp).toInt(), (6f * dp).toInt())
         }
         brandRow.addView(ImageView(this).apply {
             setImageResource(R.drawable.streamr_crest_only)
@@ -1881,19 +1905,19 @@ class MainActivity : AppCompatActivity() {
         brandRow.addView(brandText)
         sideNav.addView(brandRow, LinearLayout.LayoutParams(-1, -2))
 
-        // Scrollable nav column so every section fits cleanly on any TV height (including 540dp / 360dp)
+        // Scrollable nav column clipped strictly to its bounds so icons never overlap the bottom profile avatar
         val railScroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
             isFocusable = false
-            clipChildren = false
-            clipToPadding = false
+            clipChildren = true
+            clipToPadding = true
         }
         val railItems = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            clipChildren = false
-            clipToPadding = false
+            clipChildren = true
+            clipToPadding = true
         }
         data class RailSpec(val iconRes: Int, val label: String, val tabId: Int?, val action: () -> Unit)
         val specs = listOf(
@@ -1917,7 +1941,7 @@ class MainActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER_VERTICAL
                 isFocusable = true
                 isClickable = true
-                setPadding((4f * dp).toInt(), (7f * dp).toInt(), (8f * dp).toInt(), (7f * dp).toInt())
+                setPadding((4f * dp).toInt(), (5f * dp).toInt(), (8f * dp).toInt(), (5f * dp).toInt())
                 contentDescription = spec.label
             }
             val indicator = View(this).apply {
@@ -1951,7 +1975,7 @@ class MainActivity : AppCompatActivity() {
                 if (hasFocus) railScroll.requestChildRectangleOnScreen(row, android.graphics.Rect(0, 0, row.width, row.height), false)
             }
             lumaSidebarEntries += SidebarEntry(row, lbl, indicator, spec.tabId)
-            railItems.addView(row, LinearLayout.LayoutParams(-1, (36f * dp).toInt()).apply { bottomMargin = (2f * dp).toInt() })
+            railItems.addView(row, LinearLayout.LayoutParams(-1, (32f * dp).toInt()).apply { bottomMargin = (1f * dp).toInt() })
         }
         railScroll.addView(railItems, FrameLayout.LayoutParams(-1, -2))
         sideNav.addView(railScroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -2031,7 +2055,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<View>(R.id.heroMedia)?.setOnFocusChangeListener { _, f ->
-            if (f) styleLumaSidebar()
+            if (f) {
+                styleLumaSidebar()
+                if (vodTab && !heroCollapsed && !trailerActive && !trailerLoading) {
+                    (heroTile as? Tile.Mv)?.m?.let { scheduleMoviePreview(it) }
+                }
+            }
             // Highlight Watch Now pill instead of zooming the entire full-bleed hero backdrop.
             if (::heroPlayLabel.isInitialized) {
                 heroPlayLabel.isSelected = f
@@ -2151,16 +2180,48 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Returns the hero & 5-card carousel title pool matching the active tab (never leaks Movies into Series). */
+    private fun heroPoolForCurrentTab(): List<Movies.Title> = when (tab) {
+        0 -> trendingTitles
+        3 -> (vodRows[0].ifEmpty { movieRecRows } + ogRows)
+            .flatMap { it.tiles }.mapNotNull { (it as? Tile.Mv)?.m }
+            .distinctBy { titleIdentity(it) }
+            .filter { it.tmdb > 0 && !it.isSeries && !it.imdb.startsWith("dl:") }
+            .take(20)
+            .ifEmpty { trendingTitles.filter { !it.isSeries } }
+        4 -> (vodRows[1].ifEmpty { seriesRecRows })
+            .flatMap { it.tiles }.mapNotNull { (it as? Tile.Mv)?.m }
+            .distinctBy { titleIdentity(it) }
+            .filter { it.tmdb > 0 && it.isSeries && !it.imdb.startsWith("dl:") }
+            .take(20)
+        8 -> ogRows
+            .flatMap { it.tiles }.mapNotNull { (it as? Tile.Mv)?.m }
+            .distinctBy { titleIdentity(it) }
+            .filter { it.tmdb > 0 && !it.imdb.startsWith("dl:") }
+            .take(20)
+        else -> trendingTitles
+    }
+
     /** Builds the JioHotstar bottom-right mini widescreen thumbnail carousel inside the hero stage. */
     private fun updateHeroCarousel(activeTitle: Movies.Title?) {
         val strip = findViewById<LinearLayout>(R.id.heroCarouselStrip) ?: return
-        if (BuildConfig.MOBILE || compact || activeTitle == null || trendingTitles.size < 2 || tab !in setOf(0, 3, 4, 8)) {
+        val sourcePool = heroPoolForCurrentTab()
+        if (BuildConfig.MOBILE || compact || activeTitle == null || sourcePool.size < 2 || tab !in setOf(0, 3, 4, 8)) {
             strip.visibility = View.GONE
             return
         }
+        val activeMatchesTab = when (tab) {
+            3 -> !activeTitle.isSeries
+            4 -> activeTitle.isSeries
+            else -> true
+        }
         val activeKey = titleIdentity(activeTitle)
-        val pool = if (trendingTitles.any { titleIdentity(it) == activeKey }) trendingTitles.take(5)
-        else (listOf(activeTitle) + trendingTitles.filter { titleIdentity(it) != activeKey }).take(5)
+        val activeIdx = sourcePool.indexOfFirst { titleIdentity(it) == activeKey }
+        val pool = when {
+            !activeMatchesTab -> sourcePool.take(5)
+            activeIdx in 0..4 -> sourcePool.take(5)
+            else -> (listOf(activeTitle) + sourcePool.filter { titleIdentity(it) != activeKey }).take(5)
+        }
         val sameList = heroCarouselMode == "movie" &&
             heroCarouselItems.size == pool.size &&
             heroCarouselItems.indices.all { titleIdentity(heroCarouselItems[it]) == titleIdentity(pool[it]) }
@@ -4899,7 +4960,7 @@ class MainActivity : AppCompatActivity() {
         }
         val out = ArrayList<Channel>(24)
         for (bucket in buckets) {
-            bucket.sortBy { it.name.lowercase(Locale.ROOT) }
+            bucket.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
             for (ch in bucket) {
                 out.add(ch)
                 if (out.size >= 24) return out
@@ -5291,7 +5352,7 @@ class MainActivity : AppCompatActivity() {
             // Instant tab switch without glitch animation overhead
             val dir = if (t > tab) 1 else -1
             ui.removeCallbacks(heroRotate)
-            tab = t; layoutHero(); stopPreview()
+            tab = t; layoutHero(); stopPreview(destroyWebView = false)
             flixChip = null; flixSort = FlixView.SORT_DEFAULT; flixFilter = false
             rowsView.animate().cancel()
             refreshRows()
@@ -5343,7 +5404,7 @@ class MainActivity : AppCompatActivity() {
     private fun scheduleHeroRotation(reset: Boolean = false) {
         ui.removeCallbacks(heroRotate)
         if (reset) heroSpot = 0
-        val trailerPlaying = trailerActive || previewPlayer != null
+        val trailerPlaying = trailerActive || previewPlayer != null || (trailerLoading && SystemClock.elapsedRealtime() < trailerLoadingUntilMs)
         if (HeroRotation.allowed(tab, trendingTitles.size, heroCollapsed, browsingShelf = filmCardHoldsHero(),
                 playing = layer.visibility == View.VISIBLE, searching = searchShown, trailerPlaying = trailerPlaying)) {
             ui.postDelayed(heroRotate, HeroRotation.PERIOD_MS)
@@ -5353,7 +5414,7 @@ class MainActivity : AppCompatActivity() {
     private fun rotateHero() {
         if (isFinishing || isDestroyed) return
         val browsing = filmCardHoldsHero()
-        val trailerPlaying = trailerActive || previewPlayer != null
+        val trailerPlaying = trailerActive || previewPlayer != null || (trailerLoading && SystemClock.elapsedRealtime() < trailerLoadingUntilMs)
         if (!HeroRotation.allowed(tab, trendingTitles.size, heroCollapsed, browsing,
                 playing = layer.visibility == View.VISIBLE, searching = searchShown, trailerPlaying = trailerPlaying)) {
             // Keep timer alive while browsing/trailer-playing so rotation resumes only after trailer stops.
@@ -5368,6 +5429,29 @@ class MainActivity : AppCompatActivity() {
         ui.postDelayed(heroRotate, HeroRotation.PERIOD_MS)
     }
 
+    /** Advances to the next hero carousel card when the active hero trailer finishes playing. */
+    private fun advanceHeroFromTrailer(current: Movies.Title) {
+        if (isFinishing || isDestroyed || heroCollapsed || searchShown || layer.visibility == View.VISIBLE) return
+        if (heroCarouselMode == "movie" && heroCarouselItems.size > 1) {
+            val curKey = titleIdentity(current)
+            val idx = heroCarouselItems.indexOfFirst { titleIdentity(it) == curKey }.coerceAtLeast(0)
+            val next = heroCarouselItems[(idx + 1) % heroCarouselItems.size]
+            heroSpot = (idx + 1) % heroCarouselItems.size
+            setHero(Tile.Mv(next), immediate = true)
+            scheduleHeroRotation(reset = false)
+            return
+        }
+        val pool = heroPoolForCurrentTab()
+        if (tab in setOf(0, 3, 4, 8) && pool.size > 1) {
+            val curKey = titleIdentity(current)
+            val curIdx = pool.indexOfFirst { titleIdentity(it) == curKey }.let { if (it >= 0) it else heroSpot }
+            heroSpot = HeroRotation.next(curIdx, pool.size)
+            setHero(Tile.Mv(pool[heroSpot]), immediate = true)
+            if (tab == HeroRotation.HOME) setHero2(Tile.Mv(pool[HeroRotation.next(heroSpot, pool.size)]))
+            scheduleHeroRotation(reset = false)
+        }
+    }
+
     /**
      * A trending film on the home section, the first channel on the channel sections. Home never opens on a
      * channel: until the films land it shows the brand treatment, then the first film replaces it.
@@ -5375,6 +5459,9 @@ class MainActivity : AppCompatActivity() {
     private fun openingHeroTile(): Tile? = when (tab) {
         0 -> trendingTitles.firstOrNull()?.let { Tile.Mv(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull()
         1, 2, 5, 7 -> featuredChannels(pool()).firstOrNull()?.let { Tile.Ch(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull()
+        3 -> heroPoolForCurrentTab().firstOrNull()?.let { Tile.Mv(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull { it is Tile.Mv && !it.m.isSeries }
+        4 -> heroPoolForCurrentTab().firstOrNull()?.let { Tile.Mv(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull { it is Tile.Mv && it.m.isSeries }
+        8 -> heroPoolForCurrentTab().firstOrNull()?.let { Tile.Mv(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull { it is Tile.Mv }
         6 -> portalFeaturedCached.firstOrNull()?.let { Tile.Ch(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull()
         10 -> portal2FeaturedCached.firstOrNull()?.let { Tile.Ch(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull()
         11 -> indianSportsAllCached.firstOrNull()?.let { Tile.Ch(it) } ?: allSonySports.firstOrNull()?.let { Tile.Ch(it) } ?: rows.firstOrNull()?.tiles?.firstOrNull()
@@ -5462,6 +5549,7 @@ class MainActivity : AppCompatActivity() {
         0 -> trendingTitles.getOrNull(1)?.let { Tile.Mv(it) }
         1, 2, 5, 7 -> featuredChannels(pool()).getOrNull(1)?.let { Tile.Ch(it) }
             ?: rows.firstOrNull()?.tiles?.getOrNull(1)
+        3, 4, 8 -> heroPoolForCurrentTab().getOrNull(1)?.let { Tile.Mv(it) }
         6 -> portalFeaturedCached.getOrNull(1)?.let { Tile.Ch(it) }
             ?: rows.firstOrNull()?.tiles?.getOrNull(1)
         10 -> portal2FeaturedCached.getOrNull(1)?.let { Tile.Ch(it) }
@@ -5725,8 +5813,10 @@ class MainActivity : AppCompatActivity() {
     private fun glowHero(c: Int, partner: Int) {
         orbBg.colors = intArrayOf(Ui.mix(0xFF111115.toInt(), partner, 0.16f), Ui.mix(0xFF191920.toInt(), c, 0.18f), Accent.ABYSS)
         // The living aurora behind the glass leans toward the focused item, so the screen reacts to selection.
-        val aurora = auroraViewCached ?: findViewById<AuroraView>(R.id.aurora)?.also { auroraViewCached = it }
-        aurora?.tintTo(Ui.mix(c, partner, 0.25f))
+        if (!constrainedDevice) {
+            val aurora = auroraViewCached ?: findViewById<AuroraView>(R.id.aurora)?.also { auroraViewCached = it }
+            aurora?.tintTo(Ui.mix(c, partner, 0.25f))
+        }
         heroProgress.progressTintList = ColorStateList.valueOf(Accent.LIVE)
     }
     /** Keep the hero card ground clean (no pre-artwork) until real artwork loads. */
@@ -5738,7 +5828,7 @@ class MainActivity : AppCompatActivity() {
         }
         heroOrb.alpha = if (forTile is Tile.Mv) 0.30f else 0.72f
         heroPreview.visibility = View.GONE
-        stopPreview()
+        stopPreview(destroyWebView = false)
     }
 
     /** Use the selected film's real TMDB backdrop (falling back to poster if backdrop fails) for a crisp hero. */
@@ -8658,6 +8748,7 @@ class MainActivity : AppCompatActivity() {
         super.onTrimMemory(level)
         if (level >= TRIM_MEMORY_RUNNING_LOW) {
             runCatching { imageLoader.memoryCache?.clear() }
+            if (::heroPreview.isInitialized) stopPreview(destroyWebView = true)
         }
     }
 
@@ -9397,40 +9488,83 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- home hero video / trailer preview (muted, <=480p micro-buffer, zero lag) ----------
     private val previewRunnable = Runnable { startPreview() }
+    private var trailerFailTarget: Movies.Title? = null
+    private val trailerFailAdvance = Runnable {
+        val failed = trailerFailTarget ?: return@Runnable
+        trailerFailTarget = null
+        if (isFinishing || isDestroyed || heroCollapsed || searchShown || layer.visibility == View.VISIBLE) return@Runnable
+        if (filmCardHoldsHero() || trailerActive || trailerLoading) return@Runnable
+        if ((heroTile as? Tile.Mv)?.m?.let { titleIdentity(it) == titleIdentity(failed) } == true) {
+            advanceHeroFromTrailer(failed)
+        }
+    }
+    private fun scheduleTrailerFailAdvance(m: Movies.Title) {
+        ui.removeCallbacks(trailerFailAdvance)
+        if (tab in setOf(3, 4, 8) && heroCarouselMode == "movie" && heroCarouselItems.size > 1 && !filmCardHoldsHero()) {
+            trailerFailTarget = m
+            ui.postDelayed(trailerFailAdvance, HeroRotation.PERIOD_MS)
+        } else {
+            scheduleHeroRotation(reset = false)
+        }
+    }
     private fun schedulePreview(c: Channel?) {
         stopPreview()
     }
     private fun scheduleMoviePreview(m: Movies.Title) {
-        stopPreview(destroyWebView = constrainedDevice)
+        val mKey = titleIdentity(m)
+        if ((trailerActive || trailerLoading) && activeTrailerTitleKey == mKey && trailerWebView != null) {
+            return
+        }
+        stopPreview(destroyWebView = false)
         if (safeMode || heroCollapsed || searchShown || layer.visibility == View.VISIBLE || m.tmdb <= 0) return
+        if (!JioHotstarFormat.canAutoSpawnTrailer()) {
+            android.util.Log.i("AktvTrailer", "skip: circuit-breaker blocked for ${m.name}")
+            return
+        }
         if (m.imdb.startsWith("dl:") || m.imdb.startsWith("xtream_")) return
         if (tab !in setOf(0, 3, 4, 8)) return
+        if (rowsView.scrollState != RecyclerView.SCROLL_STATE_IDLE) return
+        // On constrained 2 GB TVs, keep shelf browsing silky smooth (11ms / 2ms GPU) by not
+        // spawning the Chromium WebView compositor while the user is actively navigating cards.
+        if (constrainedDevice && filmCardHoldsHero()) return
         // Only auto-spawn ambient hero trailer WebViews on constrained 2 GB TVs when sufficient RAM is free.
         if (constrainedDevice) {
             val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
             if (am != null) {
                 val mi = ActivityManager.MemoryInfo()
                 runCatching { am.getMemoryInfo(mi) }
-                if (mi.lowMemory || (mi.availMem in 1L..(320L * 1024L * 1024L))) return
+                val availMb = mi.availMem / (1024L * 1024L)
+                if (mi.lowMemory || (mi.availMem in 1L..(260L * 1024L * 1024L))) {
+                    android.util.Log.i("AktvTrailer", "skip: lowMemory=${mi.lowMemory} avail=${availMb}MB for ${m.name}")
+                    return
+                }
             }
         }
-        val delayMs = if (constrainedDevice) 3_500L else 1_550L
+        val delayMs = if (constrainedDevice) 1_800L else 1_550L
         ui.postDelayed(previewRunnable, delayMs)
     }
     private fun stopPreview(destroyWebView: Boolean = true) {
-        ui.removeCallbacks(previewRunnable); previewToken++; previewJob?.cancel(true)
+        ui.removeCallbacks(previewRunnable); ui.removeCallbacks(trailerFailAdvance); trailerFailTarget = null; previewToken++; previewJob?.cancel(true)
         releasePreviewPlayer(destroyWebView = destroyWebView)
         if (!::heroPreview.isInitialized) return
         heroPreview.animate().cancel()
         if (heroPreview.alpha > 0f || heroPreview.visibility == View.VISIBLE) {
-            heroPreview.animate().alpha(0f).setDuration(160).withEndAction {
+            if (constrainedDevice) {
+                heroPreview.alpha = 0f
                 if (previewPlayer == null && !trailerActive) heroPreview.visibility = View.GONE
-            }.start()
+            } else {
+                heroPreview.animate().alpha(0f).setDuration(160).withEndAction {
+                    if (previewPlayer == null && !trailerActive) heroPreview.visibility = View.GONE
+                }.start()
+            }
         }
     }
     private fun releasePreviewPlayer(destroyWebView: Boolean = true) {
         previewStall?.let { ui.removeCallbacks(it) }; previewStall = null
         trailerActive = false
+        trailerLoading = false
+        trailerLoadingUntilMs = 0L
+        activeTrailerTitleKey = ""
         findViewById<TextView>(R.id.heroMuteBtn)?.visibility = View.GONE
         findViewById<View>(R.id.heroTrailerBadge)?.visibility = View.GONE
         val wv = trailerWebView
@@ -9469,10 +9603,23 @@ class MainActivity : AppCompatActivity() {
     private fun playYouTubeTrailerPreview(trailerKey: String, m: Movies.Title, token: Int) {
         if (!previewMovieIsCurrent(m, token)) return
         if (!trailerFallbackPolicy.shouldAttempt(trailerKey)) {
+            android.util.Log.i("AktvTrailer", "skip: policy rejected key=$trailerKey")
             fallbackToStreamPreview(m, token)
             return
         }
-        releasePreviewPlayer(destroyWebView = false)
+        // Clear any native ExoPlayer preview without firing an async about:blank on a reused WebView
+        // right before loadDataWithBaseURL (which can race on Android WebView 139).
+        previewStall?.let { ui.removeCallbacks(it) }; previewStall = null
+        trailerActive = false
+        trailerLoading = true
+        activeTrailerTitleKey = titleIdentity(m)
+        val trailerTimeoutMs = if (constrainedDevice) 13_000 else 9_000
+        trailerLoadingUntilMs = SystemClock.elapsedRealtime() + trailerTimeoutMs + 2_000L
+        findViewById<TextView>(R.id.heroMuteBtn)?.visibility = View.GONE
+        findViewById<View>(R.id.heroTrailerBadge)?.visibility = View.GONE
+        runCatching { if (::previewPv.isInitialized) previewPv.player = null }
+        val oldPlayer = previewPlayer; previewPlayer = null
+        oldPlayer?.let { runCatching { it.stop(); it.release() } }
         previewPv.visibility = View.GONE
         val parent = heroPreview as? FrameLayout ?: return
         try {
@@ -9485,10 +9632,12 @@ class MainActivity : AppCompatActivity() {
                 parent.addView(wv, 0, FrameLayout.LayoutParams(-1, -1))
             }
             val settled = java.util.concurrent.atomic.AtomicBoolean(false)
+            runCatching { wv.stopLoading() }
             runCatching { wv.onResume() }
-            // Keep WebView host VISIBLE (alpha=0) while loading so Chromium lays it out at full hero dimensions.
+            // Keep WebView host VISIBLE with non-zero alpha while loading so Chromium 139 compositor
+            // lays it out at full hero dimensions and does not throttle autoplay decoding.
             heroPreview.animate().cancel()
-            heroPreview.alpha = 0f
+            heroPreview.alpha = 0.01f
             heroPreview.visibility = View.VISIBLE
             runCatching { wv.removeJavascriptInterface("AktvTrailer") }
             wv.addJavascriptInterface(object {
@@ -9497,15 +9646,18 @@ class MainActivity : AppCompatActivity() {
                     ui.post {
                         if (trailerWebView !== wv || !previewMovieIsCurrent(m, token)) return@post
                         settled.set(true)
+                        trailerLoading = false
+                        trailerLoadingUntilMs = 0L
                         trailerFallbackPolicy.markSucceeded(trailerKey)
+                        JioHotstarFormat.recordTrailerSuccess()
+                        android.util.Log.i("AktvTrailer", "playing key=$trailerKey title=${m.name}")
                         trailerActive = true
                         heroPreview.animate().cancel()
                         heroPreview.visibility = View.VISIBLE
-                        heroPreview.animate().alpha(1f).setDuration(420).start()
+                        heroPreview.animate().alpha(1f).setDuration(if (constrainedDevice) 260 else 420).start()
                         findViewById<View>(R.id.heroTrailerBadge)?.apply {
                             visibility = View.VISIBLE
-                            alpha = 0f
-                            animate().alpha(1f).setDuration(260).start()
+                            alpha = 1f
                         }
                         findViewById<TextView>(R.id.heroMuteBtn)?.apply {
                             visibility = View.VISIBLE
@@ -9521,33 +9673,105 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 @android.webkit.JavascriptInterface
+                fun onBuffering(buffering: Boolean) {
+                    ui.post {
+                        if (trailerWebView !== wv || !previewMovieIsCurrent(m, token) || !trailerActive) return@post
+                        heroPreview.animate().cancel()
+                        heroPreview.visibility = View.VISIBLE
+                        if (buffering) {
+                            heroPreview.alpha = 0.01f
+                        } else {
+                            heroPreview.animate().alpha(1f).setDuration(260).start()
+                        }
+                    }
+                }
+                @android.webkit.JavascriptInterface
+                fun onEnded() {
+                    ui.post {
+                        if (trailerWebView !== wv || !previewMovieIsCurrent(m, token)) return@post
+                        android.util.Log.i("AktvTrailer", "ended key=$trailerKey title=${m.name} -> next hero")
+                        trailerLoading = false
+                        trailerLoadingUntilMs = 0L
+                        stopPreview(destroyWebView = false)
+                        advanceHeroFromTrailer(m)
+                    }
+                }
+                @android.webkit.JavascriptInterface
                 fun onFailed() {
                     ui.post {
                         if (trailerWebView !== wv || !previewMovieIsCurrent(m, token) || !settled.compareAndSet(false, true)) return@post
+                        android.util.Log.w("AktvTrailer", "failed key=$trailerKey title=${m.name}")
+                        trailerLoading = false
+                        trailerLoadingUntilMs = 0L
                         trailerFallbackPolicy.markFailed(trailerKey)
                         fallbackToStreamPreview(m, token)
+                        scheduleTrailerFailAdvance(m)
                     }
                 }
             }, "AktvTrailer")
             wv.webViewClient = object : android.webkit.WebViewClient() {
                 override fun onReceivedError(view: android.webkit.WebView?, req: android.webkit.WebResourceRequest?, err: android.webkit.WebResourceError?) {
                     if (req?.isForMainFrame == true && token == previewToken && settled.compareAndSet(false, true)) {
+                        android.util.Log.w("AktvTrailer", "webError key=$trailerKey code=${err?.errorCode} desc=${err?.description}")
                         trailerFallbackPolicy.markFailed(trailerKey)
-                        ui.post { if (trailerWebView === wv && token == previewToken) fallbackToStreamPreview(m, token) }
+                        ui.post {
+                            if (trailerWebView === wv && previewMovieIsCurrent(m, token)) {
+                                trailerLoading = false
+                                trailerLoadingUntilMs = 0L
+                                fallbackToStreamPreview(m, token)
+                                scheduleTrailerFailAdvance(m)
+                            }
+                        }
                     }
                 }
                 override fun onReceivedHttpError(view: android.webkit.WebView?, req: android.webkit.WebResourceRequest?, resp: android.webkit.WebResourceResponse?) {
                     if (req?.isForMainFrame == true && token == previewToken && (resp?.statusCode ?: 0) >= 400 && settled.compareAndSet(false, true)) {
+                        android.util.Log.w("AktvTrailer", "httpError key=$trailerKey status=${resp?.statusCode}")
                         trailerFallbackPolicy.markFailed(trailerKey)
-                        ui.post { if (trailerWebView === wv && token == previewToken) fallbackToStreamPreview(m, token) }
+                        ui.post {
+                            if (trailerWebView === wv && previewMovieIsCurrent(m, token)) {
+                                trailerLoading = false
+                                trailerLoadingUntilMs = 0L
+                                fallbackToStreamPreview(m, token)
+                                scheduleTrailerFailAdvance(m)
+                            }
+                        }
                     }
                 }
+                override fun onRenderProcessGone(view: android.webkit.WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                    val didCrash = detail?.didCrash() == true
+                    android.util.Log.w("AktvTrailer", "renderProcessGone didCrash=$didCrash key=$trailerKey")
+                    JioHotstarFormat.recordRendererCrash(didCrash = didCrash)
+                    settled.set(true)
+                    if (didCrash) trailerFallbackPolicy.markFailed(trailerKey)
+                    if (trailerWebView === view) trailerWebView = null
+                    runCatching {
+                        (view?.parent as? ViewGroup)?.removeView(view)
+                        view?.destroy()
+                    }
+                    ui.post {
+                        trailerLoading = false
+                        trailerLoadingUntilMs = 0L
+                        stopPreview(destroyWebView = true)
+                        scheduleTrailerFailAdvance(m)
+                    }
+                    return true
+                }
             }
-            val html = JioHotstarFormat.buildYouTubeHtml(trailerKey, muted = trailerMuted) ?: run {
+            val html = JioHotstarFormat.buildYouTubeHtml(
+                trailerKey,
+                muted = trailerMuted,
+                timeoutMs = trailerTimeoutMs,
+                ambientCrop = true,
+                loop = false
+            ) ?: run {
+                trailerLoading = false
+                trailerLoadingUntilMs = 0L
                 fallbackToStreamPreview(m, token)
                 return
             }
-            wv.loadDataWithBaseURL("https://www.youtube-nocookie.com", html, "text/html", "utf-8", null)
+            android.util.Log.i("AktvTrailer", "loading key=$trailerKey title=${m.name} constrained=$constrainedDevice")
+            wv.loadDataWithBaseURL(JioHotstarFormat.TRAILER_BASE_URL, html, "text/html", "utf-8", null)
         } catch (_: Throwable) {
             fallbackToStreamPreview(m, token)
         }
@@ -9556,10 +9780,11 @@ class MainActivity : AppCompatActivity() {
     private fun fallbackToStreamPreview(m: Movies.Title, token: Int) {
         if (!previewMovieIsCurrent(m, token)) return
         // Keep the static hero backdrop cleanly visible and hide the mute button if preview is unavailable.
-        releasePreviewPlayer(destroyWebView = true)
+        releasePreviewPlayer(destroyWebView = false)
         findViewById<TextView>(R.id.heroMuteBtn)?.visibility = View.GONE
-        if (safeMode) {
-            stopPreview()
+        // Never spawn heavy home-screen ExoPlayer + scraper fallback on constrained 2 GB RAM TVs.
+        if (safeMode || constrainedDevice) {
+            stopPreview(destroyWebView = false)
             return
         }
         previewPv.visibility = View.GONE
@@ -9590,14 +9815,14 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val token = ++previewToken
-        val immediateKey = m.trailerKey.takeIf { it.matches(Regex("[A-Za-z0-9_-]{6,64}")) }
+        val immediateKey = m.trailerKey.takeIf { JioHotstarFormat.isValidTrailerKey(it) }
         if (immediateKey != null) {
             playYouTubeTrailerPreview(immediateKey, m, token)
             return
         }
         previewJob = previewIo.submit {
             val ytKey = runCatching { Movies.trailerKey(m.type, m.tmdb) }.getOrNull()
-                ?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{6,64}")) }
+                ?.takeIf { JioHotstarFormat.isValidTrailerKey(it) }
             if (ytKey != null) {
                 runOnUiThread { if (previewMovieIsCurrent(m, token)) playYouTubeTrailerPreview(ytKey, m, token) }
             } else {
@@ -9819,8 +10044,7 @@ class MainActivity : AppCompatActivity() {
             val l = when (t) { 0 -> R.layout.item_tile; 1 -> R.layout.item_poster; 3 -> R.layout.item_trending; 5 -> R.layout.item_skeleton; else -> R.layout.item_hint }
             val v = LayoutInflater.from(p.context).inflate(l, p, false)
             HomeChrome.styleTile(v, poster = t == 1 || t == 5, landscape = t == 3, compact = compact, dp = dp)
-            if (t == 0) { Ui.clipRounded(v, 18f) }
-            else if (t != 1 && t != 3 && t != 5) { v.background = Ui.pill(dp, FlixColors.CARD, 18f); Ui.clipRounded(v, 18f) }
+            if (t != 0 && t != 1 && t != 3 && t != 5) { v.background = Ui.pill(dp, FlixColors.CARD, 18f); Ui.clipRounded(v, 18f) }
             return when (t) {
                 0 -> ChVH(v)
                 1 -> PosterVH(v)
@@ -10155,6 +10379,14 @@ class MainActivity : AppCompatActivity() {
                 setItemViewCacheSize(if (constrainedDevice) 2 else 4)
                 (layoutManager as LinearLayoutManager).initialPrefetchItemCount = if (constrainedDevice) 3 else 5
                 setRecycledViewPool(tilePool)
+                addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                    override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                        if (newState != RecyclerView.SCROLL_STATE_IDLE) {
+                            // Stop hero WebView compositor immediately during horizontal shelf scrolling.
+                            stopPreview(destroyWebView = false)
+                        }
+                    }
+                })
             }
             return holder
         }

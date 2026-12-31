@@ -54,6 +54,16 @@ class MobileHomeActivity : AppCompatActivity() {
     private var heroTitles: List<Movies.Title> = emptyList()
     private var heroIndex = 0
     private var heroFrame: FrameLayout? = null
+    private var heroTrailerWebView: android.webkit.WebView? = null
+    private var heroTrailerContainer: FrameLayout? = null
+    private var heroTrailerBadge: TextView? = null
+    private var heroTrailerMuteBtn: TextView? = null
+    private var heroTrailerMuted = false
+    private var heroTrailerActive = false
+    private var heroTrailerLoading = false
+    private var heroTrailerToken = 0
+    private val heroTrailerPolicy = TrailerFallbackPolicy()
+    private val heroTrailerStart = Runnable { startHeroInlineTrailer() }
     private var fullscreenTrailerDialog: android.app.Dialog? = null
     private var homeBox: LinearLayout? = null
     private var homeRails: List<Pair<String, List<Movies.Title>>> = emptyList()
@@ -62,6 +72,10 @@ class MobileHomeActivity : AppCompatActivity() {
         override fun run() {
             ui.removeCallbacks(this)
             if (tab == 0 && heroTitles.size > 1 && !isFinishing) {
+                if (heroTrailerActive || heroTrailerLoading) {
+                    ui.postDelayed(this, 8_000)
+                    return
+                }
                 val count = minOf(heroTitles.size, 7)
                 heroIndex = (heroIndex + 1) % count
                 heroFrame?.let { fillHero(it) }
@@ -184,18 +198,26 @@ class MobileHomeActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         ui.removeCallbacks(heroRotate)
-        if (tab == 0 && heroTitles.size > 1) ui.postDelayed(heroRotate, 8_000)
+        if (tab == 0 && heroTitles.size > 1) {
+            ui.postDelayed(heroRotate, 8_000)
+            if (!heroTrailerActive && !heroTrailerLoading) {
+                ui.removeCallbacks(heroTrailerStart)
+                ui.postDelayed(heroTrailerStart, 1_400)
+            }
+        }
         if (tab == 4) showTab()
     }
 
     override fun onPause() {
         ui.removeCallbacks(heroRotate)
+        stopHeroInlineTrailer(destroyWebView = false)
         runCatching { fullscreenTrailerDialog?.dismiss() }
         fullscreenTrailerDialog = null
         super.onPause()
     }
 
     override fun onDestroy() {
+        stopHeroInlineTrailer(destroyWebView = true)
         runCatching { fullscreenTrailerDialog?.dismiss() }
         fullscreenTrailerDialog = null
         ui.removeCallbacksAndMessages(null)
@@ -235,9 +257,13 @@ class MobileHomeActivity : AppCompatActivity() {
 
     private fun showTab() {
         ui.removeCallbacks(heroRotate)
+        stopHeroInlineTrailer(destroyWebView = false)
         val body = body ?: return
         body.removeAllViews()
         heroFrame = null
+        heroTrailerContainer = null
+        heroTrailerBadge = null
+        heroTrailerMuteBtn = null
         homeBox = null
         when (tab) {
             0 -> showHome(body)
@@ -426,6 +452,7 @@ class MobileHomeActivity : AppCompatActivity() {
 
     private fun fillHero(frame: FrameLayout) {
         val title = heroTitles.getOrNull(heroIndex) ?: return
+        stopHeroInlineTrailer(destroyWebView = false)
         frame.removeAllViews()
         val art = ImageView(this).apply {
             layoutParams = FrameLayout.LayoutParams(-1, -1)
@@ -433,9 +460,50 @@ class MobileHomeActivity : AppCompatActivity() {
         }
         frame.addView(art)
         image.load(title.background.ifBlank { title.poster }, art)
+        val trailerBox = FrameLayout(this).apply {
+            layoutParams = FrameLayout.LayoutParams(-1, -1)
+            alpha = 0f
+            visibility = View.GONE
+        }
+        heroTrailerContainer = trailerBox
+        frame.addView(trailerBox)
         frame.addView(View(this).apply {
             background = getDrawable(R.drawable.jio_hero_scrim)
             layoutParams = FrameLayout.LayoutParams(-1, -1)
+        })
+        val badgeTv = TextView(this).apply {
+            text = "●  TRAILER"
+            textSize = 10f
+            setTextColor(0xFFF5D69B.toInt())
+            typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.14f
+            background = getDrawable(R.drawable.monolith_glass_pill)
+            setPadding(dp(9), dp(4), dp(9), dp(4))
+            visibility = View.GONE
+        }
+        heroTrailerBadge = badgeTv
+        frame.addView(badgeTv, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
+            topMargin = dp(12); leftMargin = dp(12)
+        })
+        val muteBtn = TextView(this).apply {
+            text = if (heroTrailerMuted) "🔇  Unmute" else "🔊  Mute"
+            textSize = 11f
+            setTextColor(0xFFF7F5F0.toInt())
+            typeface = Typeface.DEFAULT_BOLD
+            background = getDrawable(R.drawable.jio_glass_btn)
+            setPadding(dp(11), dp(6), dp(11), dp(6))
+            visibility = View.GONE
+            setOnClickListener {
+                heroTrailerMuted = !heroTrailerMuted
+                text = if (heroTrailerMuted) "🔇  Unmute" else "🔊  Mute"
+                runCatching {
+                    heroTrailerWebView?.evaluateJavascript(TrailerFallbackPolicy.buildMuteScript(heroTrailerMuted), null)
+                }
+            }
+        }
+        heroTrailerMuteBtn = muteBtn
+        frame.addView(muteBtn, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
+            topMargin = dp(10); rightMargin = dp(12)
         })
         val info = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -477,7 +545,10 @@ class MobileHomeActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val play = pillButton("▶  Watch Now", primary = true) { playTitle(title, 0, 0) }.apply {
+        val play = pillButton("▶  Watch Now", primary = true) {
+            stopHeroInlineTrailer(destroyWebView = false)
+            playTitle(title, 0, 0)
+        }.apply {
             isAllCaps = false
             textSize = 13f
             maxLines = 1
@@ -500,6 +571,7 @@ class MobileHomeActivity : AppCompatActivity() {
             contentDescription = if (inList) "Remove from My List" else "Add to My List"
         }
         val trailerBtn = pillButton("Trailer") {
+            stopHeroInlineTrailer(destroyWebView = false)
             val key = title.trailerKey.takeIf { JioHotstarFormat.isValidTrailerKey(it) }
             if (key != null) {
                 runCatching { fullscreenTrailerDialog?.dismiss() }
@@ -570,6 +642,152 @@ class MobileHomeActivity : AppCompatActivity() {
             info.addView(dotsRow)
         }
         frame.addView(info, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        if (tab == 0 && title.tmdb > 0 && JioHotstarFormat.canAutoSpawnTrailer()) {
+            ui.removeCallbacks(heroTrailerStart)
+            ui.postDelayed(heroTrailerStart, 1_400)
+        }
+    }
+
+    private fun stopHeroInlineTrailer(destroyWebView: Boolean) {
+        ui.removeCallbacks(heroTrailerStart)
+        heroTrailerToken++
+        heroTrailerActive = false
+        heroTrailerLoading = false
+        heroTrailerBadge?.visibility = View.GONE
+        heroTrailerMuteBtn?.visibility = View.GONE
+        heroTrailerContainer?.let { box ->
+            box.animate().cancel()
+            box.alpha = 0f
+            box.visibility = View.GONE
+        }
+        val wv = heroTrailerWebView
+        if (wv != null) {
+            if (destroyWebView) heroTrailerWebView = null
+            JioHotstarFormat.releaseWebView(wv, destroy = destroyWebView)
+        }
+    }
+
+    private fun advanceHeroFromTrailer() {
+        if (isFinishing || isDestroyed || tab != 0 || heroTitles.size < 2) return
+        val count = minOf(heroTitles.size, 7)
+        heroIndex = (heroIndex + 1) % count
+        ui.removeCallbacks(heroRotate)
+        heroFrame?.let { fillHero(it) }
+        ui.postDelayed(heroRotate, 8_000)
+    }
+
+    private fun startHeroInlineTrailer() {
+        if (isFinishing || isDestroyed || tab != 0 || fullscreenTrailerDialog?.isShowing == true) return
+        val title = heroTitles.getOrNull(heroIndex) ?: return
+        val box = heroTrailerContainer ?: return
+        if (title.tmdb <= 0 || !JioHotstarFormat.canAutoSpawnTrailer()) return
+        val token = ++heroTrailerToken
+        val cachedKey = title.trailerKey.takeIf { JioHotstarFormat.isValidTrailerKey(it) }
+        if (cachedKey != null) {
+            loadMobileHeroTrailer(cachedKey, title, box, token)
+        } else {
+            io.execute {
+                val fetched = runCatching { Movies.trailerKey(title.type, title.tmdb) }.getOrNull()
+                    ?.takeIf { JioHotstarFormat.isValidTrailerKey(it) }
+                ui.post {
+                    if (token == heroTrailerToken && fetched != null && !isFinishing && !isDestroyed && tab == 0) {
+                        loadMobileHeroTrailer(fetched, title, box, token)
+                    }
+                }
+            }
+        }
+    }
+
+    @android.annotation.SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
+    private fun loadMobileHeroTrailer(trailerKey: String, title: Movies.Title, box: FrameLayout, token: Int) {
+        if (token != heroTrailerToken || !heroTrailerPolicy.shouldAttempt(trailerKey)) return
+        val html = JioHotstarFormat.buildYouTubeHtml(
+            trailerKey,
+            muted = heroTrailerMuted,
+            timeoutMs = 9_000,
+            ambientCrop = true,
+            loop = false
+        ) ?: return
+        heroTrailerLoading = true
+        heroTrailerActive = false
+        val settled = java.util.concurrent.atomic.AtomicBoolean(false)
+        try {
+            val wv = heroTrailerWebView ?: JioHotstarFormat.createTrailerWebView(this).also { heroTrailerWebView = it }
+            if (wv.parent !== box) {
+                (wv.parent as? android.view.ViewGroup)?.removeView(wv)
+                box.addView(wv, 0, FrameLayout.LayoutParams(-1, -1))
+            }
+            runCatching { wv.stopLoading() }
+            runCatching { wv.onResume() }
+            box.animate().cancel()
+            box.alpha = 0.01f
+            box.visibility = View.VISIBLE
+            runCatching { wv.removeJavascriptInterface("AktvTrailer") }
+            wv.addJavascriptInterface(object {
+                @android.webkit.JavascriptInterface
+                fun onPlaying() {
+                    ui.post {
+                        if (token != heroTrailerToken || heroTrailerWebView !== wv) return@post
+                        settled.set(true)
+                        heroTrailerLoading = false
+                        heroTrailerActive = true
+                        heroTrailerPolicy.markSucceeded(trailerKey)
+                        JioHotstarFormat.recordTrailerSuccess()
+                        box.animate().cancel()
+                        box.visibility = View.VISIBLE
+                        box.animate().alpha(1f).setDuration(360).start()
+                        heroTrailerBadge?.visibility = View.VISIBLE
+                        heroTrailerMuteBtn?.apply {
+                            text = if (heroTrailerMuted) "🔇  Unmute" else "🔊  Mute"
+                            visibility = View.VISIBLE
+                        }
+                    }
+                }
+                @android.webkit.JavascriptInterface
+                fun onBuffering(buffering: Boolean) {
+                    ui.post {
+                        if (token != heroTrailerToken || !heroTrailerActive) return@post
+                        box.animate().cancel()
+                        box.alpha = if (buffering) 0.01f else 1f
+                    }
+                }
+                @android.webkit.JavascriptInterface
+                fun onEnded() {
+                    ui.post {
+                        if (token != heroTrailerToken || heroTrailerWebView !== wv) return@post
+                        stopHeroInlineTrailer(destroyWebView = false)
+                        advanceHeroFromTrailer()
+                    }
+                }
+                @android.webkit.JavascriptInterface
+                fun onFailed() {
+                    ui.post {
+                        if (token != heroTrailerToken || !settled.compareAndSet(false, true)) return@post
+                        heroTrailerPolicy.markFailed(trailerKey)
+                        stopHeroInlineTrailer(destroyWebView = false)
+                    }
+                }
+            }, "AktvTrailer")
+            wv.webViewClient = object : android.webkit.WebViewClient() {
+                override fun onReceivedError(view: android.webkit.WebView?, req: android.webkit.WebResourceRequest?, err: android.webkit.WebResourceError?) {
+                    if (req?.isForMainFrame == true && token == heroTrailerToken && settled.compareAndSet(false, true)) {
+                        heroTrailerPolicy.markFailed(trailerKey)
+                        ui.post { if (token == heroTrailerToken) stopHeroInlineTrailer(destroyWebView = false) }
+                    }
+                }
+                override fun onRenderProcessGone(view: android.webkit.WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                    JioHotstarFormat.recordRendererCrash(didCrash = detail?.didCrash() == true)
+                    settled.set(true)
+                    if (heroTrailerWebView === view) heroTrailerWebView = null
+                    runCatching { (view?.parent as? android.view.ViewGroup)?.removeView(view); view?.destroy() }
+                    ui.post { if (token == heroTrailerToken) stopHeroInlineTrailer(destroyWebView = true) }
+                    return true
+                }
+            }
+            wv.loadDataWithBaseURL(JioHotstarFormat.TRAILER_BASE_URL, html, "text/html", "utf-8", null)
+        } catch (_: Throwable) {
+            stopHeroInlineTrailer(destroyWebView = false)
+        }
     }
 
     private fun top10Rail(titles: List<Movies.Title>): RecyclerView {

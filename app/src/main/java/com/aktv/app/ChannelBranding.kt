@@ -1,6 +1,7 @@
 package com.aktv.app
 
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Canonical channel naming, quality designation, category cleanup, and verified official logo
@@ -20,6 +21,15 @@ internal object ChannelBranding {
     private val TRAILING_FAKE_4K_RX = Regex("""(?i)[\s\-·|]+4k\b(?:\s*(?:uhd|vip|hdr|raw))*\s*$""")
     private val PANEL_NOISE_CATEGORY_RX = Regex("""(?i)\b(?:IN|IND|INDIA|ASIA|UK|US|USA|VIP|RAW|HEVC|4K(?:\s*UHD|\s*HDR)?|UHD|FHD|BACKUP|STARSHARE|FUSION(?:\s*MAX)?|MAXTV)\b""")
     private val PLACEHOLDER_LOGO_RX = Regex("""(?i)/(?:4k|uhd|starshare|maxtv|fusion|fusion4k|default|no[-_]?logo|placeholder|blank|live)\.(?:png|jpg|jpeg|webp)$""")
+    private val MULTI_SPACE_RX = Regex("""\s+""")
+    private val INLINE_4K_RX = Regex("""\s+4K\s+""", RegexOption.IGNORE_CASE)
+    private val FHD_RX = Regex("""\b(?:FHD|1080P?|FULL\s*HD)\b""", RegexOption.IGNORE_CASE)
+    private val HD_RX = Regex("""\bHD\b|HD\+""", RegexOption.IGNORE_CASE)
+    private val CATEGORY_SEP_RX = Regex("""[|/:]+""")
+    private val TRAILING_LANG_QUAL_RX = Regex("(?:hindi|english|tamil|telugu|bengali|marathi|kannada|malayalam|hd|sd|fhd)$")
+
+    private val cleanCategoryCache = ConcurrentHashMap<String, String>(512)
+    private val verifiedLogoCache = ConcurrentHashMap<String, String>(1024)
 
     private const val JIO_ICON = "https://jiotv.catchup.cdn.jio.com/dare_images/images/"
 
@@ -171,8 +181,9 @@ internal object ChannelBranding {
     )
 
     fun isTrue4kChannel(rawName: String, rawCategory: String = ""): Boolean {
-        val combined = "$rawName $rawCategory"
-        return TRUE_4K_RX.containsMatchIn(combined)
+        if (TRUE_4K_RX.containsMatchIn(rawName)) return true
+        if (rawCategory.isEmpty()) return false
+        return TRUE_4K_RX.containsMatchIn("$rawName $rawCategory")
     }
 
     /**
@@ -185,7 +196,7 @@ internal object ChannelBranding {
         if (isTrue4kChannel(trimmed, rawCategory)) {
             return trimmed
                 .replace(LEADING_NOISE_RX, "")
-                .replace(Regex("""\s+"""), " ")
+                .replace(MULTI_SPACE_RX, " ")
                 .trim()
                 .ifBlank { trimmed }
         }
@@ -194,9 +205,9 @@ internal object ChannelBranding {
             .replace(LEADING_QUALITY_SPAM_RX, "")
             .replace(TRAILING_PARENS_QUALITY_RX, " ")
             .replace(TRAILING_FAKE_4K_RX, "")
-            .replace(Regex("""\s+4K\s+""", RegexOption.IGNORE_CASE), " ")
-            .replace("_", " ")
-            .replace(Regex("""\s+"""), " ")
+            .replace(INLINE_4K_RX, " ")
+            .replace('_', ' ')
+            .replace(MULTI_SPACE_RX, " ")
             .trim()
             .trimEnd('.', '|', '-', ':')
             .trim()
@@ -204,32 +215,47 @@ internal object ChannelBranding {
         return cleaned
     }
 
-    private fun normalizeSuperscripts(input: String): String = input
-        .replace("ᶠᴴᴰ", " FHD")
-        .replace("ᵁᴴᴰ", " UHD")
-        .replace("ᴴᴰ", " HD")
-        .replace("⁴ᵏ", " 4K")
-        .replace("⁴ᴷ", " 4K")
-        .replace("ˢᴰ", " SD")
+    private fun normalizeSuperscripts(input: String): String {
+        var hasNonAscii = false
+        for (i in 0 until input.length) {
+            if (input[i].code > 0x7F) {
+                hasNonAscii = true
+                break
+            }
+        }
+        if (!hasNonAscii) return input
+        return input
+            .replace("ᶠᴴᴰ", " FHD")
+            .replace("ᵁᴴᴰ", " UHD")
+            .replace("ᴴᴰ", " HD")
+            .replace("⁴ᵏ", " 4K")
+            .replace("⁴ᴷ", " 4K")
+            .replace("ˢᴰ", " SD")
+    }
 
     /** Accurate quality badge derived from verified broadcast capabilities rather than provider `"4K"` spam. */
     fun qualityDesignation(rawName: String, rawCategory: String = ""): String {
-        val combined = "$rawName $rawCategory"
-        return when {
-            isTrue4kChannel(rawName, rawCategory) -> "4K UHD"
-            Regex("""\b(?:FHD|1080P?|FULL\s*HD)\b""", RegexOption.IGNORE_CASE).containsMatchIn(combined) -> "FHD"
-            Regex("""\bHD\b|HD\+""", RegexOption.IGNORE_CASE).containsMatchIn(combined) -> "HD"
-            else -> "SD"
-        }
+        if (isTrue4kChannel(rawName, rawCategory)) return "4K UHD"
+        if (FHD_RX.containsMatchIn(rawName) || (rawCategory.isNotEmpty() && FHD_RX.containsMatchIn(rawCategory))) return "FHD"
+        if (HD_RX.containsMatchIn(rawName) || (rawCategory.isNotEmpty() && HD_RX.containsMatchIn(rawCategory))) return "HD"
+        return "SD"
     }
 
     fun cleanCategory(rawCategory: String, fallbackName: String = ""): String {
+        if (rawCategory.isNotEmpty()) {
+            cleanCategoryCache[rawCategory]?.let { return it }
+        }
         val cleaned = rawCategory
             .replace(PANEL_NOISE_CATEGORY_RX, " ")
-            .replace(Regex("""[|/:]+"""), " ")
-            .replace(Regex("""\s+"""), " ")
+            .replace(CATEGORY_SEP_RX, " ")
+            .replace(MULTI_SPACE_RX, " ")
             .trim()
-        if (cleaned.length >= 2) return cleaned
+        if (cleaned.length >= 2) {
+            if (rawCategory.isNotEmpty() && cleanCategoryCache.size < 2048) {
+                cleanCategoryCache[rawCategory] = cleaned
+            }
+            return cleaned
+        }
         val low = fallbackName.lowercase(Locale.ROOT)
         return when {
             "sport" in low || "cricket" in low || "ten " in low -> "Sports"
@@ -241,25 +267,35 @@ internal object ChannelBranding {
         }
     }
 
+    /** Fast validation of explicit HTTP(S) channel icons without invoking EPG/verified-logo dictionary lookups. */
+    fun sanitizeExplicitLogo(explicitLogo: String): String {
+        val trimmed = explicitLogo.trim()
+        if (trimmed.isEmpty()) return ""
+        return if ((trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true)) &&
+            !PLACEHOLDER_LOGO_RX.containsMatchIn(trimmed)
+        ) trimmed else ""
+    }
+
     /** Resolves an official channel icon, ignoring generic `"4k.png"` panel spam URLs. */
     fun resolveLogo(explicitLogo: String, channelId: String, channelName: String): String {
-        val cleanExplicit = explicitLogo.trim().takeIf {
-            (it.startsWith("http://", true) || it.startsWith("https://", true)) &&
-                !PLACEHOLDER_LOGO_RX.containsMatchIn(it)
-        }
-        if (cleanExplicit != null) return cleanExplicit
+        val cleanExplicit = sanitizeExplicitLogo(explicitLogo)
+        if (cleanExplicit.isNotEmpty()) return cleanExplicit
         return lookupVerifiedLogo(channelName)
             .ifBlank { ExternalEpg.logoFor(channelId, channelName) }
     }
 
     fun lookupVerifiedLogo(channelName: String): String {
+        if (channelName.isEmpty()) return ""
+        verifiedLogoCache[channelName]?.let { return it }
         val norm = ExternalEpg.normalize(channelName)
         if (norm.isBlank()) return ""
-        VERIFIED_LOGOS[norm]?.let { return it }
-        val plusVariant = if (channelName.contains("+")) "${norm}plus" else norm
-        VERIFIED_LOGOS[plusVariant]?.let { return it }
-        val withoutLang = norm.replace(Regex("(?:hindi|english|tamil|telugu|bengali|marathi|kannada|malayalam|hd|sd|fhd)$"), "")
-        if (withoutLang.isNotBlank()) VERIFIED_LOGOS[withoutLang]?.let { return it }
-        return ""
+        val found = VERIFIED_LOGOS[norm]
+            ?: (if (channelName.contains('+')) VERIFIED_LOGOS["${norm}plus"] else null)
+            ?: norm.replace(TRAILING_LANG_QUAL_RX, "").takeIf { it.isNotBlank() }?.let { VERIFIED_LOGOS[it] }
+            ?: ""
+        if (verifiedLogoCache.size < 4096) {
+            verifiedLogoCache[channelName] = found
+        }
+        return found
     }
 }

@@ -53,7 +53,7 @@ class DetailActivity : Activity() {
     private lateinit var trailerHost: FrameLayout; private lateinit var trailerBadge: TextView; private lateinit var trailerMuteBtn: TextView
     private var trailerWebView: android.webkit.WebView? = null
     private var fullscreenTrailerDialog: Dialog? = null
-    private var trailerMuted = true
+    private var trailerMuted = false
     private var trailerActive = false
     private var trailerToken = 0
     private var activityResumed = false
@@ -328,7 +328,8 @@ class DetailActivity : Activity() {
     private fun maybeStartDetailTrailer() {
         val key = title.trailerKey
         if (!activityResumed || isFinishing || isDestroyed || !JioHotstarFormat.isValidTrailerKey(key) || !trailerPolicy.shouldAttempt(key)) return
-        val html = JioHotstarFormat.buildYouTubeHtml(key, muted = trailerMuted) ?: return
+        if (!JioHotstarFormat.canAutoSpawnTrailer()) return
+        val html = JioHotstarFormat.buildYouTubeHtml(key, muted = trailerMuted, ambientCrop = true, loop = true) ?: return
         stopDetailTrailer(destroy = false)
         val token = ++trailerToken
         val wv = trailerWebView ?: JioHotstarFormat.createTrailerWebView(this).also { created ->
@@ -350,6 +351,7 @@ class DetailActivity : Activity() {
                     settled.set(true)
                     trailerActive = true
                     trailerPolicy.markSucceeded(key)
+                    JioHotstarFormat.recordTrailerSuccess()
                     trailerHost.visibility = View.VISIBLE
                     trailerHost.animate().alpha(1f).setDuration(420).start()
                     trailerBadge.visibility = View.VISIBLE
@@ -358,11 +360,24 @@ class DetailActivity : Activity() {
                 }
             }
             @android.webkit.JavascriptInterface
+            fun onBuffering(buffering: Boolean) {
+                ui.post {
+                    if (!activityResumed || token != trailerToken || isFinishing || isDestroyed || trailerWebView !== wv || !trailerActive) return@post
+                    trailerHost.animate().cancel()
+                    trailerHost.visibility = View.VISIBLE
+                    if (buffering) {
+                        trailerHost.alpha = 0.01f
+                    } else {
+                        trailerHost.animate().alpha(1f).setDuration(260).start()
+                    }
+                }
+            }
+            @android.webkit.JavascriptInterface
             fun onFailed() {
                 ui.post {
                     if (token != trailerToken || trailerWebView !== wv || !settled.compareAndSet(false, true)) return@post
                     trailerPolicy.markFailed(key)
-                    stopDetailTrailer(destroy = true)
+                    stopDetailTrailer(destroy = false)
                 }
             }
         }, "AktvTrailer")
@@ -370,17 +385,28 @@ class DetailActivity : Activity() {
             override fun onReceivedError(view: android.webkit.WebView?, req: android.webkit.WebResourceRequest?, err: android.webkit.WebResourceError?) {
                 if (req?.isForMainFrame == true && token == trailerToken && settled.compareAndSet(false, true)) {
                     trailerPolicy.markFailed(key)
-                    ui.post { if (token == trailerToken) stopDetailTrailer(destroy = true) }
+                    ui.post { if (token == trailerToken) stopDetailTrailer(destroy = false) }
                 }
             }
             override fun onReceivedHttpError(view: android.webkit.WebView?, req: android.webkit.WebResourceRequest?, resp: android.webkit.WebResourceResponse?) {
                 if (req?.isForMainFrame == true && token == trailerToken && (resp?.statusCode ?: 0) >= 400 && settled.compareAndSet(false, true)) {
                     trailerPolicy.markFailed(key)
-                    ui.post { if (token == trailerToken) stopDetailTrailer(destroy = true) }
+                    ui.post { if (token == trailerToken) stopDetailTrailer(destroy = false) }
                 }
             }
+            override fun onRenderProcessGone(view: android.webkit.WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                JioHotstarFormat.recordRendererCrash(didCrash = detail?.didCrash() == true)
+                settled.set(true)
+                if (trailerWebView === view) trailerWebView = null
+                runCatching {
+                    (view?.parent as? android.view.ViewGroup)?.removeView(view)
+                    view?.destroy()
+                }
+                ui.post { stopDetailTrailer(destroy = false) }
+                return true
+            }
         }
-        wv.loadDataWithBaseURL("https://www.youtube-nocookie.com", html, "text/html", "utf-8", null)
+        wv.loadDataWithBaseURL(JioHotstarFormat.TRAILER_BASE_URL, html, "text/html", "utf-8", null)
     }
 
     private fun stopDetailTrailer(destroy: Boolean = true) {

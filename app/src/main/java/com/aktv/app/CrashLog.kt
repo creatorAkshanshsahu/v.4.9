@@ -100,6 +100,17 @@ internal object CrashLog {
         runCatching { app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(STREAK, 0).apply() }
     }
 
+    /**
+     * Call once a launch has survived healthy foreground rendering (~12s): resets [STREAK] so
+     * powering off an Android TV directly from the home screen does not accumulate a false crash loop.
+     */
+    fun markHealthy(context: Context) {
+        runCatching {
+            context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putInt(STREAK, 0).apply()
+        }
+    }
+
     /** Writes a crash the app caught itself, e.g. a `Throwable` from `onCreate` that it could survive. */
     fun record(context: Context, error: Throwable, where: String = "") {
         try {

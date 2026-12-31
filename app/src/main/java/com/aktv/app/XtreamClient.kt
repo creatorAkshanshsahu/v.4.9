@@ -778,9 +778,11 @@ internal object XtreamClient {
         val qualityTag: String
     )
 
+    private val SIBLING_SPLIT_REGEX = Regex("[^a-z0-9]+")
+
     internal fun siblingCoreAndLang(name: String): Pair<String, String> {
         val tokens = name.lowercase(Locale.ROOT)
-            .split(Regex("[^a-z0-9]+"))
+            .split(SIBLING_SPLIT_REGEX)
             .filter { it.isNotEmpty() }
         var detectedLang = ""
         val core = ArrayList<String>(tokens.size)
@@ -1258,39 +1260,56 @@ internal object XtreamClient {
         RegexOption.IGNORE_CASE
     )
 
+    private val LIVE_CACHE_KEYS = charArrayOf('i', 'n', 'l', 'c')
+
     fun saveLiveCache(dir: File, key: String, items: List<XtreamLiveChannel>) {
         runCatching {
             dir.mkdirs()
             val tmp = File(dir, "live-$key.tmp")
-            tmp.bufferedWriter(Charsets.UTF_8).use { w ->
+            tmp.bufferedWriter(Charsets.UTF_8, 32 * 1024).use { w ->
                 for (item in items) {
-                    w.write(
-                        JSONObject()
-                            .put("i", item.streamId)
-                            .put("n", item.name)
-                            .put("l", item.logo)
-                            .put("c", item.categoryName)
-                            .toString()
-                    )
-                    w.newLine()
+                    w.write("{\"i\":")
+                    FastJsonl.writeJsonString(w, item.streamId)
+                    w.write(",\"n\":")
+                    FastJsonl.writeJsonString(w, item.name)
+                    w.write(",\"l\":")
+                    FastJsonl.writeJsonString(w, item.logo)
+                    w.write(",\"c\":")
+                    FastJsonl.writeJsonString(w, item.categoryName)
+                    w.write("}\n")
                 }
             }
-            tmp.renameTo(File(dir, "live-$key.jsonl"))
+            val dest = File(dir, "live-$key.jsonl")
+            if (!tmp.renameTo(dest)) {
+                dest.delete()
+                tmp.renameTo(dest)
+            }
         }
     }
 
     fun loadLiveCache(dir: File, key: String): List<XtreamLiveChannel> = runCatching {
         val f = File(dir, "live-$key.jsonl")
         if (!f.exists()) return emptyList()
-        val out = ArrayList<XtreamLiveChannel>()
-        f.bufferedReader(Charsets.UTF_8).useLines { lines ->
+        val out = ArrayList<XtreamLiveChannel>(2048)
+        val fields = arrayOfNulls<String>(4)
+        val scratch = StringBuilder(128)
+        f.bufferedReader(Charsets.UTF_8, 32 * 1024).useLines { lines ->
             lines.forEach { line ->
-                if (line.isNotBlank()) {
-                    val o = JSONObject(line)
-                    val id = o.optString("i")
-                    val name = o.optString("n")
-                    if (id.isNotEmpty() && name.isNotEmpty()) {
-                        out += XtreamLiveChannel(id, name, o.optString("l"), o.optString("c", "Live TV"))
+                if (line.isNotBlank() && out.size < MAX_CATALOGUE_ITEMS) {
+                    if (FastJsonl.parseFlatStringObject(line, LIVE_CACHE_KEYS, fields, scratch)) {
+                        val id = fields[0].orEmpty()
+                        val name = fields[1].orEmpty()
+                        if (id.isNotEmpty() && name.isNotEmpty()) {
+                            val cat = fields[3]?.takeIf { it.isNotEmpty() } ?: "Live TV"
+                            out += XtreamLiveChannel(id, name, fields[2].orEmpty(), cat)
+                        }
+                    } else {
+                        val o = JSONObject(line)
+                        val id = o.optString("i")
+                        val name = o.optString("n")
+                        if (id.isNotEmpty() && name.isNotEmpty()) {
+                            out += XtreamLiveChannel(id, name, o.optString("l"), o.optString("c", "Live TV"))
+                        }
                     }
                 }
             }

@@ -54,7 +54,24 @@ object Epg {
         return Guide(now, next, up.take(4))
     }
 
-    fun time(sec: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(sec * 1000))
+    private class TimeFormatterState(
+        var locale: java.util.Locale,
+        var format: DateFormat,
+        val date: Date = Date()
+    )
+
+    private val timeFormatter = ThreadLocal<TimeFormatterState>()
+
+    fun time(sec: Long): String {
+        val currentLocale = java.util.Locale.getDefault()
+        var state = timeFormatter.get()
+        if (state == null || state.locale != currentLocale) {
+            state = TimeFormatterState(currentLocale, DateFormat.getTimeInstance(DateFormat.SHORT, currentLocale))
+            timeFormatter.set(state)
+        }
+        state.date.time = sec * 1000L
+        return state.format.format(state.date)
+    }
 
     fun startOf(p: Programme) = if (p.start > 0) time(p.start) else p.startText
 

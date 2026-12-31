@@ -30,6 +30,8 @@ object Movies {
     private const val TM = "https://api.themoviedb.org/3"
     private const val TMDB_KEY = "e86d249e1b4fc2dcd7d1f1cb09a004f8"   // TMDB v3 API key (catalogue, posters, search)
     private const val IMG = "https://image.tmdb.org/t/p"
+    private val YOUTUBE_KEY_RX = Regex("[A-Za-z0-9_-]{6,64}")
+    private val CACHE_KEY_SANITIZE_RX = Regex("[^A-Za-z0-9]")
 
     /**
      * Movies and Series are separate tabs with their own shelves. Order matters: the app shows each title only in the
@@ -150,7 +152,7 @@ object Movies {
     internal fun videoKey(o: JSONObject): String {
         val videos = o.optJSONObject("videos")?.optJSONArray("results") ?: return ""
         val candidates = (0 until videos.length()).mapNotNull { videos.optJSONObject(it) }
-            .filter { s(it, "site").equals("YouTube", true) && s(it, "key").matches(Regex("[A-Za-z0-9_-]{6,64}")) }
+            .filter { s(it, "site").equals("YouTube", true) && s(it, "key").matches(YOUTUBE_KEY_RX) }
         return candidates.firstOrNull { s(it, "type").equals("Trailer", true) && it.optBoolean("official") }?.optString("key")
             ?: candidates.firstOrNull { s(it, "type").equals("Trailer", true) }?.optString("key")
             ?: candidates.firstOrNull { s(it, "type").equals("Teaser", true) && it.optBoolean("official") }?.optString("key")
@@ -216,7 +218,7 @@ object Movies {
             }
             else -> ""
         }
-        val f = diskDir?.let { java.io.File(it, "tmdb_" + key.replace(Regex("[^A-Za-z0-9]"), "_") + ".json") }
+        val f = diskDir?.let { java.io.File(it, "tmdb_" + key.replace(CACHE_KEY_SANITIZE_RX, "_") + ".json") }
         val fresh = f != null && f.exists() && System.currentTimeMillis() - f.lastModified() < 12 * 3600_000L
         if (fresh) {
             val cached = try { results(f!!.readText(), sh.type).distinctBy { it.imdb } } catch (_: Exception) { emptyList() }

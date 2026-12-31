@@ -87,14 +87,19 @@ internal object IndianSports {
     )
 
     private val CHANNEL_NUM_RX = Regex("""\b([1-9])\b""")
+    private val TEN_NUM_RX = Regex("""\bten\s*[1-5]\b""")
+    private val SPORTS_18_RX = Regex("""\bsports\s*18\b""", RegexOption.IGNORE_CASE)
+    private val CH_NUM_NOISE_RX = Regex("""\b4k\b|\b1080p?\b|\b720p?\b|\b24\s*x?\s*7\b""", RegexOption.IGNORE_CASE)
+    private val NON_ALNUM_RX = Regex("""[^a-z0-9]+""")
 
     /** True when the entry looks like a sports channel or live sports event. */
     fun isSportsChannel(name: String, category: String = ""): Boolean {
         val n = name.trim()
-        val c = category.trim()
         if (n.isEmpty()) return false
-        val combined = "$n $c"
-        if (!SPORTS_RX.containsMatchIn(combined)) return false
+        val c = category.trim()
+        val matchesSports = SPORTS_RX.containsMatchIn(n) ||
+            (c.isNotEmpty() && (SPORTS_RX.containsMatchIn(c) || SPORTS_RX.containsMatchIn("$n $c")))
+        if (!matchesSports) return false
         // Reject entertainment/news/movie channels whose category/name merely contains something unrelated
         if (NON_SPORTS_RX.containsMatchIn(n) && !INDIAN_SPORTS_BRAND_RX.containsMatchIn(n)) return false
         return true
@@ -190,7 +195,7 @@ internal object IndianSports {
         return when {
             "star sports" in lower || "starsports" in lower ->
                 if (isHindi) Group.HINDI_STAR else Group.STAR_SPORTS
-            "sony" in lower && ("ten" in lower || "sport" in lower || "six" in lower) || Regex("""\bten\s*[1-5]\b""").containsMatchIn(lower) ->
+            "sony" in lower && ("ten" in lower || "sport" in lower || "six" in lower) || TEN_NUM_RX.containsMatchIn(lower) ->
                 if (isHindi) Group.HINDI_SONY else Group.SONY_SPORTS
             "sports18" in lower || "sports 18" in lower || "jio" in lower ->
                 if (isHindi) Group.HINDI_SPORTS18 else Group.SPORTS18_JIO
@@ -212,14 +217,14 @@ internal object IndianSports {
     /** Extracts the primary channel number (1..9) so Star Sports 1 comes before Star Sports 2, Ten 1 before Ten 3, etc. */
     fun channelNumber(name: String): Int {
         val stripped = name
-            .replace(Regex("""\bsports\s*18\b""", RegexOption.IGNORE_CASE), "sports18")
-            .replace(Regex("""\b4k\b|\b1080p?\b|\b720p?\b|\b24\s*x?\s*7\b""", RegexOption.IGNORE_CASE), "")
+            .replace(SPORTS_18_RX, "sports18")
+            .replace(CH_NUM_NOISE_RX, "")
         return CHANNEL_NUM_RX.find(stripped)?.groupValues?.get(1)?.toIntOrNull() ?: 99
     }
 
     /** Normalizes a channel name for cross-provider deduplication inside a single provider list. */
     fun dedupeKey(name: String): String = name.lowercase(Locale.ROOT)
-        .replace(Regex("""[^a-z0-9]+"""), "")
+        .replace(NON_ALNUM_RX, "")
 
     /** Comparator that sorts Indian sports channels by group -> language (Hindi first) -> channel number -> quality -> name. */
     fun compareEntries(
