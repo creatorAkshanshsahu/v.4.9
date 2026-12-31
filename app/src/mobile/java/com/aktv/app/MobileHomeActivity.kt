@@ -704,7 +704,7 @@ class MobileHomeActivity : AppCompatActivity() {
         val html = JioHotstarFormat.buildYouTubeHtml(
             trailerKey,
             muted = heroTrailerMuted,
-            timeoutMs = 9_000,
+            timeoutMs = 11_000,
             ambientCrop = true,
             loop = false
         ) ?: return

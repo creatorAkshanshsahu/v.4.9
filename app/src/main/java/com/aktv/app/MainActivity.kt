@@ -9613,7 +9613,7 @@ class MainActivity : AppCompatActivity() {
         trailerActive = false
         trailerLoading = true
         activeTrailerTitleKey = titleIdentity(m)
-        val trailerTimeoutMs = if (constrainedDevice) 13_000 else 9_000
+        val trailerTimeoutMs = if (constrainedDevice) 15_000 else 11_000
         trailerLoadingUntilMs = SystemClock.elapsedRealtime() + trailerTimeoutMs + 2_000L
         findViewById<TextView>(R.id.heroMuteBtn)?.visibility = View.GONE
         findViewById<View>(R.id.heroTrailerBadge)?.visibility = View.GONE

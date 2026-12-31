@@ -164,7 +164,7 @@ object JioHotstarFormat {
             </style></head>
             <body><div id="ytWrap"><div id="yt"></div></div><div id="edgeFade"></div>
             <script>
-              var _done=false,_ended=false,_playTimer=null,_hb=null,_startTime=-1,_lastTime=-1,_stallTicks=0,_isBuffering=false;
+              var _done=false,_ended=false,_playStarted=false,_timeoutExtended=false,_playTimer=null,_failTimer=null,_hb=null,_startTime=-1,_lastTime=-1,_stallTicks=0,_isBuffering=false;
               window._aktvMuted=${if (muted) "true" else "false"};
               $fitCoverJs
               function syncAudio(p){try{if(window._aktvMuted===true){p.mute();}else if(window._aktvMuted===false){p.unMute();p.setVolume(100);}}catch(e){}}
@@ -203,6 +203,7 @@ object JioHotstarFormat {
                   if(_startTime<0){_startTime=cur;}
                   if(cur>=_startTime+0.15||cur>=1.2){
                     _done=true;_lastTime=cur;_stallTicks=0;_isBuffering=false;
+                    if(_failTimer){clearTimeout(_failTimer);_failTimer=null;}
                     AktvTrailer.onPlaying();
                     notifyBuffering(false);
                     startHb(p);
@@ -231,10 +232,11 @@ object JioHotstarFormat {
                       },
                       onStateChange:function(g){
                         if(g.data===1){
+                          _playStarted=true;
                           fitCover();syncAudio(g.target);killCaptions(g.target);
                           if(!_done&&_startTime<0){try{_startTime=g.target.getCurrentTime();}catch(e){_startTime=0;}}
                           if(_playTimer)clearTimeout(_playTimer);
-                          var _settleMs=_done?450:${if (ambientCrop) 2600 else 850};
+                          var _settleMs=_done?450:${if (ambientCrop) 3200 else 850};
                           _playTimer=setTimeout(function(){
                             _playTimer=null;
                             if(!_done){checkReveal(g.target);}
@@ -252,16 +254,17 @@ object JioHotstarFormat {
                         }
                         else if(g.data===0){
                           stopHb();
+                          if(_failTimer){clearTimeout(_failTimer);_failTimer=null;}
                           if(_playTimer){clearTimeout(_playTimer);_playTimer=null;}
                           $onEndedJs
                         }
                       },
-                      onError:function(g){console.warn('AktvTrailer YT error:'+((g&&g.data)||'unknown'));stopHb();if(_playTimer){clearTimeout(_playTimer);_playTimer=null;}if(!_done){_done=true;AktvTrailer.onFailed();}}
+                      onError:function(g){console.warn('AktvTrailer YT error:'+((g&&g.data)||'unknown'));stopHb();if(_failTimer){clearTimeout(_failTimer);_failTimer=null;}if(_playTimer){clearTimeout(_playTimer);_playTimer=null;}if(!_done){_done=true;AktvTrailer.onFailed();}}
                     }
                   });
-                }catch(e){stopHb();if(!_done){_done=true;AktvTrailer.onFailed();}}
+                }catch(e){stopHb();if(_failTimer){clearTimeout(_failTimer);_failTimer=null;}if(!_done){_done=true;AktvTrailer.onFailed();}}
               };
-              setTimeout(function(){if(!_done){_done=true;stopHb();AktvTrailer.onFailed();}},$safeTimeout);
+              _failTimer=setTimeout(function onLoadTimeout(){if(_done)return;if(_playStarted&&!_timeoutExtended){_timeoutExtended=true;_failTimer=setTimeout(onLoadTimeout,6000);return;}_done=true;stopHb();AktvTrailer.onFailed();},$safeTimeout);
             </script>
             <script src="https://www.youtube.com/iframe_api" onerror="if(!_done){_done=true;AktvTrailer.onFailed();}"></script>
             </body></html>
