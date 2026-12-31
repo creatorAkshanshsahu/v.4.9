@@ -1,35 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Top edge dissolve masks YouTube channel/title bar & frames eyebrow badges cleanly -->
+    <!-- Gentle top edge dissolve so header/eyebrow stay crisp while keeping trailer bright -->
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="270"
-                android:startColor="#FF070709"
-                android:centerColor="#66070709"
-                android:centerY="0.18"
+                android:startColor="#73070709"
+                android:centerColor="#14070709"
+                android:centerY="0.14"
                 android:endColor="#00070709"/>
         </shape>
     </item>
-    <!-- JioHotstar left-to-right directional fade hides any video edge seam behind metadata stack -->
+    <!-- Left-only readability fade behind metadata stack; right 65%+ stays vivid & bright -->
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="0"
-                android:startColor="#FF070709"
-                android:centerColor="#D8070709"
-                android:centerX="0.42"
+                android:startColor="#CC070709"
+                android:centerColor="#3B070709"
+                android:centerX="0.34"
                 android:endColor="#00070709"/>
         </shape>
     </item>
-    <!-- Seamless bottom-to-top dissolve masks YouTube watermark strip right into #070709 shelf ground -->
+    <!-- Smooth bottom blend into #070709 shelf ground without darkening lower half of trailer -->
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="90"
-                android:startColor="#FF070709"
-                android:centerColor="#99070709"
-                android:centerY="0.34"
+                android:startColor="#D9070709"
+                android:centerColor="#33070709"
+                android:centerY="0.22"
                 android:endColor="#00070709"/>
         </shape>
     </item>

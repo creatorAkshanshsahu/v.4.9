@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">STREAMR</string>
+    <string name="search_hint">Search movies, series, or live channels</string>
+    <string name="remote_voice_service_description">When STREAMR is open, routes your TV remote mic/search button to STREAMR voice search instead of Google Assistant. Other apps keep Google Assistant.</string>
 </resources>

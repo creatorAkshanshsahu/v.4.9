@@ -56,6 +56,49 @@ class UpdateManifestTest {
         assertFalse(UpdateManifest.isNewer(63, release, sha64))
     }
 
+    @Test fun `stale installed sha from an older build never triggers a self-update`() {
+        val release = UpdateManifest.parse(manifest, "arm32")!!
+        val staleSha = "c".repeat(64)
+        // ADB/manual install bumped installedCode to 63 while prefs still hold code 62 + staleSha.
+        val shaWithoutActual = UpdateManifest.effectiveInstalledSha(
+            installedCode = 63,
+            handedOverCode = 62,
+            storedSha = staleSha
+        )
+        assertNull(shaWithoutActual)
+        assertFalse(UpdateManifest.isNewer(63, release, shaWithoutActual))
+
+        // Same scenario when actual installed APK matches the published release.
+        val shaMatchingApk = UpdateManifest.effectiveInstalledSha(
+            installedCode = 63,
+            handedOverCode = 62,
+            storedSha = staleSha,
+            actualApkSha = { sha64 }
+        )
+        assertEquals(sha64, shaMatchingApk)
+        assertFalse(UpdateManifest.isNewer(63, release, shaMatchingApk))
+
+        // Same code, genuine re-publish where actual APK differs from release.
+        val shaDifferentApk = UpdateManifest.effectiveInstalledSha(
+            installedCode = 63,
+            handedOverCode = 0,
+            storedSha = staleSha,
+            actualApkSha = { "d".repeat(64) }
+        )
+        assertEquals("d".repeat(64), shaDifferentApk)
+        assertTrue(UpdateManifest.isNewer(63, release, shaDifferentApk))
+
+        // When the in-app updater itself handed over the current code, storedSha stays valid.
+        val shaSameHandover = UpdateManifest.effectiveInstalledSha(
+            installedCode = 63,
+            handedOverCode = 63,
+            storedSha = sha64,
+            actualApkSha = { "e".repeat(64) }
+        )
+        assertEquals(sha64, shaSameHandover)
+        assertFalse(UpdateManifest.isNewer(63, release, shaSameHandover))
+    }
+
     @Test fun `the ABI tag follows a 64-bit install`() {
         assertEquals("arm64", UpdateManifest.abiTag(listOf("arm64-v8a", "armeabi-v7a")))
         assertEquals("arm32", UpdateManifest.abiTag(listOf("armeabi-v7a", "armeabi")))

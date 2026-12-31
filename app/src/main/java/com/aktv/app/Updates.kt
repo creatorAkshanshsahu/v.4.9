@@ -108,6 +108,23 @@ internal object UpdateManifest {
     }
 
     /**
+     * Only trust a cached `update_installed_sha` when it belongs to the exact `known` version code.
+     * After an ADB or manual APK install advances `installedCode` past `handedOverCode`, the stored
+     * SHA belongs to an older build and must not trigger a bogus self-update prompt.
+     */
+    fun effectiveInstalledSha(
+        installedCode: Long,
+        handedOverCode: Long,
+        storedSha: String?,
+        actualApkSha: (() -> String?)? = null
+    ): String? {
+        val known = maxOf(installedCode, handedOverCode)
+        if (handedOverCode == known && !storedSha.isNullOrBlank()) return storedSha
+        if (installedCode == known && actualApkSha != null) return actualApkSha()
+        return null
+    }
+
+    /**
      * Silent checks never interrupt playback: a release found while video is playing is held for the
      * shelf instead of shown as a modal. A check the viewer asked for always answers at once.
      */
@@ -224,10 +241,29 @@ internal object Updater {
         val prefs = context.getSharedPreferences("aktv", Context.MODE_PRIVATE)
         // The running binary stays the old one until the system swap finishes, so a build this app already
         // handed to the installer counts as installed - otherwise the same update is offered on every launch.
+        val installed = installedCode(context)
         val handedOver = prefs.getLong("update_installed_code", 0L)
-        val known = maxOf(installedCode(context), handedOver)
+        val known = maxOf(installed, handedOver)
+        val storedSha = prefs.getString("update_installed_sha", null)
+        // Clean up stale SHA left behind when a newer build was installed via ADB or manual APK install.
+        if (handedOver in 1 until installed) {
+            prefs.edit().remove("update_installed_sha").putLong("update_installed_code", installed).apply()
+        }
+        val effectiveSha = if (release.versionCode == known) {
+            UpdateManifest.effectiveInstalledSha(
+                installedCode = installed,
+                handedOverCode = handedOver,
+                storedSha = storedSha,
+                actualApkSha = {
+                    val src = context.applicationInfo?.sourceDir
+                    if (!src.isNullOrBlank()) {
+                        try { UpdateManifest.sha256(File(src)) } catch (_: Exception) { null }
+                    } else null
+                }
+            )
+        } else null
         return release.takeIf {
-            UpdateManifest.isNewer(known, it, prefs.getString("update_installed_sha", null))
+            UpdateManifest.isNewer(known, it, effectiveSha)
         }
     }
 
